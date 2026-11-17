@@ -15,6 +15,7 @@ rally_add_test_executable(rally_tests_sim
     test_stage_exits.cpp
     test_stage_ground.cpp
     test_stage_irregularity.cpp
+    test_stage_sierra.cpp
     test_stage_track.cpp
     test_stage_world.cpp
     test_steer_assist.cpp
@@ -24,6 +25,9 @@ rally_add_test_executable(rally_tests_sim
     test_tire.cpp
 )
 target_include_directories(rally_tests_sim PRIVATE common)
+# El criterio 2 de tramo-largo (lote 8) mide sierra.stage con los cambios de dirección del juego
+# (src/game/direction_changes.h): rally_game solo enlaza rally_sim, sin raylib.
+target_link_libraries(rally_tests_sim PRIVATE rally_game)
 
 # Medida de la parte A de tramo-fisica (lote 4): el suelo del tramo de §2.6 frente a la rejilla
 # sola, en lazadas.stage y en un tramo sintético de 30 km. No va en ctest: se lanza a mano en

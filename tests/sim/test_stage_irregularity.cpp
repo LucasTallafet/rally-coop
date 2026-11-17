@@ -39,6 +39,12 @@ constexpr std::uint64_t kExpectedIrregularGroundHash = 0x02a6'755f'b2ba'b28cull;
 // StageAxis::hash() de lazadas.stage (formato 1): el de antes del formato 2 (el hash empieza por el
 // formato leído, que es 1, igual que la constante de entonces).
 constexpr std::uint64_t kExpectedLazadasAxisHash = 0x36ab'8f5f'b9da'df6aull;
+// StageGround::hash() de data/stages/sierra.stage (tramo-largo, lote 8; revisión de la tarea,
+// cambio 6), con la capa y sin ella (el texto de stage_text_without_irregularity): los mismos en
+// Debug y en Release. Cambian con el archivo; irregularidad-b los actualiza (lote-8.md §2.1). Solo
+// los copian los tests de tests/sim.
+constexpr std::uint64_t kExpectedSierraGroundHash = 0xb343'1ec6'a5f3'3a8full;
+constexpr std::uint64_t kExpectedSierraPlainGroundHash = 0x251d'4638'98c1'7c6aull;
 
 std::string hex(std::uint64_t v) {
     char text[32];
@@ -445,6 +451,36 @@ TEST_CASE("stage_irregularity: the same seed gives the same ground and another s
     CHECK(first == second);
     CHECK(first == kExpectedIrregularGroundHash);
     CHECK(reseeded != first);
+}
+
+TEST_CASE("stage_irregularity: the ground of sierra is fixed with and without its layer") {
+    // Tramo largo, criterio 4: el suelo de sierra.stage y el del mismo texto sin la sección
+    // (stage_text_without_irregularity, la tecla de comparar), fijados y distintos. Y por qué la
+    // capa sigue encendida en sus lazadas (revisión del plan, cambio 1): con horquillas de R 16 y
+    // 17, ningún lado de la banda acaba en el eje medio con otra pasada (StageBandKind::Meet), así
+    // que no son pasadas apiladas como las de lazadas_irregular. Si alguien acerca los brazos, esto
+    // falla y el comentario del archivo deja de valer.
+    const std::string& text = rally::tests::sierra_stage_text();
+    const std::string plain_text = rally::sim::stage_text_without_irregularity(text);
+    const StageGround layered = StageGround::build(load(text));
+    const StageGround plain = StageGround::build(load(plain_text));
+    const auto meet_sides = [](const StageGround& g) {
+        int count = 0;
+        for (const rally::sim::StageBandSide& b : g.band_sides()) {
+            count += b.kind == rally::sim::StageBandKind::Meet ? 1 : 0;
+        }
+        return count;
+    };
+    MESSAGE("suelo de sierra: ", hex(layered.hash()), " (kExpectedSierraGroundHash); sin la capa ",
+            hex(plain.hash()),
+            " (kExpectedSierraPlainGroundHash); lados que acaban en el eje "
+            "medio con otra pasada: ",
+            meet_sides(layered), " con la capa y ", meet_sides(plain), " sin ella");
+    CHECK(layered.hash() == kExpectedSierraGroundHash);
+    CHECK(plain.hash() == kExpectedSierraPlainGroundHash);
+    CHECK(layered.hash() != plain.hash());
+    CHECK(meet_sides(layered) == 0);
+    CHECK(meet_sides(plain) == 0);
 }
 
 // --- Criterio 8 (diagnóstico): el espectro de lo construido

@@ -50,6 +50,20 @@ inline const std::string& lazadas_irregular_stage_text() {
     return text;
 }
 
+// data/stages/sierra.stage (tarea tramo-largo, lote 8): el tramo de montaña de 3,8 km escrito a
+// mano, con la capa de irregularidad. Solo lo usan los tests de tests/sim (lote-8.md §2.1).
+inline const std::string& sierra_stage_text() {
+    static const std::string text = [] {
+        std::string bytes;
+        std::string error;
+        RALLY_CHECK(
+            rally::io::read_file(RALLY_SOURCE_DIR "/data/stages/sierra.stage", bytes, error),
+            "tests: no se puede leer data/stages/sierra.stage");
+        return bytes;
+    }();
+    return text;
+}
+
 // `text` (un .stage del formato 1) en el formato 2, con la sección [irregularity] de cuerpo `body`
 // al final (sin sección si `body` está vacío).
 inline std::string with_irregularity(const std::string& text, const std::string& body) {
