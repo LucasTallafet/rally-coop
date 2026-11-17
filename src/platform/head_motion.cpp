@@ -22,8 +22,6 @@ constexpr std::array<Axis, HeadMotion::kAxes> kAxis = {{
     {kHeadGainPitch * kHeadIntensity, kHeadLimitPitch},
 }};
 
-double soft_limit(double x, double limit) { return limit * std::tanh(x / limit); }
-
 } // namespace
 
 HeadOffset lerp(const HeadOffset& a, const HeadOffset& b, double t) {

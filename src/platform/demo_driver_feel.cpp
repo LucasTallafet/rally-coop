@@ -105,9 +105,10 @@ void DemoDriverFeel::begin_frame(DemoContext& ctx, const DemoFrame& frame) {
     }
     // La cabeza (F9), interpolada con el mismo alpha que la pose del coche (demo_camera).
     ctx.head.reset();
-    if (ctx.settings.head_motion) {
-        ctx.head = feedback_.head().drawn(ctx.blend ? frame.steps.alpha : 1.0);
-    }
+    // Más la sacudida del ojo (camara-sacudida): no a ciegas ni con --golden.
+    const double alpha = ctx.blend ? frame.steps.alpha : 1.0;
+    ctx.head = eye_offset(ctx.settings.head_motion, ctx.mode.blind, ctx.golden != nullptr,
+                          feedback_.head().drawn(alpha), feedback_.shake().drawn(alpha));
 }
 
 void DemoDriverFeel::draw_3d(DemoContext& ctx, const DemoFrame& frame) {

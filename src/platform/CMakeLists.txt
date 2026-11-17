@@ -10,6 +10,7 @@
 # (cmake/CheckBuildRules.cmake); de rally_sim solo usa el PCG32 para el bosque.
 add_library(rally_loop STATIC
     action_driver.cpp
+    body_shake.cpp
     button_latch.cpp
     cabin_volume.cpp
     near_ring.cpp
