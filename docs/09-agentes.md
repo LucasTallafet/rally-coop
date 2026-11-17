@@ -59,8 +59,6 @@ Las definiciones están en `.claude/agents/`. **El director** es la sesión prin
 - Si un lote agota el uso, el director para y deja escrito por dónde va.
 - **Criterio tras el lote 1:** si no cabe en dos ventanas de uso, `revisor-diseno` pasa a Sonnet. `carril-sim` y `revisor-determinismo` siguen en Opus.
 
-**Excepción temporal (lote 8, noche del 2026-11-17 y como tarde hasta que caduque Fable en el plan de Lucas):** `carril-sim`, `carril-juego`, `revisor-diseno` y `revisor-determinismo` usan Fable, y Lucas elige Fable con `/model` en la sesión del director. Motivo: Fable sigue incluido en el plan un día más, y el arranque del lote 8 (tramo largo, velocidad de referencia, notas y baches) es el trabajo de más criterio de la fase 3. Vuelven a su modelo de la tabla con `mensajes/lote-8-barreras-vuelta.ps1`.
-
 **Equipos de agentes: no se usan.** `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` = 0. Con los equipos activos, un subagente lanzado con nombre arranca como compañero y trabaja en la carpeta de la sesión principal: se perdería el aislamiento sin enterarse nadie.
 
 ## 4. Propiedad de las rutas
