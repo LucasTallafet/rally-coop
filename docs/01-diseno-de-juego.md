@@ -67,15 +67,17 @@ Una sesión son **dos pasadas del mismo tramo**:
 
 Las notas se definen por velocidad de paso en unas condiciones de referencia, grava seca, no por ángulo ni por marcha. La nota de una curva describe su geometría; el conductor adapta la velocidad a la superficie real.
 
-| Nota | Color | Curva | Marcha orientativa (grava seca) |
-| --- | --- | --- | --- |
-| 6 | Azul | Casi recta | A fondo |
-| 5 | Cian | Abierta | 5ª |
-| 4 | Verde | Media | 4ª |
-| 3 | Amarillo | Cerrada | 3ª |
-| 2 | Naranja | Muy cerrada | 2ª |
-| 1 | Rojo | Lentísima | 1ª |
-| H | Morado | Horquilla (unos 180°) | 1ª y freno de mano |
+| Nota | Color | Curva | Velocidad de paso de referencia (grava seca) | Marcha orientativa |
+| --- | --- | --- | --- | --- |
+| 6 | Azul | Casi recta | 130 km/h o más | A fondo |
+| 5 | Cian | Abierta | 105–130 km/h | 5ª |
+| 4 | Verde | Media | 85–105 km/h | 4ª |
+| 3 | Amarillo | Cerrada | 65–85 km/h | 3ª |
+| 2 | Naranja | Muy cerrada | 45–65 km/h | 2ª |
+| 1 | Rojo | Lentísima | Menos de 45 km/h | 1ª |
+| H | Morado | Horquilla (unos 180°) | Giro de 135° o más y menos de 45 km/h | 1ª y freno de mano |
+
+La velocidad de paso de referencia de una curva es la del perfil de velocidad de referencia del tramo (`docs/02` §6) en su punto más lento: la que permite su geometría (radio, peralte) en grava seca, sin contar con la superficie real. Las cifras son de partida y se ajustan con el copiloto bot y la prueba a dos.
 
 ### 5.2 Cursor libre
 
