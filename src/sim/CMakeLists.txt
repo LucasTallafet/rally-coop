@@ -10,6 +10,7 @@ add_library(rally_sim STATIC
     jolt_runtime.cpp
     lap_timer.cpp
     pcg32.cpp
+    reference_speed.cpp
     sim_world.cpp
     stage_axis.cpp
     stage_ground.cpp
