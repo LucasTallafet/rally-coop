@@ -8,6 +8,7 @@ rally_add_test_executable(rally_tests_sim
     test_input_smoothing.cpp
     test_jolt.cpp
     test_pcg32.cpp
+    test_reference_speed.cpp
     test_rmath.cpp
     test_sim_world.cpp
     test_stage_axis.cpp
