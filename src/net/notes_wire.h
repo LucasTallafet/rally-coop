@@ -1,8 +1,9 @@
 #pragma once
 
-// Mensajes de notas del protocolo 4 (lote 7). Canal fiable (0) en los dos sentidos: las órdenes
-// del copiloto al host y el estado de las notas del host al copiloto. Little-endian, campo a
-// campo; el primer u8 es el tipo (kMsgNoteOrder y kMsgNotesState, en net/protocol.h). Sin ENet.
+// Mensajes de notas del protocolo 5 (lote 7; marcas en u16 desde el lote 8). Canal fiable (0) en
+// los dos sentidos: las órdenes del copiloto al host y el estado de las notas del host al copiloto.
+// Little-endian, campo a campo; el primer u8 es el tipo (kMsgNoteOrder y kMsgNotesState, en
+// net/protocol.h). Sin ENet.
 //
 // Las anclas viajan en milímetros (i32, como la posición del coche): el host trabaja con el ancla
 // ya cuantizada. Quien compare un ancla con otra `s` (por ejemplo, el cursor de la tablet con el
@@ -51,7 +52,7 @@ std::string encode_note_order(const game::NoteOrder& order, std::uint8_t generat
 bool decode_note_order(std::span<const std::uint8_t> in, game::NoteOrder& order,
                        std::uint8_t& generation);
 
-// 25 + 4·n B. Mismas garantías.
+// 26 + 4·n B. Mismas garantías.
 std::string encode_notes_state(const NotesState& state);
 bool decode_notes_state(std::span<const std::uint8_t> in, NotesState& out);
 

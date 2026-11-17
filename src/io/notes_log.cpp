@@ -53,7 +53,7 @@ const char* order_text(game::NoteOrderKind kind) {
         return "distancia";
     case game::NoteOrderKind::EraseLast:
         return "borrar";
-    case game::NoteOrderKind::ClearPending:
+    case game::NoteOrderKind::ClearAll:
         return "vaciar";
     }
     return "";
@@ -65,8 +65,6 @@ const char* result_text(game::NoteResult result) {
         return "ok";
     case game::NoteResult::NoNote:
         return "sin nota";
-    case game::NoteResult::Full:
-        return "cola llena";
     case game::NoteResult::Invalid:
         return "no valida";
     }

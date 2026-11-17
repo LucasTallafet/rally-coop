@@ -1,4 +1,4 @@
-// Notas por ENet de verdad, por 127.0.0.1 y en un solo proceso (protocolo 4). Cada fase tiene un
+// Notas por ENet de verdad, por 127.0.0.1 y en un solo proceso (protocolo 5). Cada fase tiene un
 // máximo de 5 s. La cola vive fuera de net::Host: aquí la aplica el test, como hará la plataforma.
 
 #include "car_worlds.h"
@@ -54,21 +54,21 @@ NoteOrder random_order(rally::sim::Pcg32& rng) {
                             rng.next_u32() % 2 == 0 ? NoteSide::Left : NoteSide::Right);
     }
     if (pick < 58) {
-        const NoteMark hazards[] = {NoteMark::Crest, NoteMark::Jump, NoteMark::Caution};
-        return hazard_order(s, hazards[rng.next_u32() % 3]);
+        const NoteMark hazards[] = {NoteMark::Crest,   NoteMark::Jump,         NoteMark::Caution,
+                                    NoteMark::DontCut, NoteMark::Bumps,        NoteMark::Rocks,
+                                    NoteMark::Narrows, NoteMark::AdverseCamber};
+        return hazard_order(s, hazards[rng.next_u32() % 8]);
     }
     if (pick < 70) {
         return mark_order(static_cast<NoteMark>(rng.next_u32() % kNoteMarkCount));
     }
     if (pick < 85) {
-        return rng.next_u32() % 2 == 0
-                   ? distance_order(wheel_distance(static_cast<int>(rng.next_u32() % 8)))
-                   : distance_order(counter_distance(static_cast<int>(rng.next_u32() % 100) * 10));
+        return distance_order(counter_distance(static_cast<int>(rng.next_u32() % 100) * 10));
     }
     if (pick < 96) {
         return erase_last_order();
     }
-    return clear_pending_order();
+    return clear_all_order();
 }
 
 NoteOrder arrived(NoteOrder o) {
@@ -429,14 +429,22 @@ TEST_CASE("net_notes: cost of the notes in a host frame") {
     // se informa.
     struct Run {
         double mean_ms = 0, max_ms = 0, bytes_per_s = 0;
+        std::uint32_t erased = 0;
     };
-    auto run = [](int orders_per_second) {
+    // `full`: la cola empieza con 256 notas y solo llegan curvas y peligros, así que cada orden
+    // echa a la primera y publica el estado de 1050 B.
+    auto run = [](int orders_per_second, bool full) {
         auto host = start_host();
         HostSide side;
         side.host = host.get();
         side.queue.reset(5000.0);
         auto copilot = start_copilot(host->port());
         connect_with_world(side, *copilot);
+        if (full) {
+            for (int i = 0; i < kMaxNotes; ++i) {
+                side.queue.apply(corner_order(i, NoteGrade::G3, NoteSide::Left), 0.0);
+            }
+        }
         rally::sim::Pcg32 rng(5, 5);
         double total = 0.0;
         double worst = 0.0;
@@ -444,7 +452,11 @@ TEST_CASE("net_notes: cost of the notes in a host frame") {
         std::uint32_t last_revision = 0;
         for (int frame = 0; frame < 600; ++frame) {
             if (orders_per_second > 0 && frame % (60 / orders_per_second) == 0) {
-                copilot->send_note_order(random_order(rng));
+                NoteOrder o = random_order(rng);
+                while (full && o.kind != NoteOrderKind::Corner && o.kind != NoteOrderKind::Hazard) {
+                    o = random_order(rng);
+                }
+                copilot->send_note_order(o);
             }
             copilot->service(wall_seconds());
             const auto t0 = std::chrono::steady_clock::now();
@@ -459,12 +471,18 @@ TEST_CASE("net_notes: cost of the notes in a host frame") {
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
-        return Run{total / 600.0, worst, static_cast<double>(bytes) / 10.0};
+        return Run{total / 600.0, worst, static_cast<double>(bytes) / 10.0,
+                   side.queue.erased_total()};
     };
-    const Run quiet = run(0);
-    const Run busy = run(10);
+    const Run quiet = run(0, false);
+    const Run busy = run(10, false);
+    const Run full = run(10, true);
     std::printf("net_notes: fotograma del host, sin órdenes %.4f ms de media (máx. %.3f); con 10 "
                 "órdenes/s %.4f ms de media (máx. %.3f); estado de notas %.0f B/s\n",
                 quiet.mean_ms, quiet.max_ms, busy.mean_ms, busy.max_ms, busy.bytes_per_s);
+    std::printf("net_notes: con la cola llena (cada orden desaloja) %.4f ms de media (máx. %.3f); "
+                "estado de notas %.0f B/s; %u echadas\n",
+                full.mean_ms, full.max_ms, full.bytes_per_s, static_cast<unsigned>(full.erased));
     CHECK(busy.mean_ms >= 0.0);
+    CHECK(full.erased >= 95); // 100 órdenes en 600 fotogramas, cada una echa a una
 }
