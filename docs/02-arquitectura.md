@@ -366,6 +366,20 @@ La ceguera se calcula con geometría y el conductor ve el render; las dos cosas 
 
 **Sentido contrario:** el mundo es el mismo y no se recarga. Los datos que dependen del sentido ya se calcularon al validar; la pasada 2 empieza al instante.
 
+### 6.7 Velocidad de referencia (lote 8)
+
+`sim/reference_speed.h`: un perfil `v_ref(s)` por tramo en grava seca de referencia, sacado del esqueleto (`StageAxis`, sin la irregularidad: la irregularidad no cambia las notas). Puro y determinista (por `rmath`), se calcula una vez al cargar y se guarda en una rejilla de 1 m (`kReferenceStep`) de −20 m a L + 250 m (las prolongaciones de `StageTrack`). No entra en el paso ni en `SimWorld`. Lo usan los límites de la irregularidad, el copiloto bot (la nota) y, en la fase 4, el piloto IA (al 90 %, §6.4).
+
+- **Coche de referencia** (`ReferenceCar`, constantes): μ = 0,72 (`[tire.gravel] mu_peak` de `mid_awd_turbo.car`, a F_z0), tope 58,37 m/s (210 km/h), aceleración 4·(1 − v/v_tope) m/s² (1,5 a 130 km/h), frenada 7 m/s², suelo 1 m/s, salida parada en s = −5. No se lee de `data/cars/`: v_ref, y con ella el suelo de un tramo con irregularidad, no depende del coche elegido ni de sus ajustes.
+- **Límite local** v_lim(s), uno solo para el giro y la cresta: v_lim² = g·f/(\|κ\| + κ_v·f), f = (μ + tan θ)/(1 − μ·tan θ), tan θ = −bank·signo(κ) (a favor de la curva > 0), κ_v = max(0, −y''). Con κ_v = 0 es la fórmula lateral; con κ = 0, v² = g/κ_v (no despegar). Guardas: 1 − μ·tan θ ≤ 0, sin término lateral; μ + tan θ ≤ 0, el suelo. Acotado a [1 m/s, v_tope]; en las prolongaciones, v_tope. No depende del sentido: es el que deben usar los límites que valen en las dos pasadas.
+- **Pasadas:** hacia delante desde la salida parada y hacia atrás desde 0 en L + 250; lo longitudinal se multiplica por √(1 − u²), con u = v²·(\|κ\| + κ_v·f)/(g·f), evaluado en la muestra de la que parte cada paso. En un arco a tope u = 1: ni se acelera ni se frena. v_ref = el menor de las dos. Cada muestra lleva su límite activo (salida, aceleración, frenada, lateral o cresta). No cuenta la pendiente (g·sen: ±0,78 m/s² al 8 %).
+- **Saltos:** el tope de cresta vale siempre. La lista de saltos son los tramos donde el perfil sin el término de cresta despegaría (v²·κ_v > g); el formato no marca saltos.
+- **Cambio de dirección:** `corner_speed(s0, s1)` da el mínimo de v_lim (en la rejilla y en los `breaks()` del eje) y el mínimo de v_ref. La nota sale del primero con `reference_grade(v, ángulo)`: 6 desde 130 km/h, 5 desde 105, 4 desde 85, 3 desde 65, 2 desde 45, si no 1; H con \|ángulo\| ≥ 135° y menos de 45 km/h (`01` §5.1). Su enum tiene los valores de `game::NoteGrade`.
+- **Tiempo de referencia:** ∫ ds/v_ref de 0 a L. En `lazadas`, 58,46 s.
+- **Coste:** `lazadas` 0,34 ms y 24 KiB; un tramo de 30 km, 8,3 ms y 0,5 MiB.
+
+**Para el depurador (F3), más adelante (plataforma):** en la s del coche, v_ref, v_lim y el límite activo, y su velocidad frente a v_ref; la nota de referencia del próximo cambio de dirección con sus dos mínimas; los saltos que vienen, con su s.
+
 ## 7. Red
 
 - **Host autoritativo:** el PC de quien conduce simula el coche y envía el estado. El copiloto interpola por número de paso con un búfer de 60–150 ms ajustado a la variación de latencia.
