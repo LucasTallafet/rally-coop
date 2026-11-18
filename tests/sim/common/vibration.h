@@ -106,7 +106,10 @@ inline Pass drive_pass(const std::string& text, const sim::StageTrack& track, bo
         sample.grounded = sample.airborne == 0;
         out.samples.push_back(sample);
         out.always_on_road = out.always_on_road && run.on_road;
-        if (run.s > end_s || (extra == 0.0 && run.finish_step >= 0)) {
+        // Tras la meta, al llegar al final pedido o al pararse (v_ref vale 0 al final de la frenada
+        // tras la meta: unas ventanas con el coche parado darían rms 0).
+        const bool stopped = run.finish_step >= 0 && t.speed < 2.0f;
+        if (run.s > end_s || stopped || (extra == 0.0 && run.finish_step >= 0)) {
             break;
         }
     }

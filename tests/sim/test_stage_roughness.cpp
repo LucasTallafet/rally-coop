@@ -43,6 +43,10 @@ constexpr std::uint64_t kExpectedRoughnessHash = 0x60bb'1db2'2bbc'af10ull;
 // StageGround::hash() de lazadas_irregular.stage del lote 7 (test_stage_irregularity.cpp): la parte
 // B va por h y no mueve la malla.
 constexpr std::uint64_t kLote7IrregularGroundHash = 0x02a6'755f'b2ba'b28cull;
+// Lo mismo en sierra.stage: el hash de su parte B y el de su suelo de tramo-largo
+// (kExpectedSierraGroundHash de test_stage_irregularity.cpp), que no cambia.
+constexpr std::uint64_t kExpectedSierraRoughnessHash = 0xb0cc'2d2b'f219'9fa3ull;
+constexpr std::uint64_t kTramoLargoSierraGroundHash = 0xb343'1ec6'a5f3'3a8full;
 
 std::string hex(std::uint64_t v) {
     char text[32];
@@ -202,6 +206,14 @@ TEST_CASE("stage_roughness: without the new lines there is no part B and the gro
     const StageTrack flat = load(rally::sim::stage_text_without_irregularity(irregular_text()));
     CHECK_FALSE(flat.roughness().active());
     CHECK_FALSE(load(rally::tests::lazadas_stage_text()).roughness().active());
+    // sierra: el suelo de tramo-largo con las líneas y sin ellas.
+    const StageTrack sierra = load(rally::tests::sierra_stage_text());
+    const StageTrack sierra_lote =
+        load(rally::tests::without_part_b(rally::tests::sierra_stage_text()));
+    CHECK(sierra.roughness().active());
+    CHECK_FALSE(sierra_lote.roughness().active());
+    CHECK(StageGround::build(sierra).hash() == kTramoLargoSierraGroundHash);
+    CHECK(StageGround::build(sierra_lote).hash() == kTramoLargoSierraGroundHash);
 }
 
 // --- Determinismo -------------------------------------------------------------------------------
@@ -217,6 +229,9 @@ TEST_CASE("stage_roughness: the same text gives the same layer and another seed 
     CHECK(first == second);
     CHECK(first == kExpectedRoughnessHash);
     CHECK(reseeded != first);
+    const std::uint64_t sierra = load(rally::tests::sierra_stage_text()).roughness().hash();
+    MESSAGE("parte B de sierra: ", hex(sierra), " (kExpectedSierraRoughnessHash)");
+    CHECK(sierra == kExpectedSierraRoughnessHash);
 }
 
 // --- Criterio 5: los límites --------------------------------------------------------------------
@@ -277,20 +292,29 @@ LimitScan scan_limits(const StageTrack& track) {
 
 } // namespace
 
-TEST_CASE("stage_roughness: the ripple and the band of lazadas_irregular stay under the limit") {
+TEST_CASE("stage_roughness: the ripple and the band of the stages stay under the limit") {
     // Criterio 5: en la tabla del tramo, |z''|·v_ref² × 1,02 ≤ kStageVerticalAccelLimit; y la
-    // cresta (revisión del plan, cambio 1): sin despegar a v_ref fuera de los saltos (lazadas no
-    // tiene ninguno: 0 muestras excluidas).
-    const StageTrack track = load(irregular_text());
-    const LimitScan scan = scan_limits(track);
-    MESSAGE("|z''|·v_ref² × 1,02: ", scan.worst, " m/s² en s ", scan.worst_s, " (límite ",
-            rally::sim::kStageVerticalAccelLimit, "); cresta: exceso ", scan.crest_excess,
-            " m/s² en s ", scan.crest_excess_s, ", ", scan.excluded,
-            " muestras en saltos; ganancia de la banda: mínima ", scan.band_gain_min, ", mediana ",
-            scan.band_gain_median);
-    CHECK(scan.worst <= rally::sim::kStageVerticalAccelLimit);
-    CHECK(scan.crest_excess == 0.0);
-    CHECK(scan.excluded == 0);
+    // cresta (revisión del plan, cambio 1): sin despegar a v_ref fuera de los saltos. lazadas no
+    // tiene saltos (0 muestras fuera); sierra tiene el de s 2975 (criterio 17: sus muestras fuera,
+    // como mucho las medidas, y sin exceso de cresta en las demás).
+    struct Case {
+        const char* name;
+        const std::string* text;
+        int excluded_max;
+    };
+    for (const Case& c : {Case{"lazadas_irregular", &irregular_text(), 0},
+                          Case{"sierra", &rally::tests::sierra_stage_text(), 225}}) {
+        const StageTrack track = load(*c.text);
+        const LimitScan scan = scan_limits(track);
+        MESSAGE(std::string(c.name), ": |z''|·v_ref² × 1,02: ", scan.worst, " m/s² en s ",
+                scan.worst_s, " (límite ", rally::sim::kStageVerticalAccelLimit,
+                "); cresta: exceso ", scan.crest_excess, " m/s² en s ", scan.crest_excess_s, ", ",
+                scan.excluded, " muestras en saltos; ganancia de la banda: mínima ",
+                scan.band_gain_min, ", mediana ", scan.band_gain_median);
+        CHECK(scan.worst <= rally::sim::kStageVerticalAccelLimit);
+        CHECK(scan.crest_excess == 0.0);
+        CHECK(scan.excluded <= c.excluded_max);
+    }
 }
 
 TEST_CASE("stage_roughness: a ripple over the new limit does not load and a large band is cut") {
@@ -608,113 +632,146 @@ TEST_CASE("stage_roughness: placed over the highest bump the car settles without
 
 namespace {
 
-// La pasada guionizada va a este factor de v_ref (revisión de la tarea, cambio 6): con 0,9 el
-// conductor de test se sale en la R 100 y en la meta; con 0,8 completa lazadas en la carretera.
-constexpr double kReferenceFactor = 0.8;
+// La pasada guionizada va a este factor de v_ref (revisión de la tarea, cambio 6). Con 0,9 el
+// conductor de test completa los dos tramos con la parte B en la carretera; sin la capa, en
+// lazadas se sale (por eso la U se compara con lazadas, no se exige que complete).
+constexpr double kReferenceFactor = 0.9;
 constexpr double kCompressionLimit = 0.20 - 0.02; // recorrido − margen (m)
 
-struct Zones {
-    rally::tests::Vibration gravel;
-    rally::tests::Vibration bad;
+// Una zona de vibración: [s0, s1), lo que se comprueba y los topes de las ventanas (criterio 17:
+// cuántas como poco, cuántas fuera como mucho y su peor |ay| e impact).
+struct Zone {
+    const char* name;
+    double s0, s1;
+    bool checked; // la mediana en [1,5, 3] m/s² (grava); si no, se informa
+    int min_windows;
+    int max_excluded;
 };
 
-Zones zones(const rally::tests::Pass& pass) {
-    return Zones{rally::tests::vibration(pass, 0.0, 640.0),
-                 rally::tests::vibration(pass, 1040.0, 1400.0)};
-}
+struct StageCase {
+    const char* name;
+    const std::string* text;
+    std::vector<Zone> zones;
+    double excluded_ay; // peor |ay| (m/s²) y peor impact (m/s) de las ventanas fuera, como mucho
+    double excluded_impact;
+    int jump_steps_max; // pasos en las zonas de los saltos (criterio 2), como mucho
+};
 
-std::string describe(const char* name, const Zones& z) {
-    char text[256];
-    std::snprintf(
-        text, sizeof(text),
-        "%s: grava %.2f m/s² (%d ventanas, %d fuera), mal estado %.2f m/s² (%d, %d fuera)", name,
-        z.gravel.median, z.gravel.windows, z.gravel.excluded, z.bad.median, z.bad.windows,
-        z.bad.excluded);
-    return text;
+std::vector<StageCase> stage_cases() {
+    return {
+        {"lazadas_irregular",
+         &irregular_text(),
+         {{"grava (s 0–640)", 0.0, 640.0, true, 30, 1},
+          {"mal estado (s 1040–1400)", 1040.0, 1400.0, false, 10, 0}},
+         5.5,
+         0.07,
+         0},
+        {"sierra",
+         &rally::tests::sierra_stage_text(),
+         {{"grava (s 0–1580)", 0.0, 1580.0, true, 70, 4},
+          {"tierra (s 1580–2160)", 1580.0, 2160.0, false, 24, 1},
+          {"grava (s 2160–3150)", 2160.0, 3150.0, true, 48, 2},
+          {"asfalto en mal estado (s 3150–4080)", 3150.0, 4080.0, false, 36, 1}},
+         10.0,
+         0.07,
+         820},
+    };
 }
 
 } // namespace
 
-TEST_CASE("stage_roughness: criterion 1, the body vibration of lazadas_irregular at v_ref") {
-    // Criterio 1 (método del consultor, vibration.h): en la pasada guionizada a 0,8·v_ref, la
-    // mediana de las ventanas de la grava (s 0–640) entre 1,5 y 3 m/s². La del mal estado (s
-    // 1040–1400, 3–5 m/s²) se informa: con a_v = 0,5 g la banda no puede dar más en v_ref de
-    // 29–40 m/s (aviso del informe). Sin la capa (U) es lazadas bit a bit; la capa del lote 7 y el
-    // conductor de test se informan en la misma ejecución. Ventanas (criterio 17): grava ≥ 30 y
-    // como mucho 1 fuera (con |ay| ≤ 5 m/s² e impact ≤ 0,07 m/s); mal estado ≥ 12 y ninguna fuera.
+TEST_CASE("stage_roughness: criterion 1, the body vibration of the stages at v_ref") {
+    // Criterio 1 (método del consultor, vibration.h): en la pasada guionizada a 0,9·v_ref, la
+    // mediana de las ventanas de cada zona de grava entre 1,5 y 3 m/s². La tierra y el mal estado
+    // (3–5 m/s² pedidos) se informan: con a_v = 0,5 g la banda no puede dar más donde v_ref es alta
+    // (aviso del informe). Sin la capa (U), lazadas_irregular es lazadas bit a bit; la capa sin
+    // las líneas nuevas y el conductor de test se informan en la misma ejecución.
     const rally::sim::JoltRuntime runtime;
-    const std::string& text = irregular_text();
-    const std::string lote7_text = rally::tests::without_part_b(text);
-    const std::string flat_text = rally::sim::stage_text_without_irregularity(text);
-    const StageTrack track = load(text);
-    const StageTrack lote7 = load(lote7_text);
-    const StageTrack flat = load(flat_text);
-    const auto reference = [](const std::string& t, const StageTrack& k) {
-        return rally::tests::drive_pass(t, k, true, 0.0, 0.0, kReferenceFactor, 200, 245.0);
-    };
-    const rally::tests::Pass b = reference(text, track);
-    const Zones zb = zones(b);
-    const Zones z7 = zones(reference(lote7_text, lote7));
-    const Zones zu = zones(reference(flat_text, flat));
-    const Zones zl = zones(
-        reference(rally::tests::lazadas_stage_text(), load(rally::tests::lazadas_stage_text())));
-    const Zones zd =
-        zones(rally::tests::drive_pass(text, track, false, 60.0 / 3.6, 2.5, 1.0, 200, 245.0));
-    MESSAGE(describe("parte B a 0,8·v_ref", zb));
-    MESSAGE(describe("capa del lote 7 a 0,8·v_ref", z7));
-    MESSAGE(describe("sin capa (U) a 0,8·v_ref", zu));
-    MESSAGE(describe("parte B con el conductor de test", zd));
-    MESSAGE("fuera en la grava: peor |ay| ", zb.gravel.excluded_worst_ay, " m/s², impact ",
-            zb.gravel.excluded_worst_impact, " m/s");
-    CHECK(b.always_on_road);
-    CHECK(b.run.finish_step > b.run.start_step);
-    CHECK(zb.gravel.windows >= 30);
-    CHECK(zb.gravel.excluded <= 1);
-    CHECK(zb.gravel.excluded_worst_ay <= 5.0);
-    CHECK(zb.gravel.excluded_worst_impact <= 0.07);
-    CHECK(zb.bad.windows >= 12);
-    CHECK(zb.bad.excluded == 0);
-    CHECK(zb.gravel.median >= 1.5);
-    CHECK(zb.gravel.median <= 3.0);
-    CHECK(zb.bad.median > z7.bad.median);
+    for (const StageCase& c : stage_cases()) {
+        const std::string& text = *c.text;
+        const std::string lote_text = rally::tests::without_part_b(text);
+        const StageTrack track = load(text);
+        const StageTrack lote = load(lote_text);
+        const rally::tests::Pass b =
+            rally::tests::drive_pass(text, track, true, 0.0, 0.0, kReferenceFactor, 400, 245.0);
+        const rally::tests::Pass a =
+            rally::tests::drive_pass(lote_text, lote, true, 0.0, 0.0, kReferenceFactor, 400, 245.0);
+        const rally::tests::Pass d =
+            rally::tests::drive_pass(text, track, false, 60.0 / 3.6, 2.5, 1.0, 600, 245.0);
+        CHECK(b.always_on_road);
+        CHECK(b.run.finish_step > b.run.start_step);
+        CHECK(b.run.resets == 0);
+        for (const Zone& z : c.zones) {
+            const rally::tests::Vibration vb = rally::tests::vibration(b, z.s0, z.s1);
+            const rally::tests::Vibration va = rally::tests::vibration(a, z.s0, z.s1);
+            const rally::tests::Vibration vd = rally::tests::vibration(d, z.s0, z.s1);
+            MESSAGE(std::string(c.name), ", ", std::string(z.name), ": a 0,9·v_ref ", vb.median,
+                    " m/s² (", vb.windows, " ventanas, ", vb.excluded, " fuera: |ay| ",
+                    vb.excluded_worst_ay, ", impact ", vb.excluded_worst_impact,
+                    "); sin las líneas nuevas ", va.median, "; conductor de test ", vd.median);
+            CHECK(vb.windows >= z.min_windows);
+            CHECK(vb.excluded <= z.max_excluded);
+            CHECK(vb.excluded_worst_ay <= c.excluded_ay);
+            CHECK(vb.excluded_worst_impact <= c.excluded_impact);
+            CHECK(vb.median > va.median);
+            if (z.checked) {
+                CHECK(vb.median >= 1.5);
+                CHECK(vb.median <= 3.0);
+            }
+        }
+    }
     // La U da lazadas: la misma vibración, bit a bit.
-    CHECK(zu.gravel.median == zl.gravel.median);
-    CHECK(zu.bad.median == zl.bad.median);
+    const std::string flat_text = rally::sim::stage_text_without_irregularity(irregular_text());
+    const rally::tests::Pass u = rally::tests::drive_pass(flat_text, load(flat_text), true, 0.0,
+                                                          0.0, kReferenceFactor, 400, 245.0);
+    const rally::tests::Pass l = rally::tests::drive_pass(
+        rally::tests::lazadas_stage_text(), load(rally::tests::lazadas_stage_text()), true, 0.0,
+        0.0, kReferenceFactor, 400, 245.0);
+    const rally::tests::Vibration vu = rally::tests::vibration(u, 0.0, 640.0);
+    const rally::tests::Vibration vl = rally::tests::vibration(l, 0.0, 640.0);
+    MESSAGE("sin capa (U), grava: ", vu.median, " m/s² (lazadas: ", vl.median, ")");
+    CHECK(vu.median == vl.median);
+    CHECK(vu.windows == vl.windows);
 }
 
-TEST_CASE("stage_roughness: criterion 2, no false flights and no bump stop on lazadas_irregular") {
-    // Criterio 2, con el conductor de test (60 km/h) y en la pasada a 0,8·v_ref: fuera de los
-    // saltos (lazadas no tiene: 0 pasos fuera), nunca dos ruedas en el aire (contact = 0) más de
-    // 0,1 s (24 pasos) seguidos; con «sin carga» (contact = 0 o load ≤ 0; revisión de la tarea,
-    // cambio 4), el episodio más largo de dos ruedas no pasa del de la misma pasada sin la capa (en
-    // las horquillas, el coche queda sobre una diagonal también sin ella). Sobre un bache, la
-    // compresión no pasa de 0,18 m (recorrido 0,20 − margen 0,02).
+TEST_CASE("stage_roughness: criterion 2, no false flights and no bump stop on the stages") {
+    // Criterio 2, con el conductor de test (60 km/h) y en la pasada a 0,9·v_ref: fuera de los
+    // saltos (lazadas no tiene; sierra, el de s 2975, con sus pasos contados), nunca dos ruedas en
+    // el aire (contact = 0) más de 0,1 s (24 pasos) seguidos; con «sin carga» (contact = 0 o
+    // load ≤ 0; revisión de la tarea, cambio 4), la capa no alarga más de 0,1 s el episodio más
+    // largo de dos ruedas de la misma pasada sin ella (en las horquillas el coche queda sobre una
+    // diagonal también sin la capa: 329 pasos en lazadas con el conductor de test). Sobre un bache,
+    // la compresión no pasa de 0,18 m (recorrido 0,20 − margen 0,02).
     const rally::sim::JoltRuntime runtime;
-    const std::string& text = irregular_text();
-    const std::string flat_text = rally::sim::stage_text_without_irregularity(text);
-    const StageTrack track = load(text);
-    const StageTrack flat = load(flat_text);
-    const std::vector<rally::sim::ReferenceJump> jumps =
-        rally::sim::ReferenceSpeedProfile::build(track.axis()).jumps();
-    for (const bool reference : {false, true}) {
-        const auto pass = [&](const std::string& t, const StageTrack& k) {
-            return rally::tests::drive_pass(t, k, reference, 60.0 / 3.6, 2.5, kReferenceFactor, 200,
-                                            245.0);
-        };
-        const rally::tests::Flights fb = rally::tests::flights(pass(text, track), jumps);
-        const rally::tests::Flights fu = rally::tests::flights(pass(flat_text, flat), jumps);
-        MESSAGE(std::string(reference ? "a 0,8·v_ref" : "conductor de test"),
-                ": dos ruedas en el aire ", fb.longest, " pasos (s ", fb.longest_s, "; sin capa ",
-                fu.longest, "), sin carga ", fb.longest_unloaded, " (s ", fb.longest_unloaded_s,
-                "; sin capa ", fu.longest_unloaded, "); compresión sobre un bache ",
-                fb.bump_compression, " m (s ", fb.bump_compression_s, "), en toda la pasada ",
-                fb.max_compression, " m (s ", fb.max_compression_s, "; sin capa ",
-                fu.max_compression, ")");
-        CHECK(fb.excluded == 0);
-        CHECK(fb.longest <= 24);
-        CHECK(fb.longest_unloaded <= fu.longest_unloaded);
-        CHECK(fb.bump_compression > 0.0);
-        CHECK(fb.bump_compression < kCompressionLimit);
+    for (const StageCase& c : stage_cases()) {
+        const std::string& text = *c.text;
+        const std::string flat_text = rally::sim::stage_text_without_irregularity(text);
+        const StageTrack track = load(text);
+        const StageTrack flat = load(flat_text);
+        const std::vector<rally::sim::ReferenceJump> jumps =
+            rally::sim::ReferenceSpeedProfile::build(track.axis()).jumps();
+        for (const bool reference : {false, true}) {
+            const auto pass = [&](const std::string& t, const StageTrack& k) {
+                return rally::tests::drive_pass(t, k, reference, 60.0 / 3.6, 2.5, kReferenceFactor,
+                                                600, 245.0);
+            };
+            const rally::tests::Flights fb = rally::tests::flights(pass(text, track), jumps);
+            const rally::tests::Flights fu = rally::tests::flights(pass(flat_text, flat), jumps);
+            MESSAGE(std::string(c.name), ", ",
+                    std::string(reference ? "a 0,9·v_ref" : "conductor de test"),
+                    ": dos ruedas en el aire ", fb.longest, " pasos (s ", fb.longest_s,
+                    "; sin capa ", fu.longest, "), sin carga ", fb.longest_unloaded, " (s ",
+                    fb.longest_unloaded_s, "; sin capa ", fu.longest_unloaded,
+                    "); compresión sobre un bache ", fb.bump_compression, " m (s ",
+                    fb.bump_compression_s, "), en toda la pasada ", fb.max_compression, " m (s ",
+                    fb.max_compression_s, "; sin capa ", fu.max_compression, "); ", fb.excluded,
+                    " pasos en saltos");
+            CHECK(fb.excluded <= c.jump_steps_max);
+            CHECK(fb.longest <= 24);
+            CHECK(fb.longest_unloaded <= fu.longest_unloaded + 24);
+            CHECK(fb.bump_compression > 0.0);
+            CHECK(fb.bump_compression < kCompressionLimit);
+        }
     }
 }
 

@@ -562,6 +562,34 @@ TEST_CASE("stage_world: the test driver completes lazadas and a stage with a spl
 }
 #endif
 
+#ifdef NDEBUG
+TEST_CASE("stage_world: the test driver completes sierra with and without its layer") {
+    // Tramo largo, criterio 3 (revisión de la tarea, cambio 8): el conductor de test (el mismo que
+    // completa lazadas) por data/stages/sierra.stage, con la capa de irregularidad y sin ella
+    // (stage_text_without_irregularity), sin salirse, sin recolocar ni atajar, con la meta y los
+    // tres parciales (múltiplos de 1000 m ≤ L − 200). Tope de 600 s: a ~12 m/s de media son unos
+    // 320 s.
+    const rally::sim::JoltRuntime runtime;
+    const std::string& layered = rally::tests::sierra_stage_text();
+    const std::string plain = rally::sim::stage_text_without_irregularity(layered);
+    for (const std::string* text : {&layered, &plain}) {
+        const bool with_layer = text == &layered;
+        const Drive drive = drive_stage(*text, 60.0 / 3.6, 2.5, 600);
+        const StageRunState& run = drive.run;
+        MESSAGE("sierra ", (with_layer ? "con" : "sin"), " la capa: salida en el paso ",
+                run.start_step, ", parciales ", run.split_steps[0], ", ", run.split_steps[1], ", ",
+                run.split_steps[2], ", meta en el ", run.finish_step, " (",
+                (run.finish_step - run.start_step) / static_cast<double>(kSteps), " s)");
+        CHECK(drive.always_on_road);
+        CHECK(run.start_step > 0);
+        CHECK(run.finish_step > run.start_step);
+        CHECK(run.resets == 0);
+        CHECK(run.shortcuts == 0);
+        CHECK(run.split_count == 3);
+    }
+}
+#endif
+
 TEST_CASE("stage_world: the run counts every world step with button resets and a shortcut") {
     // Versión corta (también en Debug): 2 s por la horquilla llana con dos botones; después, el
     // atajo del test del atajo. `steps` = pasos del mundo.
@@ -667,6 +695,13 @@ namespace {
 // líneas nuevas: kLote7IrregularStateHash) → 0xa2cb4f27713b0a77.
 constexpr std::uint64_t kExpectedIrregularStateHash = 0xa2cb'4f27'713b'0a77ull;
 constexpr std::uint64_t kLote7IrregularStateHash = 0x3f7f'a54f'b79f'a258ull;
+// state_hash() de la misma pasada por data/stages/sierra.stage (tramo-largo, lote 8): el mismo en
+// Debug y en Release. Cambia con el archivo; irregularidad-b lo actualiza (lote-8.md §2.1). Solo
+// lo copian los tests de tests/sim.
+// Irregularidad B (lote 8): 0x501dd176784c8549 (el de tramo-largo, que sigue dando el texto sin
+// las líneas nuevas: kTramoLargoSierraStateHash) → 0x266e67155359f909.
+constexpr std::uint64_t kExpectedSierraStateHash = 0x266e'6715'5359'f909ull;
+constexpr std::uint64_t kTramoLargoSierraStateHash = 0x501d'd176'784c'8549ull;
 
 // La pasada de record_run (1500 pasos del conductor a 70 km/h, botón de recolocar en el 900) en el
 // tramo `text`, con las entradas calculadas en la propia pasada.
@@ -728,6 +763,23 @@ TEST_CASE("stage_world: the driver pass on lazadas_irregular gives the same stat
     CHECK(first == kExpectedIrregularStateHash);
     CHECK(first != kExpectedStageStateHash);
     CHECK(first != kLote7IrregularStateHash);
+}
+
+TEST_CASE("stage_world: the driver pass on sierra gives the same state hash twice") {
+    // Tramo largo (revisión de la tarea, cambio 6, «estado»): la pasada de reproducibilidad por
+    // sierra.stage, dos veces igual y fijada.
+    const rally::sim::JoltRuntime runtime;
+    const std::uint64_t first = driver_state_hash(rally::tests::sierra_stage_text());
+    const std::uint64_t second = driver_state_hash(rally::tests::sierra_stage_text());
+    MESSAGE("state_hash en sierra: ", hex_of(first), " (kExpectedSierraStateHash)");
+    CHECK(first == second);
+    CHECK(first == kExpectedSierraStateHash);
+    CHECK(first != kExpectedIrregularStateHash);
+    // P1 (irregularidad-b): sin las líneas nuevas, la pasada de tramo-largo.
+    const std::uint64_t lote =
+        driver_state_hash(rally::tests::without_part_b(rally::tests::sierra_stage_text()));
+    MESSAGE("sierra sin las líneas nuevas: ", hex_of(lote), " (kTramoLargoSierraStateHash)");
+    CHECK(lote == kTramoLargoSierraStateHash);
 }
 
 namespace {

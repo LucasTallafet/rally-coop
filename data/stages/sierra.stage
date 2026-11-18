@@ -1,0 +1,380 @@
+# Tramo «sierra» (tarea tramo-largo, lote 8): 3836 m de montaña escritos a mano en el formato de
+# tramo 2, con la capa de irregularidad (docs/02-arquitectura.md §6.1). Es inventado, con el ritmo
+# del tramo de Medina Azahara (tools/stages/datos/informe.md): 28 cambios de dirección (7,3 por km),
+# radio mínimo mediano de 55 m y p10 de 22 m, tres horquillas y pendiente mediana del 8 % (p90 del
+# 10 %). Se juega con --tramo data/stages/sierra.stage. Lo miden tests/sim/test_stage_sierra.cpp y
+# los tests del suelo, de la costura y del conductor de test: si cambia, cambian sus hashes.
+#
+# Partes (s en metros; R + a la derecha y − a la izquierda; entre paréntesis, la nota de
+# docs/01 §5.1 por el límite local en grava seca, con el peralte):
+#   0–100        recta de salida, llana hasta 50 m; ahí empieza la subida al 6 %.
+#   100–643      secuencia rápida: R 230 (6), R −180 (6), R 200 (6) y R −135 (5), con rectas de
+#                10–15 m entre ellas. La subida pasa del 6 al 11 %.
+#   643–738      recta con una cresta: PIV en 690, de +11 % a −3 % en 40 m (R_v 286 m). Se canta
+#                «6 sobre cresta».
+#   738–1101     R 85 (4), R −55 (3) y una curva a derechas que se cierra: clotoide hasta R 70,
+#                arco, clotoide de R 70 a R 32, arco de R 32 y clotoide corta de salida (110°, 2).
+#   1141–1329    lazadas, subiendo al 8 %: horquilla a izquierdas de R 16 (clotoides de 12 m y
+#                180°), brazo recto de 60 m y horquilla a derechas de R 17. Peralte del 6 % a favor.
+#   1364–1573    R −50 (3) y R 110 (4).
+#   1573–1705    cresta 1 con curva tapada: PIV en 1605, de +10 % a −4 % en 24 m (R_v 171 m), y a
+#                11 m de su final, R −40 (2).
+#   1715–1828    curva a derechas que se abre: clotoide corta hasta R 30, arco, clotoide de R 30 a
+#                R 80, arco de R 80 y clotoide larga de salida (120°, 2).
+#   1868–2106    rápida: R −150 (5) y R 190 (6).
+#   2106–2255    cresta 2, la cima (157 m), con curva tapada: PIV en 2145, de +9 % a −5 % en 30 m
+#                (R_v 214 m), y a 6 m de su final, R −45 (3).
+#   2275–2477    lenta y técnica, bajando al 8 %: R 30 (2), 5 m de recta, R −50 (3), 5 m y R 24
+#                (2).
+#   2522–2589    horquilla a izquierdas de R 18 (175°), bajando al 6 %.
+#   2649–2895    R 75 (4) y R −120 (5).
+#   2895–3035    recta del salto: PIV en 2975, de −2 % a −12 % en 7 m (R_v 70 m). El coche de
+#                referencia despega desde unos 94 km/h y aterriza en la rampa del −12 %, que sigue
+#                hasta la curva cóncava de la PIV 3025.
+#   3035–3737    bajada: R 90 (4), curva a izquierdas que se cierra (de R −90 a R −45, 80°, 3),
+#                R 40 (2), R 140 (5), R −55 (3) y R 200 (6).
+#   3737–3836    recta de meta.
+#
+# Superficie: grava; tierra en la parte alta (1580–2160, con el semiancho de 3,0 a 2,7 m) y asfalto
+# en mal estado en la bajada final (desde 3150: la capa a ×1,5). Peralte a favor en cada curva, en
+# rampa por sus clotoides.
+#
+# Salida en (−98,5, 1295,5) mirando al norte: el centro de la caja del tramo, con la entrada y la
+# frenada, queda cerca del origen.
+
+format = 2
+name = Sierra (prueba)
+start_x = -98.5
+start_z = 1295.5
+start_heading_deg = 0
+start_height = 0
+
+[plan]
+# Salida.
+straight 100
+# Secuencia rápida: 6, 6, 6 y 5.
+spiral 30 inf 230
+arc 70.356 230
+spiral 30 230 inf
+straight 12
+spiral 30 inf -180
+arc 70.531 -180
+spiral 30 -180 inf
+straight 10
+spiral 30 inf 200
+arc 67.738 200
+spiral 30 200 inf
+straight 15
+spiral 30 inf -135
+arc 62.035 -135
+spiral 25 -135 inf
+# Recta de la cresta (6 sobre cresta).
+straight 95
+# 4 y 3.
+spiral 25 inf 85
+arc 71.429 85
+spiral 25 85 inf
+straight 15
+spiral 20 inf -55
+arc 66.394 -55
+spiral 20 -55 inf
+straight 15
+# Curva a derechas que se cierra: de R 70 a R 32.
+spiral 30 inf 70
+arc 15 70
+spiral 25 70 32
+arc 23.507 32
+spiral 12 32 inf
+straight 40
+# Lazada 1: horquilla a izquierdas.
+spiral 12 inf -16
+arc 38.265 -16
+spiral 12 -16 inf
+straight 60
+# Lazada 2: horquilla a derechas.
+spiral 12 inf 17
+arc 41.407 17
+spiral 12 17 inf
+straight 35
+# 3 y 4.
+spiral 20 inf -50
+arc 41.087 -50
+spiral 20 -50 inf
+straight 12
+spiral 30 inf 110
+arc 56.394 110
+spiral 30 110 inf
+# Cresta 1 y la curva tapada detrás.
+straight 55
+spiral 15 inf -40
+arc 41.841 -40
+spiral 20 -40 inf
+straight 10
+# Curva a derechas que se abre: de R 30 a R 80.
+spiral 12 inf 30
+arc 20.582 30
+spiral 35 30 80
+arc 20 80
+spiral 25 80 inf
+straight 40
+# Rápida: 5 y 6.
+spiral 30 inf -150
+arc 53.776 -150
+spiral 30 -150 inf
+straight 8
+spiral 30 inf 190
+arc 56.219 190
+spiral 30 190 inf
+# Cresta 2 (la cima) y la curva tapada detrás.
+straight 60
+spiral 15 inf -45
+arc 59.613 -45
+spiral 15 -45 inf
+straight 20
+# Lenta y técnica: 2 y 3 y 2.
+spiral 15 inf 30
+arc 24.27 30
+spiral 15 30 inf
+straight 5
+spiral 15 inf -50
+arc 54.813 -50
+spiral 15 -50 inf
+straight 5
+spiral 15 inf 24
+arc 22.699 24
+spiral 15 24 inf
+straight 45
+# Horquilla a izquierdas.
+spiral 12 inf -18
+arc 42.978 -18
+spiral 12 -18 inf
+straight 60
+# 4 y 5.
+spiral 25 inf 75
+arc 60.085 75
+spiral 25 75 inf
+straight 12
+spiral 30 inf -120
+arc 64.248 -120
+spiral 30 -120 inf
+# Recta del salto.
+straight 140
+# Bajada.
+spiral 25 inf 90
+arc 61.394 90
+spiral 25 90 inf
+straight 15
+# Curva a izquierdas que se cierra: de R 90 a R 45.
+spiral 25 inf -90
+arc 10 -90
+spiral 15 -90 -45
+arc 34.332 -45
+spiral 12 -45 inf
+straight 20
+spiral 15 inf 40
+arc 51.323 40
+spiral 15 40 inf
+straight 30
+spiral 30 inf 140
+arc 55.521 140
+spiral 30 140 inf
+straight 20
+spiral 20 inf -55
+arc 51.995 -55
+spiral 20 -55 inf
+straight 20
+spiral 30 inf 200
+arc 39.813 200
+spiral 30 200 inf
+# Recta de meta (su L completa los 3836 m).
+straight 99.355
+
+[profile]
+pvi 0 0 0
+# Empieza la subida.
+pvi 70 0 40
+pvi 330 15.6 60
+pvi 560 36.3 40
+# Cresta en recta.
+pvi 690 50.6 40
+pvi 770 48.2 50
+pvi 1000 66.6 40
+# Lazadas al 8 %.
+pvi 1110 77.6 30
+pvi 1360 97.6 40
+pvi 1520 115.2 30
+# Cresta 1.
+pvi 1605 123.7 24
+pvi 1690 120.3 40
+pvi 1900 135 40
+# Cresta 2: la cima.
+pvi 2145 157.05 30
+# Bajada.
+pvi 2240 152.3 40
+pvi 2480 133.1 30
+pvi 2650 122.9 40
+pvi 2920 98.6 30
+# Salto.
+pvi 2975 97.5 7
+# Aterrizaje: la rampa del -12 % sigue hasta aquí.
+pvi 3025 91.5 30
+pvi 3200 81 40
+pvi 3420 61.2 40
+pvi 3600 52.2 40
+pvi 3700 50.2 40
+pvi 3836 50.2 0
+
+[bank]
+bank 0 0
+bank 100 0
+bank 130 -3
+bank 200.356 -3
+bank 230.356 0
+bank 242.356 0
+bank 272.356 3
+bank 342.887 3
+bank 372.887 0
+bank 382.887 0
+bank 412.887 -3
+bank 480.625 -3
+bank 510.625 0
+bank 525.625 0
+bank 555.625 3
+bank 617.66 3
+bank 642.66 0
+bank 737.66 0
+bank 762.66 -4
+bank 834.089 -4
+bank 859.089 0
+bank 874.089 0
+bank 894.089 4
+bank 960.483 4
+bank 980.483 0
+bank 995.483 0
+bank 1025.483 -5
+bank 1088.99 -5
+bank 1100.99 0
+bank 1140.99 0
+bank 1152.99 6
+bank 1191.255 6
+bank 1203.255 0
+bank 1263.255 0
+bank 1275.255 -6
+bank 1316.662 -6
+bank 1328.662 0
+bank 1363.662 0
+bank 1383.662 4
+bank 1424.749 4
+bank 1444.749 0
+bank 1456.749 0
+bank 1486.749 -3
+bank 1543.143 -3
+bank 1573.143 0
+bank 1628.143 0
+bank 1643.143 5
+bank 1684.984 5
+bank 1704.984 0
+bank 1714.984 0
+bank 1726.984 -5
+bank 1802.566 -5
+bank 1827.566 0
+bank 1867.566 0
+bank 1897.566 3
+bank 1951.342 3
+bank 1981.342 0
+bank 1989.342 0
+bank 2019.342 -3
+bank 2075.561 -3
+bank 2105.561 0
+bank 2165.561 0
+bank 2180.561 5
+bank 2240.174 5
+bank 2255.174 0
+bank 2275.174 0
+bank 2290.174 -5
+bank 2314.444 -5
+bank 2329.444 0
+bank 2334.444 0
+bank 2349.444 4
+bank 2404.257 4
+bank 2419.257 0
+bank 2424.257 0
+bank 2439.257 -5
+bank 2461.956 -5
+bank 2476.956 0
+bank 2521.956 0
+bank 2533.956 5
+bank 2576.934 5
+bank 2588.934 0
+bank 2648.934 0
+bank 2673.934 -4
+bank 2734.019 -4
+bank 2759.019 0
+bank 2771.019 0
+bank 2801.019 3
+bank 2865.267 3
+bank 2895.267 0
+bank 3035.267 0
+bank 3060.267 -4
+bank 3121.661 -4
+bank 3146.661 0
+bank 3161.661 0
+bank 3186.661 5
+bank 3245.993 5
+bank 3257.993 0
+bank 3277.993 0
+bank 3292.993 -5
+bank 3344.316 -5
+bank 3359.316 0
+bank 3389.316 0
+bank 3419.316 -3
+bank 3474.837 -3
+bank 3504.837 0
+bank 3524.837 0
+bank 3544.837 4
+bank 3596.832 4
+bank 3616.832 0
+bank 3636.832 0
+bank 3666.832 -2
+bank 3706.645 -2
+bank 3736.645 0
+
+[width]
+width 0 3.0 3.0
+width 1580 3.0 3.0
+width 1620 2.7 2.7
+width 2120 2.7 2.7
+width 2160 3.0 3.0
+
+[surface]
+surface 0 gravel
+surface 1580 dirt
+surface 2160 gravel
+surface 3150 asphalt
+
+# Irregularidad: las cinco componentes de lazadas_irregular.stage, con su amplitud (m; el peralte
+# en %) y sus longitudes de onda mínima y máxima (m). La escala por s multiplica todas las
+# amplitudes; el asfalto en mal estado (desde 3150) va a ×1,5, con la rampa desde 3110.
+# Encendida también en las lazadas, a diferencia de lazadas_irregular: allí la banda de un brazo
+# acaba en el eje medio con el otro y la costura pedía muchas más secciones. Aquí, con horquillas de
+# R 16 y 17, los ejes de los brazos quedan a 32,4 m como poco (núcleos a 24,4 m) y ningún lado
+# de la banda acaba en el eje medio con otra pasada (0 lados, test del suelo de sierra); el muro
+# más empinado del tramo es de 4,0°. Apagarla entre 1100 y 1370 ahorraría 96 secciones
+# (4687 frente a 4591) y dejaría 270 m lisos.
+[irregularity]
+seed 20261117
+axis 0.45 40 120
+width 0.25 40 150
+edge 0.12 4 8
+bank 1.5 30 150
+height 0.06 20 60
+# Parte B (irregularidad-b, lote 8; sim/stage_roughness.h): los valores de
+# lazadas_irregular.stage. Van por h y no mueven la malla. En el asfalto (desde 3150) solo baches
+# y banda; las roderas y la tabla de lavar se apagan solas.
+band 0.08 8 20
+bumps 0.03 0.08 4
+ruts 0.02 0.04
+washboard 0.015 0.4 0.8
+scale 0 1
+scale 3110 1
+scale 3150 1.5

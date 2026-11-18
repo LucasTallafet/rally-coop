@@ -281,6 +281,30 @@ rally::sim::WorldDesc irr_desc(const std::string& text, const rally::sim::CarSpa
     return desc;
 }
 
+// La carga del mundo de un tramo con el 205 parado en s 0 (build + seal): la mediana de 3, en s, y
+// la memoria de las formas de Jolt del suelo (P5 de irregularidad y tramo-largo).
+struct WorldLoad {
+    double seconds = 0.0;
+    std::size_t bytes = 0;
+};
+
+WorldLoad world_load(const std::string& text, const rally::sim::StageTrack& track) {
+    std::vector<double> loads;
+    WorldLoad out;
+    for (int i = 0; i < 3; ++i) {
+        rally::sim::SimWorld world;
+        const auto a = Clock::now();
+        world.build(irr_desc(text, rally::sim::stage_spawn(track, 0.0, 0.0f)));
+        world.seal();
+        const auto b = Clock::now();
+        loads.push_back(std::chrono::duration<double>(b - a).count());
+        out.bytes = world.stage_ground_bytes();
+    }
+    std::sort(loads.begin(), loads.end());
+    out.seconds = loads[1];
+    return out;
+}
+
 // P1: la pasada de reproducibilidad de test_stage_world.cpp (record_run): 1500 pasos del conductor
 // a 70 km/h con un botón de recolocar en el 900, en el tramo `text`.
 std::uint64_t reproducibility_hash(const std::string& text) {
@@ -634,23 +658,12 @@ void irregularity_report(bool only_straights) {
          {std::tuple<const char*, const std::string*, const rally::sim::StageTrack*,
                      const rally::sim::StageGround*>{"lazadas", &plain, &lazadas, &g_plain},
           {"lazadas_irregular", &irregular, &bumpy, &g_bumpy}}) {
-        std::vector<double> loads;
-        std::size_t bytes = 0;
-        for (int i = 0; i < 3; ++i) {
-            rally::sim::SimWorld world;
-            const auto a = Clock::now();
-            world.build(irr_desc(*text, rally::sim::stage_spawn(*track, 0.0, 0.0f)));
-            world.seal();
-            const auto b = Clock::now();
-            loads.push_back(std::chrono::duration<double>(b - a).count());
-            bytes = world.stage_ground_bytes();
-        }
-        std::sort(loads.begin(), loads.end());
+        const WorldLoad load = world_load(*text, *track);
         std::printf("P5 %s: %zu secciones, %zu triángulos, %zu baldosas, %.2f MB de Jolt; carga "
                     "(build + seal, mediana de 3) %.3f s\n",
                     label, ground->sections().size(), ground->triangles().size(),
-                    ground->tiles().size(), static_cast<double>(bytes) / (1024.0 * 1024.0),
-                    loads[1]);
+                    ground->tiles().size(), static_cast<double>(load.bytes) / (1024.0 * 1024.0),
+                    load.seconds);
     }
 
     // P6/P7: alternando, tres pasadas de cada.
@@ -757,6 +770,109 @@ void relief_cost() {
         std::chrono::duration<double, std::micro>((t1 - t0) - (t2 - t1)).count();
     std::printf("microrrelieve: marco %.3f µs, una muestra %.3f µs (%g)\n", frame_us / kCalls,
                 std::chrono::duration<double, std::micro>(t3 - t2).count() / kCalls, sum);
+}
+
+// Tramo largo (tarea tramo-largo, lote 8, criterio 5 y premisa 2): un .stage (por defecto
+// data/stages/sierra.stage) con y sin la irregularidad, frente a lazadas_irregular: si carga,
+// StageTrack::build y StageGround::build, carga del mundo (build + seal, mediana de 3), secciones,
+// triángulos, baldosas, memoria de Jolt y del índice, los límites de la validación, el muro más
+// empinado y la costura banda–rejilla.
+void stage_cost_report(const char* label, const std::string& text, bool seam) {
+    rally::sim::StageTrack track;
+    const auto a = Clock::now();
+    const rally::sim::StageParseResult r = rally::sim::StageTrack::build(text, track);
+    const auto b = Clock::now();
+    if (!r.ok) {
+        std::printf("%s: NO CARGA: %s\n", label, r.error.c_str());
+        return;
+    }
+    const rally::sim::StageGround g = rally::sim::StageGround::build(track);
+    const auto c = Clock::now();
+    const WorldLoad load = world_load(text, track);
+    const rally::tests::BandGeometry geo = rally::tests::band_geometry(g);
+    std::printf("%s: %.2f m; StageTrack::build %.3f s, StageGround::build %.3f s; carga (build + "
+                "seal, mediana de 3) %.3f s; %zu secciones, %zu triángulos, %zu baldosas; Jolt "
+                "%.2f MB, índice %.2f MB; hash del suelo %s; banda: %d invertidos, %d sin área, %d "
+                "de más de 80°, muro más empinado %.2f° en s %.2f\n",
+                label, track.axis().length(), std::chrono::duration<double>(b - a).count(),
+                std::chrono::duration<double>(c - b).count(), load.seconds, g.sections().size(),
+                g.triangles().size(), g.tiles().size(),
+                static_cast<double>(load.bytes) / (1024.0 * 1024.0),
+                static_cast<double>(track.index_bytes()) / (1024.0 * 1024.0), hex(g.hash()).c_str(),
+                geo.inverted, geo.zero_area, geo.over_80,
+                std::atan(geo.worst.slope) * 180.0 / 3.14159265358979323846, geo.worst.s);
+    if (track.axis().irregularity().present) {
+        limits_report(label, track);
+        // Las crestas del esqueleto (y'' < 0) y la ondulación de la capa sobre ellas (revisión del
+        // plan de tramo-largo, cambio 5): el despegue √(g/κ_v) sin la capa y con la mayor z'' de la
+        // capa medida en la cresta (cada 0,25 m), sumada a la del esqueleto.
+        const rally::sim::StageIrregularity& irr = track.irregularity();
+        double s0 = -1.0;
+        double kv = 0.0;
+        double z2 = 0.0;
+        for (double s = 0.0; s <= track.axis().length() + 0.25; s += 0.25) {
+            const double v = s <= track.axis().length() ? -track.pose(s).vertical_curvature : 0.0;
+            if (v > 0.0) {
+                if (s0 < 0.0) {
+                    s0 = s;
+                    kv = 0.0;
+                    z2 = 0.0;
+                }
+                kv = std::max(kv, v);
+                z2 = std::max(z2, -irr.jet(rally::sim::StageChannel::Height, s).d2);
+            } else if (s0 >= 0.0) {
+                std::printf("  cresta s %.1f–%.1f: R_v %.0f m, despegue %.1f km/h; z'' de la capa "
+                            "hasta %.5f m⁻¹ (convexa), con ella %.1f km/h\n",
+                            s0, s - 0.25, 1.0 / kv, 3.6 * std::sqrt(9.81 / kv), z2,
+                            3.6 * std::sqrt(9.81 / (kv + std::max(0.0, z2))));
+                s0 = -1.0;
+            }
+        }
+    }
+    // La menor separación entre los núcleos de dos pasadas (|Δs| > 50 m), en todo el tramo y en
+    // las lazadas de sierra (s 1100–1370): distancia entre ejes menos los semianchos reales del
+    // núcleo de los lados enfrentados.
+    double gap_all = 1e9;
+    double gap_all_s = 0.0;
+    double gap_all_other = 0.0;
+    double gap_lazadas = 1e9;
+    double gap_lazadas_axis = 1e9;
+    const double length = track.axis().length();
+    for (double si = 0.0; si <= length; si += 1.0) {
+        const rally::sim::StagePose pi = track.pose(si);
+        for (double sj = si + 50.5; sj <= length; sj += 1.0) {
+            const rally::sim::StagePose pj = track.pose(sj);
+            const double dx = pj.x - pi.x;
+            const double dz = pj.z - pi.z;
+            const double d = std::sqrt(dx * dx + dz * dz);
+            if (d > 80.0) {
+                continue;
+            }
+            // Lado de i hacia j y de j hacia i (normal a la derecha: (cos θ, sin θ)).
+            const int side_i =
+                dx * std::cos(pi.heading) + dz * std::sin(pi.heading) >= 0.0 ? 1 : -1;
+            const int side_j =
+                -dx * std::cos(pj.heading) - dz * std::sin(pj.heading) >= 0.0 ? 1 : -1;
+            const double gap =
+                d - track.core_half_width(si, side_i) - track.core_half_width(sj, side_j);
+            if (gap < gap_all) {
+                gap_all = gap;
+                gap_all_s = si;
+                gap_all_other = sj;
+            }
+            if (si >= 1100.0 && si <= 1370.0 && sj <= 1370.0) {
+                gap_lazadas = std::min(gap_lazadas, gap);
+                gap_lazadas_axis = std::min(gap_lazadas_axis, d);
+            }
+        }
+    }
+    std::printf("  separación entre pasadas (|Δs| > 50 m, cada 1 m): núcleos a %.2f m como poco (s "
+                "%.0f y %.0f); en s 1100–1370, ejes a %.2f m y núcleos a %.2f m\n",
+                gap_all, gap_all_s, gap_all_other, gap_lazadas_axis, gap_lazadas);
+
+    if (seam) {
+        rally::tests::seam_report(label, text, 0.040);
+    }
 }
 
 int main(int argc, char** argv) {
@@ -955,6 +1071,72 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
+    if (mode == "irrbs") {
+        // Irregularidad B en sierra: el límite, la ganancia y, por zonas, la vibración, los vuelos
+        // y la compresión con la parte B, la capa de tramo-largo y sin capa.
+        const double factor = argc > 2 ? std::stod(argv[2]) : 0.8;
+        const std::string& full = rally::tests::sierra_stage_text();
+        const std::string variants[][2] = {
+            {"parte B", full},
+            {"capa de tramo-largo", rally::tests::without_part_b(full)},
+            {"sin capa (U)", rally::sim::stage_text_without_irregularity(full)},
+        };
+        {
+            const rally::sim::StageTrack track = must_build(full, "sierra");
+            const rally::sim::StageRoughness& rough = track.roughness();
+            const rally::sim::StageIrregularity& irr = track.irregularity();
+            double worst = 0.0;
+            double worst_s = 0.0;
+            double ond = 0.0;
+            std::vector<double> gains;
+            for (double s = track.s_begin(); s <= track.s_end(); s += 0.25) {
+                const double v = rough.reference().speed(s);
+                const double z = irr.jet(rally::sim::StageChannel::Height, s).d2;
+                const double a = std::abs(z + rough.band_jet(irr, s).d2) * v * v * 1.02;
+                ond = std::max(ond, std::abs(z) * v * v * 1.02);
+                if (a > worst) {
+                    worst = a;
+                    worst_s = s;
+                }
+                gains.push_back(rough.band_gain(s).v);
+            }
+            std::sort(gains.begin(), gains.end());
+            std::printf("sierra: |z''|·v_ref² × 1,02 = %.3f (s %.1f), la ondulación sola %.3f; "
+                        "ganancia mínima %.3f, mediana %.3f; %zu baches; saltos %zu; hash %s\n",
+                        worst, worst_s, ond, gains.front(), gains[gains.size() / 2],
+                        rough.bumps().size(), rough.reference().jumps().size(),
+                        hex(rough.hash()).c_str());
+        }
+        for (const auto& v : variants) {
+            const rally::sim::StageTrack track = must_build(v[1], v[0].c_str());
+            for (const bool reference : {true, false}) {
+                const rally::tests::Pass pass = rally::tests::drive_pass(
+                    v[1], track, reference, 60.0 / 3.6, 2.5, factor, 400, 245.0);
+                const rally::tests::Vibration zones[] = {
+                    rally::tests::vibration(pass, 0.0, 1580.0),
+                    rally::tests::vibration(pass, 1580.0, 2160.0),
+                    rally::tests::vibration(pass, 2160.0, 3150.0),
+                    rally::tests::vibration(pass, 3150.0, 4100.0)};
+                const rally::tests::Flights f = rally::tests::flights(
+                    pass, rally::sim::ReferenceSpeedProfile::build(track.axis()).jumps());
+                std::printf("%-20s %-18s grava 0–1580 %.2f (%d, %d fuera) | tierra %.2f (%d, %d) | "
+                            "grava 2160–3150 %.2f (%d, %d) | asfalto mal estado %.2f (%d, %d) | "
+                            "en el aire %d pasos (s %.1f), sin carga %d (s %.1f), %d en saltos | "
+                            "compresión en bache %.3f (s %.1f), máx %.3f (s %.1f) | meta %.2f s, "
+                            "recol. %d, atajos %d, en carretera %s\n",
+                            v[0].c_str(), reference ? "a v_ref" : "conductor de test",
+                            zones[0].median, zones[0].windows, zones[0].excluded, zones[1].median,
+                            zones[1].windows, zones[1].excluded, zones[2].median, zones[2].windows,
+                            zones[2].excluded, zones[3].median, zones[3].windows, zones[3].excluded,
+                            f.longest, f.longest_s, f.longest_unloaded, f.longest_unloaded_s,
+                            f.excluded, f.bump_compression, f.bump_compression_s, f.max_compression,
+                            f.max_compression_s,
+                            (pass.run.finish_step - pass.run.start_step) / 240.0, pass.run.resets,
+                            pass.run.shortcuts, pass.always_on_road ? "sí" : "NO");
+            }
+        }
+        return 0;
+    }
     if (mode == "irrbcost") {
         // Irregularidad B, criterio 6: el paso a 90 km/h por lazadas, la capa del lote 7 y la parte
         // B (mediana de 3, alternando) y lo que cuesta la rueda: el marco del microrrelieve, el de
@@ -1136,6 +1318,48 @@ int main(int argc, char** argv) {
             std::printf("  bache s %7.2f t %+5.2f largo %.2f ancho %.2f hondo %+.3f\n", bump.s,
                         bump.t, bump.length, bump.width, bump.depth);
         }
+        return 0;
+    }
+    if (mode == "sierra") {
+        // Tramo largo (lote 8): «sierra [ruta] [noseam]».
+        std::string text = rally::tests::sierra_stage_text();
+        if (argc >= 3 && std::string(argv[2]) != "noseam") {
+            std::string error;
+            if (!rally::io::read_file(argv[2], text, error)) {
+                std::printf("no se puede leer %s\n", argv[2]);
+                return 1;
+            }
+        }
+        const bool seam = std::string(argv[argc - 1]) != "noseam";
+        {
+            // El paso con el conductor de test a 90 km/h por todo el tramo (como P6/P7): tres
+            // pasadas alternadas con lazadas_irregular, medianas de la media y del p99.
+            const std::string& base_text = rally::tests::lazadas_irregular_stage_text();
+            const rally::sim::StageTrack base = must_build(base_text, "lazadas_irregular");
+            const rally::sim::StageTrack tested = must_build(text, "tramo");
+            std::vector<double> means[2];
+            std::vector<double> p99s[2];
+            for (int pass = 0; pass < 3; ++pass) {
+                for (int k = 0; k < 2; ++k) {
+                    const PassCost c =
+                        k == 0 ? drive_cost(base_text, base) : drive_cost(text, tested);
+                    means[k].push_back(c.mean);
+                    p99s[k].push_back(c.p99);
+                }
+            }
+            for (int k = 0; k < 2; ++k) {
+                std::sort(means[k].begin(), means[k].end());
+                std::sort(p99s[k].begin(), p99s[k].end());
+            }
+            std::printf(
+                "paso a 90 km/h (mediana de 3, alternando): lazadas_irregular media %.4f ms, "
+                "p99 %.4f ms; tramo media %.4f ms, p99 %.4f ms\n",
+                means[0][1], p99s[0][1], means[1][1], p99s[1][1]);
+        }
+        stage_cost_report("lazadas_irregular", rally::tests::lazadas_irregular_stage_text(), false);
+        stage_cost_report("tramo", text, seam);
+        stage_cost_report("tramo sin irregularidad",
+                          rally::sim::stage_text_without_irregularity(text), seam);
         return 0;
     }
     if (mode == "irr" || mode == "irr3") {

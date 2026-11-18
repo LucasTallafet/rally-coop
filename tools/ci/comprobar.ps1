@@ -212,6 +212,19 @@ function Ejecutar([IntPtr]$job, [string]$orden, [string]$log) {
     }
 }
 
+# Lee un log que un proceso hijo puede tener aun abierto para escribir (hereda el handle y el job
+# no se cierra hasta el finally): FileShare.ReadWrite, como el lector de Ejecutar. ReadAllText y
+# ReadAllLines abren con FileShare.Read y dan IOException (lote 8, 2026-11-18).
+function Leer-Compartido([string]$ruta) {
+    $flujo = [IO.File]::Open($ruta, 'Open', 'Read', 'ReadWrite')
+    try {
+        $lector = New-Object IO.StreamReader($flujo, $codificacionHijos)
+        return $lector.ReadToEnd()
+    } finally {
+        $flujo.Dispose()
+    }
+}
+
 # Nombres de los tests que fallan, de la lista final de ctest («The following tests FAILED:» y una
 # línea «  12 - nombre (Failed)» por test). Vacío si ctest no llegó a escribirla.
 function Get-TestsFallidos([string]$salida) {
@@ -354,7 +367,7 @@ try {
         $logLista = Join-Path $build 'comprobar-ctest-lista.log'
         if ((Ejecutar $job "ctest --preset $preset -N" $logLista) -ne 0) { Terminar 1 'ctest -N' }
         $existentes = @{}
-        foreach ($l in [IO.File]::ReadAllLines($logLista, $codificacionHijos)) {
+        foreach ($l in @((Leer-Compartido $logLista) -split "`r?`n")) {
             if ($l -match '^\s*Test\s+#\d+: (.+)$') { $existentes[$Matches[1].Trim()] = $true }
         }
         $sobran = @($excluidos | Where-Object { -not $existentes.ContainsKey($_) })
@@ -366,7 +379,7 @@ try {
     $codigoTests = Ejecutar $job "ctest --preset $preset --output-junit `"$junit`"$excluir" $ctestLog
     # Que la exclusión se ha aplicado: ningún excluido aparece como ejecutado en el log.
     if ($excluidos.Count -gt 0) {
-        $salidaTests = [IO.File]::ReadAllText($ctestLog, $codificacionHijos)
+        $salidaTests = Leer-Compartido $ctestLog
         $corridos = @($excluidos | Where-Object { $salidaTests -match ('Test\s+#\d+: ' + [regex]::Escape($_) + ' \.') })
         if ($corridos.Count -gt 0) {
             Terminar 1 ('la exclusión de Debug no se aplicó: {0}' -f ($corridos -join ' | '))

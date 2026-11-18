@@ -826,6 +826,12 @@ struct SeamScan {
     std::vector<SeamStep> over;     // de más de `limit`, fuera de los casos aviso
     std::vector<SeamStep> warnings; // casos aviso con escalón > `limit` o margen ≤ 0
     int warned_sides = 0;           // lados en un caso aviso (pasen o no)
+    // Por tipo de aviso (tramo-largo, lote 8: «ningún aviso de un tipo nuevo sin su línea»): los
+    // lados de (a) y de (b), y la primera y la última s de cada uno.
+    int warned_wall_gap = 0;
+    int warned_stage_end = 0;
+    double wall_gap_s0 = 0.0, wall_gap_s1 = 0.0;
+    double stage_end_s0 = 0.0, stage_end_s1 = 0.0;
     // Criterio 17 (parte 0 de irregularidad): el peor valor de los casos aviso, pasen o no: el
     // mayor escalón y el menor margen, y dónde.
     double warned_worst_step = -1e9;
@@ -894,6 +900,15 @@ inline SeamScan seam_scan(const std::string& text, double limit) {
         }
         if (st.warning != SeamWarning::None) {
             ++out.warned_sides;
+            int& count =
+                st.warning == SeamWarning::WallGap ? out.warned_wall_gap : out.warned_stage_end;
+            double& first = st.warning == SeamWarning::WallGap ? out.wall_gap_s0 : out.stage_end_s0;
+            double& last = st.warning == SeamWarning::WallGap ? out.wall_gap_s1 : out.stage_end_s1;
+            if (count == 0) {
+                first = st.s;
+            }
+            last = st.s;
+            ++count;
             if (st.step > out.warned_worst_step) {
                 out.warned_worst_step = st.step;
                 out.warned_worst_step_s = st.s;
