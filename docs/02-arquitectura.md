@@ -41,7 +41,7 @@ Plataforma
 └── Recursos          glTF low-poly, datos
 ```
 
-**Notas (lote 7).** `game/notes`: modelo de nota, órdenes y cola del host (puro, sin red); `io/notes_log`: registro de notas por pasada (CSV UTF-8 con BOM; columnas `step,order,result,note_id,anchor_s,note,distance,distance_source,real_distance_m,car_s,erased`). Las notas no entran en el .rrec, en `state_hash()` ni en la telemetría.
+**Notas (lotes 7 y 8).** `game/notes`: modelo de nota, órdenes y cola del host (puro, sin red). Peligros (8: cresta, salto, cuidado, no cortes, baches, piedras, se estrecha, contraperalte) y modificadores (se cierra, se abre, larga) como bits de un u16; distancia ninguna o metros de 0 a 990 de 10 en 10, con 0 = «y». La cola es de 256 y de tamaño fijo: llena, una curva o un peligro echa la nota que llegó primero (por llegada, no por ancla); «vaciar» quita todas, también las pasadas por el coche. `net/notes_wire`: protocolo 5 (orden de 14 B; estado de notas 26 + 4·n B). `io/notes_log`: registro de notas por pasada (`format=2`; CSV UTF-8 con BOM; columnas `step,order,result,note_id,anchor_s,note,distance,distance_source,real_distance_m,car_s,erased`). Las notas no entran en el .rrec, en `state_hash()` ni en la telemetría.
 
 La simulación no depende del render ni del audio. Lo que se dibuja o suena lee el estado de la simulación, nunca al revés.
 
