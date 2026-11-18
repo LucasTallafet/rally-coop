@@ -72,8 +72,8 @@ TEST_CASE("notes_log: the rows of a test run in lazadas") {
         {1, 0.0, mark_order(NoteMark::Tightens), "1,modificador,sin nota,,,,,,,0.000,0"},
         {10, 0.0, corner_order(c[0].s_start, NoteGrade::G4, NoteSide::Right),
          "10,curva,ok,1," + a0 + ",4 derecha,,,140.000,0.000,0"},
-        {20, 12.5, distance_order(wheel_distance(5)),
-         "20,distancia,ok,1," + a0 + ",4 derecha,150,rueda,140.000,12.500,0"},
+        {20, 12.5, distance_order(counter_distance(150)),
+         "20,distancia,ok,1," + a0 + ",4 derecha,150,contador,140.000,12.500,0"},
         {30, 12.5, corner_order(c[1].s_start, NoteGrade::G2, NoteSide::Left),
          "30,curva,ok,2," + a1 + ",2 izquierda,,,0.000,12.500,0"},
         {40, 12.5, mark_order(NoteMark::Tightens),
@@ -82,14 +82,22 @@ TEST_CASE("notes_log: the rows of a test run in lazadas") {
          "50,distancia,ok,2," + a1 + ",2 izquierda se cierra,60,contador,0.000,12.500,0"},
         {60, 12.5, corner_order(c[2].s_start, NoteGrade::G3, NoteSide::Right),
          "60,curva,ok,3," + a2 + ",3 derecha,,,80.000,12.500,0"},
-        {70, 12.5, distance_order(wheel_distance(0)),
-         "70,distancia,ok,3," + a2 + ",3 derecha,y,rueda,80.000,12.500,0"},
+        {70, 12.5, distance_order(counter_distance(0)),
+         "70,distancia,ok,3," + a2 + ",3 derecha,y,contador,80.000,12.500,0"},
         {80, 12.5, hazard_order(300.0, NoteMark::Crest),
          "80,peligro,ok,4,300.000,cresta,,,140.000,12.500,0"},
         {90, 12.5, erase_last_order(), "90,borrar,ok,4,300.000,cresta,,,140.000,12.500,1"},
-        {100, 500.0, clear_pending_order(), "100,vaciar,ok,,,,,,,500.000,1"},
+        // Vaciar quita todas, también las que el coche ya ha pasado (las tres están por detrás).
+        {100, 500.0, clear_all_order(), "100,vaciar,ok,,,,,,,500.000,3"},
         {110, 500.0, corner_order(c[5].s_start, NoteGrade::Hairpin, NoteSide::Left),
          "110,curva,ok,5," + a5 + ",H izquierda,,,,500.000,0"},
+        {120, 500.0, hazard_order(300.0, NoteMark::DontCut),
+         "120,peligro,ok,6,300.000,no cortes,,,140.000,500.000,0"},
+        {125, 500.0, mark_order(NoteMark::Bumps),
+         "125,modificador,ok,6,300.000,no cortes baches,,,140.000,500.000,0"},
+        {130, 500.0, clear_all_order(), "130,vaciar,ok,,,,,,,500.000,2"},
+        // Sin nada que vaciar, el resultado no es «ok».
+        {140, 500.0, clear_all_order(), "140,vaciar,sin nota,,,,,,,500.000,0"},
     };
 
     const std::filesystem::path dir =
@@ -110,7 +118,7 @@ TEST_CASE("notes_log: the rows of a test run in lazadas") {
         CHECK(row == s.expected + "\n");
         log.append(s.step, s.car_s, s.order, applied, c);
     }
-    CHECK(log.rows() == 12);
+    CHECK(log.rows() == 16);
     REQUIRE_MESSAGE(log.close(error), error);
 
     std::string text;
@@ -126,7 +134,7 @@ TEST_CASE("notes_log: the rows of a test run in lazadas") {
     const std::vector<std::string> lines = lines_of(text);
     REQUIRE(lines.size() == 4 + steps.size());
     CHECK(lines[0] == "\xEF\xBB\xBF# rally notes");
-    CHECK(lines[1] == "# format=1");
+    CHECK(lines[1] == "# format=2");
     CHECK(lines[2] == "# stage=lazadas");
     CHECK(lines[3] ==
           "step,order,result,note_id,anchor_s,note,distance,distance_source,real_distance_m,car_s,"
@@ -137,7 +145,7 @@ TEST_CASE("notes_log: the rows of a test run in lazadas") {
     std::filesystem::remove_all(dir);
 }
 
-TEST_CASE("notes_log: a rejected order because the queue is full is logged") {
+TEST_CASE("notes_log: an order on a full queue drops the first note and is logged as ok") {
     const std::vector<DirectionChange> c = lazadas_changes();
     NoteQueue q;
     q.reset(1077.7);
@@ -146,12 +154,10 @@ TEST_CASE("notes_log: a rejected order because the queue is full is logged") {
     }
     const NoteOrder order = corner_order(c[0].s_start, NoteGrade::G3, NoteSide::Left);
     const NoteApplied applied = q.apply(order, 0.0);
-    REQUIRE(applied.result == NoteResult::Full);
+    REQUIRE(applied.result == NoteResult::Applied);
     std::string row;
     append_notes_log_row(5, 0.0, order, applied, c, row);
-    // Sin identificador (no entró), pero con lo que se rechazó.
-    CHECK(row ==
-          "5,curva,cola llena,," + fixed3(c[0].s_start) + ",3 izquierda,,,140.000,0.000,0\n");
+    CHECK(row == "5,curva,ok,257," + fixed3(c[0].s_start) + ",3 izquierda,,,140.000,0.000,1\n");
     // Una orden fuera de rango.
     NoteDistance far = counter_distance(10);
     far.metres = 991;
@@ -159,6 +165,19 @@ TEST_CASE("notes_log: a rejected order because the queue is full is logged") {
     row.clear();
     append_notes_log_row(6, 1.0, bad, q.apply(bad, 0.0), c, row);
     CHECK(row == "6,distancia,no valida,,,,991,contador,,1.000,0\n");
+}
+
+// compat lote 8: diales-2 deja de usarlo; lo borra un arreglo de juego.
+TEST_CASE("notes_log compat: the wheel form is written as rueda") {
+    const std::vector<DirectionChange> c = lazadas_changes();
+    NoteQueue q;
+    q.reset(1077.7);
+    q.apply(corner_order(c[0].s_start, NoteGrade::G4, NoteSide::Right), 0.0);
+    const NoteOrder o = distance_order(wheel_distance(0));
+    std::string row;
+    append_notes_log_row(2, 0.0, o, q.apply(o, 0.0), c, row);
+    CHECK(row ==
+          "2,distancia,ok,1," + fixed3(c[0].s_start) + ",4 derecha,y,rueda,140.000,0.000,0\n");
 }
 
 TEST_CASE("notes_log: the file cannot be created in a place that does not exist") {

@@ -25,52 +25,74 @@ inline constexpr int kMaxNoteDistanceM = 990;
 enum class NoteGrade : std::uint8_t { None = 0, G1, G2, G3, G4, G5, G6, Hairpin };
 enum class NoteSide : std::uint8_t { None = 0, Left, Right };
 
-// Lo que añade el dial secundario; el valor es el bit en Note::marks. Los cuatro primeros son
-// modificadores y los tres últimos, peligros.
-enum class NoteMark : std::uint8_t { Tightens = 0, Opens, DontCut, Long, Crest, Jump, Caution };
-inline constexpr int kNoteMarkCount = 7;
+// Lo que añade el dial secundario; el valor es el bit en Note::marks. Modificadores: Tightens
+// (se cierra), Opens (se abre) y Long (larga). Los otros ocho son peligros (is_hazard), incluido
+// «no cortes». Los números de 0 a 6 son los de siempre; los cuatro últimos son nuevos (lote 8).
+enum class NoteMark : std::uint8_t {
+    Tightens = 0,
+    Opens,
+    DontCut,
+    Long,
+    Crest,
+    Jump,
+    Caution,
+    Bumps,
+    Rocks,
+    Narrows,
+    AdverseCamber
+};
+inline constexpr int kNoteMarkCount = 11;
 constexpr bool is_hazard(NoteMark mark) {
-    return mark == NoteMark::Crest || mark == NoteMark::Jump || mark == NoteMark::Caution;
+    return mark != NoteMark::Tightens && mark != NoteMark::Opens && mark != NoteMark::Long;
 }
-constexpr std::uint8_t mark_bit(NoteMark mark) {
-    return static_cast<std::uint8_t>(1u << static_cast<unsigned>(mark));
+constexpr std::uint16_t mark_bit(NoteMark mark) {
+    return static_cast<std::uint16_t>(1u << static_cast<unsigned>(mark));
 }
 
-// Qué lleva pegado después de la nota: nada, «y» (enlaza), metros o «300+».
-enum class DistanceKind : std::uint8_t { None = 0, Link, Metres, Over300 };
-// La forma de elegirla (lote 7 §2.3): la rueda de 8 valores o el contador de 10 en 10.
-enum class DistanceSource : std::uint8_t { None = 0, Wheel, Counter };
+// Qué lleva pegado después de la nota: nada o metros. Los metros van de 10 en 10 de 0 a 990 y
+// 0 se lee «y» (enlaza con la siguiente).
+enum class DistanceKind : std::uint8_t {
+    None = 0,
+    Metres = 1,
+    // compat lote 8: diales-2 deja de usarlo; lo borra un arreglo de juego
+    Link = Metres,
+    Over300 = Metres,
+};
+// La forma de elegirla: el contador, o la rueda (compat lote 8; el valor 2 ya no se manda).
+enum class DistanceSource : std::uint8_t { None = 0, Counter = 1, Wheel = 2 };
 
 struct NoteDistance {
     DistanceKind kind = DistanceKind::None;
-    std::uint16_t metres = 0; // 0..990; solo con Metres, si no 0
+    std::uint16_t metres = 0; // 0..990 de 10 en 10; 0 = «y»; solo con Metres, si no 0
     DistanceSource source = DistanceSource::None;
     friend bool operator==(const NoteDistance&, const NoteDistance&) = default;
 };
 
-// Rueda de 8 valores: índice 0 = «y», 1..6 = 30, 50, 80, 100, 150, 200 m, 7 = «300+».
-NoteDistance wheel_distance(int index);
-// Contador: metros de 0 a 990 (se acota; el juego no elige por el copiloto, solo evita salirse
-// del rango del modelo).
+// Contador: metros de 0 a 990. Acota al rango pero NO redondea a múltiplos de 10: el juego no
+// elige por el copiloto (docs/01 §5.4); un valor que no sea múltiplo de 10 la cola lo rechaza.
 NoteDistance counter_distance(int metres);
+
+// compat lote 8: diales-2 deja de usarlo; lo borra un arreglo de juego.
+// Rueda: índice 0 = «y» (0 m), 1..6 = 30, 50, 80, 100, 150, 200 m, 7 = 300 m (ya no hay «300+»).
+NoteDistance wheel_distance(int index);
 
 struct Note {
     std::uint32_t id = 0; // desde 1, creciente; vuelve a empezar con reset()
     double s = 0.0;       // ancla, m sobre el esqueleto
     NoteGrade grade = NoteGrade::None;
     NoteSide side = NoteSide::None;
-    std::uint8_t marks = 0; // bits de NoteMark
+    std::uint16_t marks = 0; // bits de NoteMark
     NoteDistance distance;
     friend bool operator==(const Note&, const Note&) = default;
 };
 
 enum class NoteOrderKind : std::uint8_t {
-    Corner = 1,   // nota de curva: s, grade, side
-    Hazard,       // peligro solo: s, mark (Crest, Jump o Caution)
-    Mark,         // modificador o peligro a la última nota: mark
-    Distance,     // distancia a la última nota: distance
-    EraseLast,    // borra la última
-    ClearPending, // vacía las pendientes (ancla por delante del coche)
+    Corner = 1, // nota de curva: s, grade, side
+    Hazard,     // peligro solo: s, mark (uno de los 8 peligros)
+    Mark,       // modificador o peligro a la última nota: mark
+    Distance,   // distancia a la última nota: distance
+    EraseLast,  // borra la última
+    ClearAll,   // vacía la cola entera, también las notas que el coche ya ha pasado
 };
 
 // Los campos que una orden no usa valen su valor por defecto.
@@ -89,18 +111,19 @@ NoteOrder hazard_order(double s, NoteMark hazard);
 NoteOrder mark_order(NoteMark mark);
 NoteOrder distance_order(const NoteDistance& distance);
 NoteOrder erase_last_order();
-NoteOrder clear_pending_order();
+NoteOrder clear_all_order();
+// compat lote 8: diales-2 deja de usarlo; lo borra un arreglo de juego.
+inline NoteOrder clear_pending_order() { return clear_all_order(); }
 
 // Rangos válidos. Una orden que no lo es, la cola la rechaza (Invalid) y la red no la manda ni
 // la acepta. La forma de la distancia es None si y solo si la clase es None; los metros valen 0
-// salvo con Metres y no pasan de 990.
+// salvo con Metres, y entonces son múltiplo de 10 y no pasan de 990.
 bool valid(const NoteDistance& distance);
 bool valid(const NoteOrder& order);
 
 enum class NoteResult : std::uint8_t {
     Applied = 0,
-    NoNote,  // modificador, distancia o borrado sin nota previa
-    Full,    // cola llena
+    NoNote,  // modificador, distancia, borrado o vaciado sin nota previa
     Invalid, // fuera de rango
 };
 
@@ -109,7 +132,9 @@ struct NoteApplied {
     NoteResult result = NoteResult::Applied;
     bool has_note = false; // `note`: la añadida o cambiada; en EraseLast, la borrada tal como era
     Note note;
-    int erased = 0; // notas quitadas (EraseLast: 0 o 1; ClearPending: 0..kMaxNotes)
+    // Notas quitadas: EraseLast 0 o 1; ClearAll 0..kMaxNotes; con la cola llena, la orden que
+    // añade una nota echa la que llegó primero y vale 1.
+    int erased = 0;
 };
 
 // Lo que dibuja el panel, función pura de la cola y de la `s` del coche.
@@ -128,8 +153,9 @@ public:
     // eje (tope del ancla).
     void reset(double stage_length);
 
-    // Aplica una orden en el orden en que llega. Sin reservas. `car_s`: la de
-    // SimWorld::stage_run() del host (solo la usa ClearPending).
+    // Aplica una orden en el orden en que llega. Sin reservas. Con la cola llena (kMaxNotes), una
+    // curva o un peligro echa la nota que llegó primero (por llegada, no por ancla). `car_s`: la
+    // de SimWorld::stage_run() del host; ninguna orden la usa hoy (la firma se queda).
     NoteApplied apply(const NoteOrder& order, double car_s);
 
     // Sin reservas.
@@ -163,9 +189,9 @@ private:
 };
 
 // Textos en español, para el registro y los tests. Las marcas, en un orden fijo: se cierra, se
-// abre, no cortes, larga, cresta, salto, cuidado.
+// abre, larga, cresta, salto, cuidado, no cortes, baches, piedras, se estrecha, contraperalte.
 //   note_call_text: «3 izquierda se cierra», «H derecha», «cuidado», «6 derecha cresta».
-//   distance_text: «», «y», «80», «300+».
+//   distance_text: «», «y» (0 m), «80».
 //   note_text: las dos, separadas por un espacio: «3 izquierda larga 80».
 std::string note_call_text(const Note& note);
 std::string distance_text(const NoteDistance& distance);
