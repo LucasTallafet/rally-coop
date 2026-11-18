@@ -48,6 +48,8 @@ float engine_torque_load(float engine_torque, float engine_omega, const sim::Car
 void CarFeedback::rebuild(const sim::CarData& car) {
     car_ = &car;
     head_.reset();
+    shake_.reset();
+    shake_skip_ = 1;
     head_input_ = {};
     first_step_ = true;
     skip_suspension_ = 1;
@@ -104,6 +106,20 @@ void CarFeedback::step(const sim::CarTelemetry& t, const Quatd& body_rotation) {
                 normalized_slip(w.kappa, w.alpha, car_->tire(static_cast<sim::Surface>(w.surface)));
             rho_max = std::max(rho_max, rho_[i]);
         }
+    }
+    // Sacudida del ojo: a cero al recolocar; ese paso y el siguiente (las ruedas vuelven al suelo)
+    // entran con entrada 0, como la suspensión.
+    if (reset_step) {
+        shake_.reset();
+        shake_skip_ = 2;
+    }
+    if (shake_skip_ > 0) {
+        --shake_skip_;
+        shake_.step({});
+    } else {
+        const auto& z = suspension_speed_;
+        shake_.step({head_input_.up, 0.5 * (double(z[0]) + z[1] - z[2] - z[3]),
+                     0.5 * (double(z[1]) + z[3] - z[0] - z[2])});
     }
     frame_suspension_sum_ += 0.25f * suspension_sum;
     ++frame_steps_;

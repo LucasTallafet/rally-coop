@@ -174,10 +174,11 @@ TEST_CASE(
 namespace {
 
 struct Straight {
-    double mean_abs = 0.0;    // m/s: media de |ż| (cuatro ruedas)
-    double p99 = 0.0;         // m/s: percentil 99 de la media de cada paso
-    double head_up_rms = 0.0; // m
-    double speed = 0.0;       // m/s medida
+    double mean_abs = 0.0;     // m/s: media de |ż| (cuatro ruedas)
+    double p99 = 0.0;          // m/s: percentil 99 de la media de cada paso
+    double head_up_rms = 0.0;  // m
+    double shake_up_rms = 0.0; // m: sacudida del ojo
+    double speed = 0.0;        // m/s medida
 };
 
 // El coche de referencia en recta sobre una losa con el microrrelieve de `surface`, a `speed`
@@ -194,6 +195,7 @@ Straight measure_straight(Surface surface, double speed) {
     std::vector<double> per_step;
     double sum = 0.0;
     double up2 = 0.0;
+    double sh2 = 0.0;
     double v_sum = 0.0;
     const int settle = 2 * kStepsPerSecond;
     const int total = 6 * kStepsPerSecond;
@@ -212,6 +214,7 @@ Straight measure_straight(Surface surface, double speed) {
         sum += s;
         const double up = feedback.head().current().up;
         up2 += up * up;
+        sh2 += feedback.shake().current().up * feedback.shake().current().up;
         v_sum += world.telemetry().speed;
     }
     std::sort(per_step.begin(), per_step.end());
@@ -220,6 +223,7 @@ Straight measure_straight(Surface surface, double speed) {
     out.mean_abs = sum / n;
     out.p99 = per_step[static_cast<std::size_t>(0.99 * (n - 1))];
     out.head_up_rms = std::sqrt(up2 / n);
+    out.shake_up_rms = std::sqrt(sh2 / n);
     out.speed = v_sum / n;
     return out;
 }
@@ -258,4 +262,13 @@ TEST_CASE("car_feedback: suspension speed and head bounce per surface on a strai
     const Straight sand = measure_straight(Surface::Sand, 80.0 / 3.6);
     MESSAGE("cabeza, RMS vertical a 80 km/h: asfalto ", asphalt.head_up_rms * 1000.0, " mm; arena ",
             sand.head_up_rms * 1000.0, " mm");
+}
+
+TEST_CASE("car_feedback: the eye shake is smaller on asphalt than on gravel on a straight") {
+    // Solo el microrrelieve de la losa, a 80 km/h. Sin cifras copiadas: solo la relación.
+    const Straight asphalt = measure_straight(Surface::Asphalt, 80.0 / 3.6);
+    const Straight gravel = measure_straight(Surface::Gravel, 80.0 / 3.6);
+    MESSAGE("sacudida vertical rms a 80 km/h: asfalto ", asphalt.shake_up_rms * 1000.0,
+            " mm; grava ", gravel.shake_up_rms * 1000.0, " mm");
+    CHECK(asphalt.shake_up_rms < gravel.shake_up_rms);
 }
