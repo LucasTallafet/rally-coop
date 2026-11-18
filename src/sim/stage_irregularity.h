@@ -39,7 +39,17 @@ inline constexpr double kStageBankMaxRate = 0.015;           // |β'| (1/m): 1,5
 // con el límite: es lo que ese paso puede subestimar el máximo de una onda (1 − cos(π/16) = 1,9 %).
 inline constexpr double kStageIrregularityProbeMargin = 1.02;
 inline constexpr double kStageIrregularityMinWavelength = 1.0; // λmin del archivo (m)
-inline constexpr double kStageMinShoulderWidth = 0.5;          // arcén real, como poco (m)
+// Parte B (docs/05, 2026-11-17): en un tramo con las líneas nuevas, la ondulación y la banda media
+// se limitan por la aceleración vertical que dan a la velocidad de referencia del sitio,
+// |z''|·v_ref(s)² ≤ esto (m/s²), y no por kStageHeightMaxCurvature. De partida, 0,5 g.
+inline constexpr double kStageVerticalAccelLimit = 0.5 * 9.81;
+// Reglas de carga de las líneas nuevas.
+inline constexpr double kStageWashboardMinWavelength = 0.3; // m
+inline constexpr double kStageWashboardMaxWavelength = 2.0; // m
+inline constexpr double kStageBumpMaxDepth = 0.15;          // m
+inline constexpr double kStageBumpMaxCount = 30.0;          // por 100 m
+inline constexpr double kStageRutMaxDepth = 0.10;           // m
+inline constexpr double kStageMinShoulderWidth = 0.5;       // arcén real, como poco (m)
 
 enum class StageChannel : int {
     Axis,       // d: t del centro de la calzada
@@ -66,6 +76,14 @@ struct StageIrregularityComponent {
     double wavelength_max = 0.0;
 };
 
+// Una línea de la parte B con un intervalo de hondo (baches y roderas; sim/stage_roughness.h).
+struct StageDepthRange {
+    bool present = false; // la línea está en el archivo
+    double min = 0.0;     // m
+    double max = 0.0;     // m
+    double count = 0.0;   // baches: cuántos por 100 m con escala 1 (roderas: 0)
+};
+
 // La sección [irregularity] del formato 2, tal como se lee.
 struct StageIrregularitySpec {
     bool present = false;
@@ -80,6 +98,18 @@ struct StageIrregularitySpec {
         double value = 0.0;
     };
     std::vector<ScalePoint> scale; // vacío: 1 en todo el tramo
+    // Parte B (tarea irregularidad-b, lote 8; sim/stage_roughness.h): líneas opcionales; las nota
+    // la rueda por h. Un tramo sin ninguna se lee, se valida y se construye como en el lote 7.
+    StageIrregularityComponent band;      // banda media (8–20 m)
+    StageIrregularityComponent washboard; // tabla de lavar (0,4–0,8 m)
+    StageDepthRange bumps;                // baches sueltos
+    StageDepthRange ruts;                 // roderas
+    bool band_present = false;
+    bool washboard_present = false;
+    // Alguna línea de la parte B.
+    bool part_b() const {
+        return band_present || washboard_present || bumps.present || ruts.present;
+    }
 };
 
 struct StageWave {
@@ -127,11 +157,14 @@ public:
     bool has_waves() const;
     // Intervalos de s donde |κ| del esqueleto pasa del umbral del apagado (ordenados, sin solapes).
     const std::vector<std::array<double, 2>>& gate_intervals() const { return gate_; }
-
-private:
+    // La escala por s del archivo (σ) y el apagado en curvas (G), con sus derivadas; las usa
+    // también la parte B (sim/stage_roughness.h). Sin reservas.
     StageJet scale_jet(double s) const;
     StageJet gate_jet(double s) const;
+    // Cotas de σ en [s0, s1].
     StageChannelBound scale_bound(double s0, double s1) const;
+
+private:
     StageChannelBound gate_bound(double s0, double s1) const;
 
     std::array<std::vector<StageWave>, kStageChannelCount> waves_;

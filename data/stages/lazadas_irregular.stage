@@ -104,6 +104,14 @@ width 0.25 40 150
 edge 0.12 4 8
 bank 1.5 30 150
 height 0.06 20 60
+# Parte B (tarea irregularidad-b, lote 8; sim/stage_roughness.h): lo nota la rueda por h y no
+# mueve la malla. Banda media (amplitud m, λ m), baches sueltos (hondo mínimo y máximo, m, y
+# cuántos por 100 m con escala 1), roderas (hondo mínimo y máximo, m) y tabla de lavar en las
+# frenadas (amplitud m, λ m). Valores de partida.
+band 0.08 8 20
+bumps 0.03 0.08 4
+ruts 0.02 0.04
+washboard 0.015 0.4 0.8
 scale 0 1
 # Sin irregularidad entre los brazos de las lazadas (s 640–960): allí la banda acaba en el eje
 # medio con la otra pasada, que se movería con los bordes de las dos. Encendida también ahí, la

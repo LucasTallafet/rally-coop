@@ -15,6 +15,7 @@ add_library(rally_sim STATIC
     stage_axis.cpp
     stage_ground.cpp
     stage_irregularity.cpp
+    stage_roughness.cpp
     stage_track.cpp
     steer_assist.cpp
     test_road.cpp

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "sim/stage_axis.h"
+#include "sim/stage_roughness.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -97,6 +98,8 @@ public:
     // La calzada real en s, con sus derivadas (al cargar y al recolocar). Sin reservas.
     StageRoadPose road(double s) const;
     const StageIrregularity& irregularity() const { return irregularity_; }
+    // La parte B de la capa (sim/stage_roughness.h): inactiva sin las líneas nuevas.
+    const StageRoughness& roughness() const { return roughness_; }
     // La proyección más cercana de (x, z) con s en [s_lo, s_hi] (acotada al tramo): exacta en
     // rectas y arcos, Newton en clotoides. Sin reservas.
     StageProjection project(double x, double z, double s_lo, double s_hi) const;
@@ -160,9 +163,13 @@ private:
     // Los límites de la irregularidad (sim/stage_irregularity.h) sobre todo [s_begin, s_end].
     // Error «s = …: …» o vacío; sin ondas, vacío sin mirar nada.
     std::string validate_irregularity() const;
+    // Parte B: |z_ond'' + z_band''|·v_ref² × kStageIrregularityProbeMargin ≤
+    // kStageVerticalAccelLimit en todo [s_begin, s_end]. Error «s = …: …» o vacío.
+    std::string validate_roughness() const;
 
     StageAxis axis_;
     StageIrregularity irregularity_;
+    StageRoughness roughness_;
     std::vector<Piece> pieces_;
     std::vector<double> sample_s_; // muestras de todo [s_begin, s_end] a ≤ 0,5 m
     std::vector<double> sample_x_;

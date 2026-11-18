@@ -482,6 +482,11 @@ StageParseResult StageTrack::build(std::string_view text, StageTrack& out) {
     track.irregularity_ = StageIrregularity::build(track.axis_.irregularity(), track.axis_);
     std::string error = track.prepare();
     if (error.empty()) {
+        // Parte B (irregularidad-b): con la capa y los bordes ya validados.
+        track.roughness_ = StageRoughness::build(track);
+        error = track.validate_roughness();
+    }
+    if (error.empty()) {
         // Validación 3 (formato 2): la banda de entorno cabe entre las pasadas; se guarda para
         // StageGround::build.
         error = stage_band_attach(track);
@@ -520,8 +525,12 @@ std::string StageTrack::validate_irregularity() const {
     const Limit limits[] = {
         {StageChannel::Axis, true, kStageAxisOffsetMaxCurvature, 1.0, 4,
          "la desviación del eje curva", " m⁻¹", "baja 'axis' o alarga su onda"},
-        {StageChannel::Height, true, kStageHeightMaxCurvature, 1.0, 4, "la ondulación curva",
-         " m⁻¹", "baja 'height' o alarga su onda"},
+        // Con la parte B, la ondulación la limita validate_roughness (la aceleración vertical a
+        // v_ref): aquí, sin límite (+∞).
+        {StageChannel::Height, true,
+         axis_.irregularity().part_b() ? std::numeric_limits<double>::infinity()
+                                       : kStageHeightMaxCurvature,
+         1.0, 4, "la ondulación curva", " m⁻¹", "baja 'height' o alarga su onda"},
         {StageChannel::Bank, false, kStageBankMaxRate, 100.0, 2, "el peralte añadido cambia",
          " %/m", "baja 'bank' o alarga su onda"},
     };
@@ -563,6 +572,32 @@ std::string StageTrack::validate_irregularity() const {
                                       " mide " + fixed2(shoulder) + " m (mínimo 0.50)")
                     .error;
             }
+        }
+    }
+    return {};
+}
+
+std::string StageTrack::validate_roughness() const {
+    if (!roughness_.active()) {
+        return {};
+    }
+    // docs/05, 2026-11-17: la ondulación y la banda media, por la aceleración vertical que dan a
+    // la velocidad de referencia del sitio. Lo medido × 1,02, como los demás límites.
+    const ReferenceSpeedProfile& ref = roughness_.reference();
+    const double step = roughness_.probe_step(irregularity_);
+    const auto count = static_cast<std::int64_t>(rmath::ceil((s_end() - s_begin()) / step));
+    for (std::int64_t i = 0; i <= count; ++i) {
+        const double s = rmath::min(s_begin() + static_cast<double>(i) * step, s_end());
+        const double z2 = irregularity_.jet(StageChannel::Height, s).d2 +
+                          roughness_.band_jet(irregularity_, s).d2;
+        const double v = ref.speed(s);
+        const double accel = rmath::abs(z2) * v * v * kStageIrregularityProbeMargin;
+        if (accel > kStageVerticalAccelLimit) {
+            return fail_at(s, "la ondulación y la banda media dan " + fixed2(accel) +
+                                  " m/s² a v_ref " + fixed2(v) + " m/s y el límite es " +
+                                  fixed2(kStageVerticalAccelLimit) +
+                                  " m/s²: baja 'height' o 'band', o alarga su onda")
+                .error;
         }
     }
     return {};

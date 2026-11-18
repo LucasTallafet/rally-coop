@@ -28,7 +28,7 @@ struct WheelTelemetry {
     float mu = 0.0f;           // μ efectivo: pico con la sensibilidad a la carga, 0 en el aire
     float omega = 0.0f;        // rad/s: giro de la rueda (> 0 rodando hacia delante)
     float brake_torque = 0.0f; // N·m pedido por el freno y el freno de mano
-    float h = 0.0f;            // m: media del microrrelieve sobre la huella
+    float h = 0.0f;            // m: media sobre la huella del microrrelieve y la parte B
     // N·m del freno de pie que quita el ABS (tarea 2.8), media de los subpasos; 0 sin ABS. Delata
     // el agarre (μ) de la superficie: no sale por pantalla, sonido ni vibración a ciegas.
     float abs_torque_cut = 0.0f;
