@@ -982,6 +982,10 @@ std::vector<SeamCase> seam_cases() {
          0.0},
     };
     if constexpr (kFull) {
+        // Tramo largo (lote 8; revisión de la tarea, cambio 7): decide, solo en Release (el ctest
+        // de Debug ya tarda unos 25 min), con los topes de sus casos aviso medidos el 2026-11-17.
+        cases.push_back(
+            {"sierra", rally::tests::sierra_stage_text(), true, 10, 5.310059, 4.638672});
         cases.push_back({"sintético 30 km", rally::tests::synthetic_stage_30km(), false});
     }
     return cases;
@@ -1011,6 +1015,10 @@ TEST_CASE(
                 std::string(rally::tests::band_kind_name(scan.worst.kind)),
                 "), de más de 40 mm: ", scan.over.size(), "; el mayor escalón de los casos aviso, ",
                 scan.warned_worst_step / kMm, " mm (s = ", scan.warned_worst_step_s, ")");
+        MESSAGE(std::string(c.name), ": casos aviso por tipo: (a) ", scan.warned_wall_gap,
+                " lados (s ", scan.wall_gap_s0, "–", scan.wall_gap_s1, "), (b) ",
+                scan.warned_stage_end, " lados (s ", scan.stage_end_s0, "–", scan.stage_end_s1,
+                ")");
         CHECK(scan.sides > 100);
         if (c.decides) {
             CHECK(scan.over.empty());
