@@ -27,7 +27,7 @@ struct Model {
     std::uint32_t next_id = 1;
     double length = 0.0;
 
-    NoteResult apply(const NoteOrder& o, double car_s) {
+    NoteResult apply(const NoteOrder& o, double /*car_s*/) {
         if (!valid(o)) {
             return NoteResult::Invalid;
         }
@@ -35,7 +35,8 @@ struct Model {
         case NoteOrderKind::Corner:
         case NoteOrderKind::Hazard: {
             if (notes.size() >= static_cast<std::size_t>(kMaxNotes)) {
-                return NoteResult::Full;
+                erased_ids.push_back(notes.front().id); // se va la que llegó primero
+                notes.erase(notes.begin());
             }
             Note n;
             n.id = next_id++;
@@ -44,7 +45,7 @@ struct Model {
                 n.grade = o.grade;
                 n.side = o.side;
             } else {
-                n.marks = static_cast<std::uint8_t>(1u << static_cast<unsigned>(o.mark));
+                n.marks = static_cast<std::uint16_t>(1u << static_cast<unsigned>(o.mark));
             }
             notes.push_back(n);
             return NoteResult::Applied;
@@ -53,8 +54,8 @@ struct Model {
             if (notes.empty()) {
                 return NoteResult::NoNote;
             }
-            notes.back().marks = static_cast<std::uint8_t>(notes.back().marks |
-                                                           (1u << static_cast<unsigned>(o.mark)));
+            notes.back().marks = static_cast<std::uint16_t>(notes.back().marks |
+                                                            (1u << static_cast<unsigned>(o.mark)));
             return NoteResult::Applied;
         case NoteOrderKind::Distance:
             if (notes.empty()) {
@@ -69,16 +70,14 @@ struct Model {
             erased_ids.push_back(notes.back().id);
             notes.pop_back();
             return NoteResult::Applied;
-        case NoteOrderKind::ClearPending: {
-            std::vector<Note> keep;
-            for (const Note& n : notes) {
-                if (n.s >= car_s) {
-                    erased_ids.push_back(n.id);
-                } else {
-                    keep.push_back(n);
-                }
+        case NoteOrderKind::ClearAll: {
+            if (notes.empty()) {
+                return NoteResult::NoNote;
             }
-            notes = keep;
+            for (const Note& n : notes) {
+                erased_ids.push_back(n.id);
+            }
+            notes.clear();
             return NoteResult::Applied;
         }
         }
@@ -120,21 +119,30 @@ NoteOrder random_order(rally::sim::Pcg32& rng, double length) {
                       rng.next_u32() % 2 == 0 ? NoteSide::Left : NoteSide::Right);
     }
     if (pick < 58) {
-        const NoteMark hazards[] = {NoteMark::Crest, NoteMark::Jump, NoteMark::Caution};
-        return hazard_order(s, hazards[rng.next_u32() % 3]);
+        const NoteMark hazards[] = {NoteMark::Crest,   NoteMark::Jump,         NoteMark::Caution,
+                                    NoteMark::DontCut, NoteMark::Bumps,        NoteMark::Rocks,
+                                    NoteMark::Narrows, NoteMark::AdverseCamber};
+        return hazard_order(s, hazards[rng.next_u32() % 8]);
     }
     if (pick < 70) {
         return mark_order(static_cast<NoteMark>(rng.next_u32() % kNoteMarkCount));
     }
     if (pick < 85) {
-        return rng.next_u32() % 2 == 0
-                   ? distance_order(wheel_distance(static_cast<int>(rng.next_u32() % 8)))
-                   : distance_order(counter_distance(static_cast<int>(rng.next_u32() % 100) * 10));
+        return distance_order(counter_distance(static_cast<int>(rng.next_u32() % 100) * 10));
     }
     if (pick < 96) {
         return erase_last_order();
     }
-    return clear_pending_order();
+    return clear_all_order();
+}
+
+// Sin vaciar ni borrar: solo curvas, peligros y marcas, para llenar la cola y pasarse de 256.
+NoteOrder filling_order(rally::sim::Pcg32& rng, double length) {
+    NoteOrder o = random_order(rng, length);
+    while (o.kind == NoteOrderKind::EraseLast || o.kind == NoteOrderKind::ClearAll) {
+        o = random_order(rng, length);
+    }
+    return o;
 }
 
 void check_same(const NoteQueue& q, const Model& m) {
@@ -152,10 +160,11 @@ TEST_CASE("notes: each order does what the design says") {
 
     // Casos límite con la cola vacía: no hacen nada.
     CHECK(q.apply(mark_order(NoteMark::Tightens), 0.0).result == NoteResult::NoNote);
-    CHECK(q.apply(distance_order(wheel_distance(3)), 0.0).result == NoteResult::NoNote);
+    CHECK(q.apply(distance_order(counter_distance(80)), 0.0).result == NoteResult::NoNote);
+    CHECK(q.apply(clear_all_order(), 0.0).result == NoteResult::NoNote);
     CHECK(q.apply(erase_last_order(), 0.0).result == NoteResult::NoNote);
     CHECK(q.size() == 0);
-    CHECK(q.revision() == 3); // se cuentan aunque no hagan nada
+    CHECK(q.revision() == 4); // se cuentan aunque no hagan nada
     CHECK(q.last_result() == NoteResult::NoNote);
 
     // Curva.
@@ -178,9 +187,11 @@ TEST_CASE("notes: each order does what the design says") {
     CHECK(q.last().grade == NoteGrade::G3);
 
     // Distancia a la última, y una segunda la sustituye.
-    q.apply(distance_order(wheel_distance(0)), 0.0);
-    CHECK(q.last().distance.kind == DistanceKind::Link);
-    CHECK(q.last().distance.source == DistanceSource::Wheel);
+    q.apply(distance_order(counter_distance(20)), 0.0);
+    q.apply(distance_order(counter_distance(0)), 0.0);
+    CHECK(q.last().distance.kind == DistanceKind::Metres); // 0 m = «y»
+    CHECK(q.last().distance.metres == 0);
+    CHECK(distance_text(q.last().distance) == "y");
     q.apply(distance_order(counter_distance(990)), 0.0);
     CHECK(q.last().distance.kind == DistanceKind::Metres);
     CHECK(q.last().distance.metres == 990);
@@ -213,33 +224,26 @@ TEST_CASE("notes: each order does what the design says") {
     CHECK(q.erased_total() == 1);
     CHECK(q.erased(0).id == 2);
 
-    // Vaciar quita solo las pendientes (ancla por delante del coche).
+    // Vaciar quita todas, las de delante y las ya pasadas por el coche.
     q.apply(corner(300.0, NoteGrade::G5, NoteSide::Right), 0.0);
     q.apply(corner(500.0, NoteGrade::Hairpin, NoteSide::Right), 0.0);
-    a = q.apply(clear_pending_order(), 250.0);
+    CHECK(q.view(250.0).ahead == 2);
+    a = q.apply(clear_all_order(), 250.0);
     CHECK(a.result == NoteResult::Applied);
-    CHECK(a.erased == 2);
-    REQUIRE(q.size() == 1);
-    CHECK(q.at(0).id == 1); // la de 100 m ya estaba pasada
-    CHECK(q.erased_total() == 3);
-    // Una nota con `s` igual a la del coche sigue por delante: vaciar la quita (`>=`), y la de un
-    // milímetro por detrás se queda.
-    q.reset(1000.0);
-    q.apply(corner(100.0, NoteGrade::G3, NoteSide::Left), 0.0);
-    q.apply(corner(99.999, NoteGrade::G3, NoteSide::Right), 0.0);
-    q.apply(corner(300.0, NoteGrade::G3, NoteSide::Left), 0.0);
-    CHECK(q.view(100.0).ahead == 2);
-    a = q.apply(clear_pending_order(), 100.0);
-    CHECK(a.erased == 2);
-    REQUIRE(q.size() == 1);
-    CHECK(q.at(0).s == 99.999);
-    q.reset(1000.0);
-    q.apply(corner(100.0, NoteGrade::G3, NoteSide::Left), 0.0);
-    q.apply(corner(200.0, NoteGrade::G5, NoteSide::Right), 0.0);
-    // Vaciar sin pendientes tampoco falla.
-    a = q.apply(clear_pending_order(), 250.0);
-    CHECK(a.result == NoteResult::Applied);
+    CHECK(a.erased == 3); // la de 100 m (ya pasada) también
+    CHECK(q.size() == 0);
+    CHECK_FALSE(q.has_last());
+    CHECK(q.erased_total() == 4);
+    // Recolocado por detrás: no reaparece ninguna.
+    CHECK(q.view(0.0).ahead == 0);
+    CHECK_FALSE(q.view(0.0).has_next);
+    // Vaciar sin notas: el resultado es el de «sin nota», no «ok».
+    a = q.apply(clear_all_order(), 250.0);
+    CHECK(a.result == NoteResult::NoNote);
     CHECK(a.erased == 0);
+    CHECK_FALSE(a.has_note);
+    CHECK(q.last_result() == NoteResult::NoNote);
+    CHECK(q.erased_total() == 4);
 
     // reset(): ids, revisión y borradas vuelven a empezar.
     q.reset(500.0);
@@ -258,10 +262,16 @@ TEST_CASE("notes: invalid orders are rejected and change nothing") {
     const double inf = std::numeric_limits<double>::infinity();
     NoteDistance far = counter_distance(10);
     far.metres = 991;
-    NoteDistance no_source = wheel_distance(3);
+    NoteDistance no_source = counter_distance(80);
     no_source.source = DistanceSource::None;
-    NoteDistance metres_on_link = wheel_distance(0);
-    metres_on_link.metres = 5;
+    NoteDistance not_ten = counter_distance(10);
+    not_ten.metres = 5;
+    NoteDistance not_ten_big = counter_distance(10);
+    not_ten_big.metres = 985;
+    NoteDistance too_far = counter_distance(10);
+    too_far.metres = 1000;
+    NoteDistance none_with_metres;
+    none_with_metres.metres = 10;
     const NoteOrder bad[] = {
         corner(10.0, NoteGrade::None, NoteSide::Left),
         corner(10.0, static_cast<NoteGrade>(8), NoteSide::Left),
@@ -270,10 +280,15 @@ TEST_CASE("notes: invalid orders are rejected and change nothing") {
         corner(inf, NoteGrade::G2, NoteSide::Left),
         hazard_order(10.0, NoteMark::Long), // «larga» no es un peligro
         hazard_order(nan, NoteMark::Jump),
-        mark_order(static_cast<NoteMark>(7)),
+        mark_order(static_cast<NoteMark>(kNoteMarkCount)),
+        hazard_order(10.0, static_cast<NoteMark>(kNoteMarkCount)),
+        hazard_order(10.0, NoteMark::Opens), // «se abre» es un modificador
         distance_order(far),
         distance_order(no_source),
-        distance_order(metres_on_link),
+        distance_order(not_ten),
+        distance_order(not_ten_big),
+        distance_order(too_far),
+        distance_order(none_with_metres),
     };
     for (const NoteOrder& o : bad) {
         CHECK_FALSE(valid(o));
@@ -428,7 +443,7 @@ TEST_CASE("notes: events are seen exactly once however late the panel asks") {
     for (int i = 0; i < kMaxNotes; ++i) {
         q.apply(corner(1000.0 + i, NoteGrade::G3, NoteSide::Left), 0.0);
     }
-    const NoteApplied a = q.apply(clear_pending_order(), 0.0);
+    const NoteApplied a = q.apply(clear_all_order(), 0.0);
     CHECK(a.erased == kMaxNotes);
     CHECK(q.erased_total() == static_cast<std::uint32_t>(kMaxNotes));
     for (std::uint32_t i = 0; i < q.erased_total(); ++i) {
@@ -436,27 +451,136 @@ TEST_CASE("notes: events are seen exactly once however late the panel asks") {
     }
 }
 
-TEST_CASE("notes: a full queue rejects the note and the next one fits after a delete") {
+TEST_CASE("notes: a full queue drops the note that arrived first, by arrival and not by anchor") {
     NoteQueue q;
     q.reset(5000.0);
-    for (int i = 0; i < kMaxNotes; ++i) {
-        CHECK(q.apply(corner(i, NoteGrade::G4, NoteSide::Right), 0.0).result ==
+    // La primera en llegar tiene el ancla mayor y va por delante del coche; las otras 255 van por
+    // detrás de él: se distingue la llegada del ancla.
+    CHECK(q.apply(corner(4000.0, NoteGrade::G1, NoteSide::Left), 3000.0).note.id == 1);
+    for (int i = 1; i < kMaxNotes; ++i) {
+        CHECK(q.apply(corner(i, NoteGrade::G4, NoteSide::Right), 3000.0).result ==
               NoteResult::Applied);
     }
     CHECK(q.size() == kMaxNotes);
+    CHECK(q.erased_total() == 0);
     const std::uint32_t revision = q.revision();
-    NoteApplied a = q.apply(corner(300.0, NoteGrade::G1, NoteSide::Left), 0.0);
-    CHECK(a.result == NoteResult::Full);
-    CHECK_FALSE(a.has_note);
+    NoteApplied a = q.apply(corner(300.0, NoteGrade::G2, NoteSide::Left), 3000.0);
+    CHECK(a.result == NoteResult::Applied);
+    REQUIRE(a.has_note);
+    CHECK(a.note.id == 257);
+    CHECK(a.erased == 1);
     CHECK(q.size() == kMaxNotes);
-    CHECK(q.last_result() == NoteResult::Full);
     CHECK(q.revision() == revision + 1);
-    a = q.apply(hazard_order(300.0, NoteMark::Crest), 0.0);
-    CHECK(a.result == NoteResult::Full);
-    // Modificadores y distancias siguen valiendo con la cola llena.
-    CHECK(q.apply(mark_order(NoteMark::Opens), 0.0).result == NoteResult::Applied);
-    q.apply(erase_last_order(), 0.0);
-    CHECK(q.apply(corner(300.0, NoteGrade::G1, NoteSide::Left), 0.0).result == NoteResult::Applied);
+    CHECK(q.last_result() == NoteResult::Applied);
+    REQUIRE(q.erased_total() == 1);
+    CHECK(q.erased(q.erased_total() - 1).id == 1); // la primera, aunque estaba por delante
+    CHECK(q.erased(q.erased_total() - 1).s == 4000.0);
+    CHECK(q.at(0).id == 2);
+    CHECK(q.last().id == 257);
+    CHECK_FALSE(q.view(3000.0).has_next); // ya no queda nada por delante del coche
+    // Un modificador posterior cae en la nueva.
+    q.apply(mark_order(NoteMark::Opens), 3000.0);
+    CHECK(q.last().id == 257);
+    CHECK(q.last().marks == mark_bit(NoteMark::Opens));
+    // Un peligro suelto con la cola llena también echa a la primera.
+    a = q.apply(hazard_order(10.0, NoteMark::Bumps), 3000.0);
+    CHECK(a.result == NoteResult::Applied);
+    CHECK(a.erased == 1);
+    CHECK(a.note.id == 258);
+    CHECK(q.erased_total() == 2);
+    CHECK(q.erased(1).id == 2);
+    CHECK(q.size() == kMaxNotes);
+    // Y borrar la última sigue funcionando.
+    CHECK(q.apply(erase_last_order(), 3000.0).erased == 1);
+    CHECK(q.size() == kMaxNotes - 1);
+}
+
+TEST_CASE("notes: clearing a full queue shows all 256 erased notes once each") {
+    NoteQueue q;
+    q.reset(5000.0);
+    for (int i = 0; i < kMaxNotes; ++i) {
+        q.apply(corner(1000.0 + i, NoteGrade::G3, NoteSide::Left), 0.0);
+    }
+    const NoteApplied a = q.apply(clear_all_order(), 5000.0);
+    CHECK(a.erased == kMaxNotes);
+    CHECK(q.erased_total() == static_cast<std::uint32_t>(kMaxNotes));
+    for (std::uint32_t i = 0; i < q.erased_total(); ++i) {
+        CHECK(q.erased(i).id == i + 1);
+    }
+}
+
+TEST_CASE("notes: the eight hazards and the three modifiers") {
+    int hazards = 0;
+    for (int m = 0; m < kNoteMarkCount; ++m) {
+        const NoteMark mark = static_cast<NoteMark>(m);
+        const bool modifier =
+            mark == NoteMark::Tightens || mark == NoteMark::Opens || mark == NoteMark::Long;
+        CHECK(is_hazard(mark) == !modifier);
+        hazards += is_hazard(mark) ? 1 : 0;
+        CHECK(valid(hazard_order(1.0, mark)) == !modifier);
+        CHECK(valid(mark_order(mark)));
+    }
+    CHECK(hazards == 8);
+    // Cada peligro solo llega a la cola y usa su bit.
+    NoteQueue q;
+    q.reset(100.0);
+    for (int m = 0; m < kNoteMarkCount; ++m) {
+        const NoteMark mark = static_cast<NoteMark>(m);
+        if (is_hazard(mark)) {
+            const NoteApplied a = q.apply(hazard_order(10.0, mark), 0.0);
+            CHECK(a.result == NoteResult::Applied);
+            CHECK(a.note.marks == mark_bit(mark));
+        }
+    }
+    CHECK(q.size() == 8);
+    // «Se cierra» y «no cortes» a una curva: los dos bits.
+    q.reset(100.0);
+    q.apply(corner(10.0, NoteGrade::G2, NoteSide::Left), 0.0);
+    q.apply(mark_order(NoteMark::DontCut), 0.0);
+    q.apply(mark_order(NoteMark::Tightens), 0.0);
+    CHECK(q.last().marks == (mark_bit(NoteMark::DontCut) | mark_bit(NoteMark::Tightens)));
+    CHECK(note_call_text(q.last()) == "2 izquierda se cierra no cortes");
+}
+
+TEST_CASE("notes: distance is 0 (y) or 10 to 990 metres in tens, the rest is rejected") {
+    NoteQueue q;
+    q.reset(1000.0);
+    q.apply(corner(10.0, NoteGrade::G3, NoteSide::Left), 0.0);
+    for (int m = 0; m <= 990; m += 10) {
+        const NoteApplied a = q.apply(distance_order(counter_distance(m)), 0.0);
+        CHECK(a.result == NoteResult::Applied);
+        CHECK(q.last().distance.metres == m);
+        CHECK(distance_text(q.last().distance) == (m == 0 ? std::string("y") : std::to_string(m)));
+    }
+    const Note before = q.last();
+    for (const int bad : {5, 85, 991, 995, 1000, 1010}) {
+        NoteDistance d = counter_distance(10);
+        d.metres = static_cast<std::uint16_t>(bad);
+        CHECK_FALSE(valid(d));
+        CHECK(q.apply(distance_order(d), 0.0).result == NoteResult::Invalid);
+    }
+    CHECK(q.last() == before);
+    // El contador acota pero no redondea: el juego no elige por el copiloto.
+    CHECK(counter_distance(2000).metres == 990);
+    CHECK(counter_distance(-4).metres == 0);
+    CHECK(counter_distance(85).metres == 85);
+    CHECK_FALSE(valid(counter_distance(85)));
+}
+
+// compat lote 8: diales-2 deja de usarlo; lo borra un arreglo de juego. Un solo caso con todo lo
+// que sobrevive solo por la rueda.
+TEST_CASE("notes compat: the wheel gives tens of metres, y and 300") {
+    const char* const wheel[8] = {"y", "30", "50", "80", "100", "150", "200", "300"};
+    const int metres[8] = {0, 30, 50, 80, 100, 150, 200, 300};
+    for (int i = 0; i < 8; ++i) {
+        const NoteDistance d = wheel_distance(i);
+        CHECK(valid(d));
+        CHECK(d.kind == DistanceKind::Metres);
+        CHECK(d.metres == metres[i]);
+        CHECK(d.source == DistanceSource::Wheel);
+        CHECK(distance_text(d) == wheel[i]);
+    }
+    CHECK(clear_all_order() == clear_all_order());
 }
 
 TEST_CASE("notes: applying orders and asking the queue make no allocations") {
@@ -474,8 +598,16 @@ TEST_CASE("notes: applying orders and asking the queue make no allocations") {
         ahead += q.view(static_cast<double>((i * 7) % 2000)).ahead;
         ahead += static_cast<int>(q.erased_total() & 1u);
     }
+    // Con la cola llena cada curva o peligro desaloja y desplaza 255 notas: tampoco reserva.
+    q.reset(2000.0);
+    for (int i = 0; i < 1000; ++i) {
+        const NoteOrder o = filling_order(rng, 2000.0);
+        q.apply(o, 0.0);
+        ahead += static_cast<int>(q.erased_total() & 1u);
+    }
     CHECK(rally::tests::global_new_count() == before);
     CHECK(ahead > 0);
+    CHECK(q.erased_total() >= 44); // el desalojo se ha ejercitado
 }
 
 TEST_CASE("notes: the game never changes a note (300 random orders against a reference)") {
@@ -512,8 +644,28 @@ TEST_CASE("notes: the game never changes a note (300 random orders against a ref
     }
 }
 
+TEST_CASE("notes: a full queue matches the reference (600 orders without clearing)") {
+    rally::sim::Pcg32 rng(21, 3);
+    NoteQueue q;
+    Model m;
+    q.reset(1500.0);
+    m.length = 1500.0;
+    for (int i = 0; i < 600; ++i) {
+        const NoteOrder o = filling_order(rng, 1500.0);
+        const NoteResult expected = m.apply(o, 0.0);
+        REQUIRE(q.apply(o, 0.0).result == expected);
+        check_same(q, m);
+    }
+    CHECK(q.size() == kMaxNotes);
+    REQUIRE(q.erased_total() == m.erased_ids.size());
+    CHECK(q.erased_total() > 100);
+    for (std::uint32_t i = 0; i < q.erased_total(); ++i) {
+        CHECK(q.erased(i).id == m.erased_ids[i]);
+    }
+}
+
 TEST_CASE("notes: the text of a note") {
-    auto make = [](NoteGrade g, NoteSide s, std::uint8_t marks, NoteDistance d) {
+    auto make = [](NoteGrade g, NoteSide s, std::uint16_t marks, NoteDistance d) {
         Note n;
         n.id = 1;
         n.grade = g;
@@ -531,30 +683,28 @@ TEST_CASE("notes: the text of a note") {
     CHECK(note_text(make(NoteGrade::G6, NoteSide::Right, mark_bit(NoteMark::Crest), none)) ==
           "6 derecha cresta");
     CHECK(note_text(make(NoteGrade::G6, NoteSide::Right, mark_bit(NoteMark::Crest),
-                         wheel_distance(0))) == "6 derecha cresta y");
+                         counter_distance(0))) == "6 derecha cresta y");
     CHECK(note_text(make(NoteGrade::G2, NoteSide::Left,
                          mark_bit(NoteMark::Tightens) | mark_bit(NoteMark::DontCut),
-                         wheel_distance(7))) == "2 izquierda se cierra no cortes 300+");
+                         counter_distance(300))) == "2 izquierda se cierra no cortes 300");
     CHECK(note_text(make(NoteGrade::G1, NoteSide::Right, mark_bit(NoteMark::Opens), none)) ==
           "1 derecha se abre");
     CHECK(note_text(make(NoteGrade::G4, NoteSide::Left, 0, counter_distance(0))) ==
-          "4 izquierda 0");
-    CHECK(note_text(make(NoteGrade::G5, NoteSide::Right, 0, wheel_distance(6))) == "5 derecha 200");
+          "4 izquierda y");
+    CHECK(note_text(make(NoteGrade::G5, NoteSide::Right, 0, counter_distance(200))) ==
+          "5 derecha 200");
+    // Los ocho peligros, en el orden fijo del texto.
+    CHECK(note_call_text(make(NoteGrade::None, NoteSide::None, 0x7FF, none)) ==
+          "se cierra se abre larga cresta salto cuidado no cortes baches piedras se estrecha "
+          "contraperalte");
     CHECK(note_text(make(NoteGrade::None, NoteSide::None,
                          mark_bit(NoteMark::Jump) | mark_bit(NoteMark::Crest),
                          counter_distance(990))) == "cresta salto 990");
     CHECK(note_call_text(make(NoteGrade::G3, NoteSide::Left, 0, counter_distance(50))) ==
           "3 izquierda");
     CHECK(distance_text(none) == "");
-    CHECK(distance_text(wheel_distance(0)) == "y");
-    CHECK(distance_text(wheel_distance(4)) == "100");
-    CHECK(distance_text(wheel_distance(7)) == "300+");
-    // La rueda: y, 30, 50, 80, 100, 150, 200, 300+.
-    const char* const wheel[8] = {"y", "30", "50", "80", "100", "150", "200", "300+"};
-    for (int i = 0; i < 8; ++i) {
-        CHECK(distance_text(wheel_distance(i)) == wheel[i]);
-        CHECK(valid(wheel_distance(i)));
-    }
+    CHECK(distance_text(counter_distance(0)) == "y");
+    CHECK(distance_text(counter_distance(100)) == "100");
     CHECK(counter_distance(2000).metres == 990);
     CHECK(counter_distance(-4).metres == 0);
 }

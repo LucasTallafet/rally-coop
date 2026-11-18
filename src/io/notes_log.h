@@ -20,17 +20,18 @@ namespace rally::io {
 // Columnas:
 //   step             paso de la simulación en que se aplicó la orden (el mismo que el .rrec)
 //   order            curva, peligro, modificador, distancia, borrar o vaciar
-//   result           ok, sin nota, cola llena o no valida
+//   result           ok, sin nota o no valida
 //   note_id          identificador de la nota afectada (vacío si no hay)
 //   anchor_s         ancla de la nota afectada, m (3 decimales)
-//   note             «3 izquierda se cierra», «H derecha», «cuidado»: sin la distancia
-//   distance         la elegida: «y», metros o «300+»; vacía si no hay
+//   note             «3 izquierda se cierra», «H derecha», «cuidado», «baches»: sin la distancia
+//   distance         la elegida: «y» (0 m) o metros; vacía si no hay
 //   distance_source  rueda o contador (la forma usada)
 //   real_distance_m  la distancia real del ancla al siguiente cambio de dirección
 //                    (game::real_distance_after); la pone este registro, nunca el juego
 //   car_s            `s` del coche en ese paso, m
-//   erased           notas quitadas (borrar: 0 o 1; vaciar: las pendientes)
-inline constexpr int kNotesLogFormatVersion = 1;
+//   erased           notas quitadas (borrar: 0 o 1; vaciar: todas; con la cola llena, una curva o
+//   peligro quita 1)
+inline constexpr int kNotesLogFormatVersion = 2;
 
 std::string notes_log_header(std::string_view stage_name);
 

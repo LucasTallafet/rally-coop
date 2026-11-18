@@ -1,27 +1,26 @@
 #include "game/notes.h"
 
+#include <algorithm>
 #include <cstddef>
 
 namespace rally::game {
 
 namespace {
 
-constexpr std::uint16_t kWheelMetres[] = {30, 50, 80, 100, 150, 200};
+// compat lote 8: diales-2 deja de usarlo; lo borra un arreglo de juego
+constexpr std::uint16_t kWheelMetres[] = {30, 50, 80, 100, 150, 200, 300};
 
 bool finite(double v) { return (v - v) == 0.0; } // falso con NaN e infinitos
 
 } // namespace
 
+// compat lote 8: diales-2 deja de usarlo; lo borra un arreglo de juego
 NoteDistance wheel_distance(int index) {
     NoteDistance d;
     d.source = DistanceSource::Wheel;
-    if (index <= 0) {
-        d.kind = DistanceKind::Link;
-    } else if (index >= 7) {
-        d.kind = DistanceKind::Over300;
-    } else {
-        d.kind = DistanceKind::Metres;
-        d.metres = kWheelMetres[index - 1];
+    d.kind = DistanceKind::Metres;
+    if (index >= 1) {
+        d.metres = kWheelMetres[index > 7 ? 6 : index - 1];
     }
     return d;
 }
@@ -72,15 +71,15 @@ NoteOrder erase_last_order() {
     return o;
 }
 
-NoteOrder clear_pending_order() {
+NoteOrder clear_all_order() {
     NoteOrder o;
-    o.kind = NoteOrderKind::ClearPending;
+    o.kind = NoteOrderKind::ClearAll;
     return o;
 }
 
 bool valid(const NoteDistance& d) {
-    if (static_cast<unsigned>(d.kind) > static_cast<unsigned>(DistanceKind::Over300) ||
-        static_cast<unsigned>(d.source) > static_cast<unsigned>(DistanceSource::Counter)) {
+    if (static_cast<unsigned>(d.kind) > static_cast<unsigned>(DistanceKind::Metres) ||
+        static_cast<unsigned>(d.source) > static_cast<unsigned>(DistanceSource::Wheel)) {
         return false;
     }
     if ((d.kind == DistanceKind::None) != (d.source == DistanceSource::None)) {
@@ -89,7 +88,7 @@ bool valid(const NoteDistance& d) {
     if (d.kind != DistanceKind::Metres) {
         return d.metres == 0;
     }
-    return d.metres <= kMaxNoteDistanceM;
+    return d.metres <= kMaxNoteDistanceM && d.metres % 10 == 0;
 }
 
 bool valid(const NoteOrder& o) {
@@ -105,7 +104,7 @@ bool valid(const NoteOrder& o) {
     case NoteOrderKind::Distance:
         return valid(o.distance);
     case NoteOrderKind::EraseLast:
-    case NoteOrderKind::ClearPending:
+    case NoteOrderKind::ClearAll:
         return true;
     }
     return false;
@@ -125,7 +124,7 @@ void NoteQueue::push_erased(const Note& note) {
     ++erased_total_;
 }
 
-NoteApplied NoteQueue::apply(const NoteOrder& order, double car_s) {
+NoteApplied NoteQueue::apply(const NoteOrder& order, double /*car_s*/) {
     ++revision_;
     NoteApplied out;
     if (!valid(order)) {
@@ -137,8 +136,11 @@ NoteApplied NoteQueue::apply(const NoteOrder& order, double car_s) {
     case NoteOrderKind::Corner:
     case NoteOrderKind::Hazard: {
         if (count_ >= kMaxNotes) {
-            out.result = NoteResult::Full;
-            break;
+            // Cola llena: se va la que llegó primero (la posición 0), sin reservas.
+            push_erased(notes_[0]);
+            std::copy(notes_.begin() + 1, notes_.begin() + count_, notes_.begin());
+            --count_;
+            out.erased = 1;
         }
         Note n;
         n.id = next_id_++;
@@ -162,7 +164,7 @@ NoteApplied NoteQueue::apply(const NoteOrder& order, double car_s) {
         }
         Note& n = notes_[static_cast<std::size_t>(count_ - 1)];
         if (order.kind == NoteOrderKind::Mark) {
-            n.marks = static_cast<std::uint8_t>(n.marks | mark_bit(order.mark));
+            n.marks = static_cast<std::uint16_t>(n.marks | mark_bit(order.mark));
         } else {
             n.distance = order.distance;
         }
@@ -181,18 +183,16 @@ NoteApplied NoteQueue::apply(const NoteOrder& order, double car_s) {
         out.erased = 1;
         break;
     }
-    case NoteOrderKind::ClearPending: {
-        int kept = 0;
-        for (int i = 0; i < count_; ++i) {
-            const Note& n = notes_[static_cast<std::size_t>(i)];
-            if (n.s >= car_s) {
-                push_erased(n);
-                ++out.erased;
-            } else {
-                notes_[static_cast<std::size_t>(kept++)] = n;
-            }
+    case NoteOrderKind::ClearAll: {
+        if (count_ == 0) {
+            out.result = NoteResult::NoNote;
+            break;
         }
-        count_ = kept;
+        for (int i = 0; i < count_; ++i) {
+            push_erased(notes_[static_cast<std::size_t>(i)]);
+        }
+        out.erased = count_;
+        count_ = 0;
         break;
     }
     }
@@ -222,22 +222,31 @@ NotesView NoteQueue::view(double car_s) const {
 }
 
 std::string distance_text(const NoteDistance& d) {
-    switch (d.kind) {
-    case DistanceKind::None:
+    if (d.kind == DistanceKind::None) {
         return {};
-    case DistanceKind::Link:
-        return "y";
-    case DistanceKind::Metres:
-        return std::to_string(d.metres);
-    case DistanceKind::Over300:
-        return "300+";
     }
-    return {};
+    return d.metres == 0 ? "y" : std::to_string(d.metres);
 }
 
 std::string note_call_text(const Note& n) {
-    static const char* const kMarkText[kNoteMarkCount] = {
-        "se cierra", "se abre", "no cortes", "larga", "cresta", "salto", "cuidado"};
+    struct MarkText {
+        NoteMark mark;
+        const char* text;
+    };
+    // Orden fijo, no el del bit: modificadores, luego peligros.
+    static constexpr MarkText kMarkText[] = {
+        {NoteMark::Tightens, "se cierra"},
+        {NoteMark::Opens, "se abre"},
+        {NoteMark::Long, "larga"},
+        {NoteMark::Crest, "cresta"},
+        {NoteMark::Jump, "salto"},
+        {NoteMark::Caution, "cuidado"},
+        {NoteMark::DontCut, "no cortes"},
+        {NoteMark::Bumps, "baches"},
+        {NoteMark::Rocks, "piedras"},
+        {NoteMark::Narrows, "se estrecha"},
+        {NoteMark::AdverseCamber, "contraperalte"},
+    };
     std::string out;
     auto add = [&out](const std::string& part) {
         if (!out.empty()) {
@@ -255,9 +264,9 @@ std::string note_call_text(const Note& n) {
     } else if (n.side == NoteSide::Right) {
         add("derecha");
     }
-    for (int m = 0; m < kNoteMarkCount; ++m) {
-        if ((n.marks & (1u << m)) != 0) {
-            add(kMarkText[m]);
+    for (const MarkText& m : kMarkText) {
+        if ((n.marks & mark_bit(m.mark)) != 0) {
+            add(m.text);
         }
     }
     return out;
