@@ -151,6 +151,8 @@ Evolución de los tests: 14 → 28 → 39 → 42 → 63 → 82 → 92.
 
 **Lote 7, prueba de la irregularidad (2026-11-17).** La capa se notaba poco, y la telemetría dice por qué. Sus ondas de 20 m o más dan menos de 1,2 Hz a 90 km/h, y el límite de curvatura vertical la deja en 0,2 g como mucho. La banda que se siente (1–20 Hz) era solo el microrrelieve, igual con la capa que sin ella. Además, con la cámara fija a la carrocería, la vibración real mueve el ojo milímetros: un juego de rally la exagera en el dibujo. Lección: una capa de «realismo» se valida midiendo lo que llega al jugador (aceleración y ojo), no lo que se pone en la geometría.
 
+**Tramo largo a mano (lote 8).** Con horquillas de R 15–20 m (las que dan una H con la grava de referencia y un p10 de radios como el de Medina Azahara), una lazada no puede apilar los brazos como `lazadas` (R 6, 13 m): quedan a ~33 m y la banda no llega al eje medio, así que la capa de irregularidad se queda encendida. El tramo se escribió con un script fuera del repositorio (lista de curvas clotoide–arco–clotoide y alzado por pendientes) y se midió con el modo `sierra` de `rally_stage_measure`; el formato 2 bastó para todo.
+
 ---
 
 ## 5. Problemas esperados y soluciones propuestas
