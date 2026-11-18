@@ -12,7 +12,7 @@ Sale con `notas-2` y `velocidad-referencia` fusionadas. La conexión al juego (`
 
 1. **`game::CopilotBot`, puro** (sin red, sin raylib, sin reservas por fotograma). Se construye con el tramo, sus cambios de dirección (`direction_changes`) y el perfil de `velocidad-referencia`. Por paso o por fotograma recibe la `s` y la velocidad del coche, y devuelve las órdenes de nota de ese momento, las mismas que mandaría un copiloto. El host las aplica a su `NoteQueue` por el mismo camino que las del copiloto, y salen en el registro de notas como las demás. Si el registro tiene que distinguirlas, añade una columna de origen; solo si `notas-2` ya ha subido el formato.
 2. **Qué canta,** para cada cambio de dirección:
-   - el grado, de la escala del paso 1 sobre la velocidad mínima del perfil, con H para giro ≥ 135° y < 45 km/h;
+   - el grado, de la escala del paso 1 sobre la velocidad límite local de la curva que da `velocidad-referencia` (no la mínima del perfil: `05`, 2026-11-18), con H para giro ≥ 135° y < 45 km/h;
    - el lado;
    - «se cierra» o «se abre» si la curvatura cambia mucho entre la primera y la segunda mitad (fija tú el umbral);
    - los peligros que salen de la geometría: «cresta» si el alzado es convexo y tapa la curva siguiente, o si `velocidad-referencia` lo limita por la cresta; «salto» donde ella marca un salto. Los demás peligros (piedras, baches, se estrecha, contraperalte, no cortes, cuidado) no salen de la geometría de hoy; el bot no los canta, y el informe lo dice;

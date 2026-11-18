@@ -77,7 +77,7 @@ Las notas se definen por velocidad de paso en unas condiciones de referencia, gr
 | 1 | Rojo | Lentísima | Menos de 45 km/h | 1ª |
 | H | Morado | Horquilla (unos 180°) | Giro de 135° o más y menos de 45 km/h | 1ª y freno de mano |
 
-La velocidad de paso de referencia de una curva es la del perfil de velocidad de referencia del tramo (`docs/02` §6) en su punto más lento: la que permite su geometría (radio, peralte) en grava seca, sin contar con la superficie real. Las cifras son de partida y se ajustan con el copiloto bot y la prueba a dos.
+La velocidad de paso de referencia de una curva es la velocidad límite de su punto más cerrado: la que permite su geometría (radio, peralte) en grava seca, sin contar con la superficie real ni con cómo se llega a ella (la frenada para la curva siguiente no la rebaja). La calcula la velocidad de referencia del tramo (`docs/02` §6). Las cifras son de partida y se ajustan con el copiloto bot y la prueba a dos.
 
 ### 5.2 Cursor libre
 

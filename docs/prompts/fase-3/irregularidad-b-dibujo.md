@@ -16,7 +16,7 @@ La pregunta 1 de la prueba del lote 7 dice «se siente **y se ve** lisa». En lo
    - La tabla de lavar: solo si se distingue a la velocidad de paso; si no, nada, y el informe lo dice.
 2. **Las bandas que se dibujan:** elige tú las que se ven y dilo en el plan, con capturas de antes y después en 3 sitios de `sierra` (o de `lazadas_irregular` si `sierra` no está).
 3. **La tecla U** las quita, como al resto de la capa.
-4. **Coste:** la CPU del dibujo con `--bench-stage` a 60 y a 120 km/h, frente a hoy. Si sube más de 1 ms de media o el p99 pasa de 12 ms, es una parada (`03`: GTX 1060, y el lote 6 midió 3,0 ms de media).
+4. **Coste:** la CPU del dibujo con `--bench-stage` a 60 y a 120 km/h, frente a hoy. Si sube más de 1 ms de media o el p99 pasa de 12 ms, es una parada (`03`: GTX 1060, y el lote 6 midió 3,0 ms de media). Memoria del proceso con `sierra`, frente a los 466 MB de `tramo-largo`: se informa; si pasa de 1 GB, es una parada (`03`: ≤ 3 GB).
 
 ## Criterios (tests en `tests/platform/`, sin ventana; Release y Debug)
 
