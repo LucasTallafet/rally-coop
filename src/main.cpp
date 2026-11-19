@@ -226,12 +226,15 @@ int main(int argc, char** argv) {
         perf.record_steps(frame_ns, steps);
 
         window.handle_keys(rally::platform::kContextAll);
+        // Pausa y cámara con el mando: los botones de la lectura anterior (handle_keys va antes de
+        // leer el mando: un fotograma de retraso).
+        demo.set_pad_pressed(driver.pad_pressed());
         demo.handle_keys(pacer, perf);
         driver.set_mouse(demo.mouse_steering(), demo.mouse_full_lock_px(),
                          demo.mouse_capture_allowed());
         driver.set_steer_sensitivity(demo.steer_sensitivity_pct());
         // La entrada se lee una vez por fotograma y vale para todos sus pasos.
-        const rally::sim::SimInput input = driver.read(steps.count);
+        const rally::sim::SimInput input = driver.read(steps.count, demo.paused());
         if (!benchmark) {
             rally::platform::HeadLookInput look = driver.look();
             look.dt_s = static_cast<double>(frame_ns) * 1e-9;

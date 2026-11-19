@@ -215,6 +215,8 @@ Las tablas de teclas salen de las tablas de cada componente (`src/platform/drive
 
 La tabla de teclas está en `docs/teclas.md`.
 
+Recolocar se mantiene 0,4 s (anillo). 1, 2, 3, F2, F5, F6, F8, G, U, Y, K, M, O y Retroceso solo con el coche parado (< 2 km/h) o en pausa; si no, sale el mensaje «Para cambiarlo, para el coche o pausa (P)». Monitor / 30 fps está en F10. Mando del conductor: Start = pausa, Back = cámara. Mando del copiloto: Este = orientación del mapa, L3 = cursor por defecto, R3 = cámara; Inicio también lleva el cursor al valor por defecto. La ayuda se abre con H o con `<>` (la tecla ISO de al lado de la Z; no existe en teclados ANSI).
+
 | Opción de arranque | Qué hace |
 | --- | --- |
 | `--car <archivo>` | Coche que se carga (por defecto, `data/cars/mid_awd_turbo.car`, buscado desde la carpeta del exe hacia arriba); F5 relee ese archivo |

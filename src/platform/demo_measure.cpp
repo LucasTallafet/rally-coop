@@ -7,6 +7,7 @@
 #include "platform/fixed_step_clock.h"
 #include "platform/frame_pacer.h"
 #include "platform/keys_raylib.h"
+#include "platform/pad_controls.h"
 #include "platform/perf_counter.h"
 #include "platform/screenshot.h"
 #include "sim/test_road.h"
@@ -252,7 +253,8 @@ void DemoMeasure::handle_keys(DemoContext& ctx, FramePacer& pacer, PerfCounter& 
     if (action_pressed(action(MeasureAction::Vsync), context)) {
         pacer.set_vsync(!pacer.vsync());
     }
-    if (action_pressed(action(MeasureAction::Pause), context)) {
+    if (action_pressed(action(MeasureAction::Pause), context) ||
+        pad_pressed(action(MeasureAction::Pause), context, ctx.pad_pressed)) {
         ctx.paused = !ctx.paused;
         if (ctx.paused) {
             ctx.overlay.set_message(Overlay::Message::Pause, "PAUSA (P)", kStrong);

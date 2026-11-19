@@ -27,9 +27,11 @@ rally_add_test_executable(rally_tests_platform
     test_mouse_steer.cpp
     test_note_beeps.cpp
     test_note_panel.cpp
+    test_pad_controls.cpp
     test_panel_geometry.cpp
     test_perf_stats.cpp
     test_player_settings.cpp
+    test_reset_hold.cpp
     test_screen_layout.cpp
     test_stage_draw.cpp
     test_stage_edges.cpp

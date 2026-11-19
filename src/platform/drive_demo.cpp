@@ -1,13 +1,16 @@
 #include "platform/drive_demo.h"
 
+#include "platform/demo_common.h"
 #include "platform/fixed_step_clock.h"
 #include "platform/keys.h"
+#include "platform/keys_raylib.h"
 #include "platform/perf_counter.h"
 #include "sim/sim_world.h"
 
 #include <raylib.h>
 #include <rlgl.h>
 
+#include <cmath>
 #include <filesystem>
 #include <utility>
 
@@ -100,8 +103,21 @@ void DriveDemo::start_zone_bench(bool road) {
 void DriveDemo::handle_keys(FramePacer& pacer, PerfCounter& perf) {
     // El contexto de las teclas es el del principio del fotograma para todas las partes.
     ctx_.frame_key_context = ctx_.key_context();
+    begin_key_frame();
+    // El guardián de los ajustes que reconstruyen el mundo, una vez por fotograma: parado (< 2
+    // km/h) o en pausa. La comprobación está en una sola parte (keys_raylib::any_chord).
+    const sim::BodyVelocity v = ctx_.world->car_velocity();
+    const double speed = std::sqrt(static_cast<double>(v.vx) * static_cast<double>(v.vx) +
+                                   static_cast<double>(v.vy) * static_cast<double>(v.vy) +
+                                   static_cast<double>(v.vz) * static_cast<double>(v.vz));
+    set_key_gate(make_key_gate(speed, ctx_.paused));
     for (DemoPart* part : parts_) {
         part->handle_keys(ctx_, pacer, perf);
+    }
+    if (take_blocked_key()) {
+        ctx_.overlay.set_message(Overlay::Message::Settings,
+                                 "Para cambiarlo, para el coche o pausa (P)", demo::kError,
+                                 demo::kShortMessageNs);
     }
     apply_rebuild();
 }

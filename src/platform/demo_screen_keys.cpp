@@ -43,7 +43,7 @@ constexpr KeyBinding kRows[] = {
      "tren motriz, 3 · suspensión (carga y compresión por rueda) y ocultas; las páginas sin "
      "canales se saltan; en el modo a ciegas no hace nada"},
     {a(ScreenAction::Help),
-     {chord(Key::H), {}},
+     {chord(Key::H), chord(Key::IsoLess)},
      kNoAction,
      {},
      PadControl::None,
@@ -51,7 +51,8 @@ constexpr KeyBinding kRows[] = {
      KeyBlock::General,
      10,
      "Ayuda de teclas",
-     "por páginas: página siguiente y, tras la última, oculta"},
+     "por páginas: página siguiente y, tras la última, oculta; «<>» es la tecla ISO de al lado de "
+     "la Z (los teclados sin ella usan la H); con un dial abierto del copiloto no hace nada"},
 };
 
 } // namespace

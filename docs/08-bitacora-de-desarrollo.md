@@ -155,6 +155,8 @@ Evolución de los tests: 14 → 28 → 39 → 42 → 63 → 82 → 92.
 
 **Camara-sacudida (lote 8).** A 30 fps el techo útil de la banda es 15 Hz; se eligió 16 Hz. Con 25 Hz el 20 Hz se vería como 10 Hz.
 
+**Controles (lote 8).** La cámara se parte en dos filas (Tab · Back del conductor, Tab · R3 del copiloto) porque Back ya es la forma de la distancia en el copiloto. `<>` no la tiene raylib 6.0: se lee con `SDL_AddEventWatch` sobre `SDL_SCANCODE_NONUSBACKSLASH`.
+
 ---
 
 ## 5. Problemas esperados y soluciones propuestas

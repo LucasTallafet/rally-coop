@@ -24,6 +24,7 @@
 #include "platform/gamepad.h"
 #include "platform/input_shaping.h"
 #include "platform/keys_raylib.h"
+#include "platform/pad_controls.h"
 #include "platform/perf_counter.h"
 #include "platform/pointer_mode.h"
 #include "platform/scene_draw.h"
@@ -120,11 +121,15 @@ public:
 
 private:
     void handle_keys(PerfCounter& perf, double now_s) {
-        if (action_pressed(action(CameraAction::Camera), kCopilotKeyContext)) {
+        begin_key_frame();  // la tecla ISO «<>» (platform/iso_key)
+        update_look(now_s); // lee el mando: sus botones valen en lo que sigue
+        // Tab o R3: asiento / persecución / toda la zona (o fija); en el tramo, también la fija.
+        // Con el mando solo con la ventana con el foco (con las dos ventanas en un PC, Back y R3 no
+        // actúan en la que no lo tiene).
+        if (action_pressed(action(CopilotAction::Camera), kCopilotKeyContext) ||
+            pad_pressed(action(CopilotAction::Camera), kCopilotKeyContext, pad_pressed_)) {
             ctx_.view = next_camera_view(ctx_.view, DemoCamera::camera_view_count(ctx_.mode));
-            // asiento / persecución / toda la zona (o fija); en el tramo, también la fija
         }
-        update_look(now_s);
         update_tablet_keys();
         if (action_pressed(action(ScreenAction::DebugPanel), kCopilotKeyContext)) {
             debug_.press();
@@ -150,7 +155,11 @@ private:
     // cámara del asiento.
     void update_look(double now_s) {
         const bool focused = IsWindowFocused();
-        const PadState pad = gamepads_.read(); // siempre: mantiene al día el mando activo
+        // El mando crudo, siempre (mantiene al día el mando activo), y su vista del copiloto por la
+        // tabla de teclas.
+        const PadState raw = gamepads_.read();
+        pad_pressed_ = focused ? raw.pressed : 0;
+        const PadState pad = copilot_pad(raw);
         pad_dpad_up_ = pad.dpad_up;
         pad_dpad_down_ = pad.dpad_down;
         // El puntero (Espacio mantenido): el ratón sale de la captura y la cabeza se congela; al
@@ -257,7 +266,9 @@ private:
 
     // La orientación del mapa (O), el cursor (↑ y ↓ o la cruceta) y el clic del puntero.
     void update_tablet_keys() {
-        if (action_pressed(action(CopilotAction::MapOrientation), kCopilotKeyContext)) {
+        const bool focused_now = IsWindowFocused();
+        if (action_pressed(action(CopilotAction::MapOrientation), kCopilotKeyContext) ||
+            pad_pressed(action(CopilotAction::MapOrientation), kCopilotKeyContext, pad_pressed_)) {
             orientation_ =
                 orientation_ == MapOrientation::Axis ? MapOrientation::Ahead : MapOrientation::Axis;
             ctx_.overlay.set_message(
@@ -267,7 +278,15 @@ private:
                     : "O: mapa orientado hacia el punto del eje 40 m por delante",
                 kText, kShortMessageNs);
         }
-        const bool focused = IsWindowFocused();
+        const bool focused = focused_now;
+        // Inicio o L3: el cursor vuelve al valor por defecto; con un dial abierto, nada.
+        if (focused &&
+            cursor_default_requested(
+                action_pressed(action(CopilotAction::CursorDefault), kCopilotKeyContext),
+                pad_pressed(action(CopilotAction::CursorDefault), kCopilotKeyContext, pad_pressed_),
+                dials_.open())) {
+            tablet_cursor_.use_default();
+        }
         const bool up =
             focused &&
             (action_down(action(CopilotAction::CursorNext), kCopilotKeyContext) || pad_dpad_up_);
@@ -618,6 +637,7 @@ private:
     std::int64_t last_tablet_publish_ns_ = 0;
     double last_tablet_s_ = 0.0;
     PointerFrame pointer_;
+    std::uint32_t pad_pressed_ = 0; // los botones pulsados en la última lectura, con el foco
     bool pad_dpad_up_ = false;
     bool pad_dpad_down_ = false;
     int held_dir_ = 0;

@@ -1,6 +1,7 @@
 #include "platform/keys.h"
 
 #include "platform/key_tables.h"
+#include "platform/pad_controls.h"
 
 #include <algorithm>
 
@@ -40,6 +41,8 @@ std::string_view key_label(Key key) {
         return label;
         RALLY_KEYS(RALLY_KEY_LABEL)
 #undef RALLY_KEY_LABEL
+    case Key::IsoLess:
+        return "<>";
     case Key::None:
         break;
     }
@@ -53,6 +56,8 @@ std::string_view key_label_short(Key key) {
         return short_label;
         RALLY_KEYS(RALLY_KEY_SHORT)
 #undef RALLY_KEY_SHORT
+    case Key::IsoLess:
+        return "<>";
     case Key::None:
         break;
     }
@@ -125,6 +130,20 @@ bool action_valid_in(ActionRef action, std::uint8_t context, std::span<const Key
     return (contexts_for(action, table) & context) != 0;
 }
 
+KeyGate make_key_gate(double speed_mps, bool paused) {
+    return KeyGate{paused || speed_mps < kKeyStopSpeed};
+}
+
+bool key_gate_allows(const KeyBinding& binding, const KeyGate& gate) {
+    return !binding.needs_stop || gate.allowed;
+}
+
+bool action_needs_stop(ActionRef action, std::span<const KeyBinding> table) {
+    bool pair = false;
+    const KeyBinding* b = find(action, table, pair);
+    return b != nullptr && b->needs_stop;
+}
+
 int count_key_conflicts(std::span<const KeyBinding> table) {
     struct Use {
         KeyChord chord;
@@ -155,6 +174,15 @@ int count_key_conflicts(std::span<const KeyBinding> table) {
         });
         ++i;
     });
+    // El mando: cada pareja de filas (una vez) con contextos que se cruzan y entradas en común.
+    for (std::size_t a = 0; a < table.size(); ++a) {
+        for (std::size_t b = a + 1; b < table.size(); ++b) {
+            if ((table[a].contexts & table[b].contexts) != 0 &&
+                (pad_inputs(table[a].pad) & pad_inputs(table[b].pad)) != 0) {
+                ++conflicts;
+            }
+        }
+    }
     return conflicts;
 }
 
@@ -205,6 +233,14 @@ std::string_view pad_text_doc(PadControl pad) {
                "Nintendo)";
     case PadControl::Back:
         return "Back (Xbox), Share (PlayStation), - (Nintendo)";
+    case PadControl::FaceEast:
+        return "botón de la derecha de la cara derecha (B Xbox, Círculo PlayStation, A Nintendo)";
+    case PadControl::Start:
+        return "Start (Xbox), Options (PlayStation), + (Nintendo)";
+    case PadControl::LeftStickPress:
+        return "pulsar el stick izquierdo (L3)";
+    case PadControl::RightStickPress:
+        return "pulsar el stick derecho (R3)";
     case PadControl::None:
         break;
     }
@@ -239,6 +275,14 @@ std::string_view pad_text_short(PadControl pad) {
         return "izquierda (X/Cuadrado/Y)";
     case PadControl::Back:
         return "Back";
+    case PadControl::FaceEast:
+        return "derecha (B/Círculo/A)";
+    case PadControl::Start:
+        return "Start";
+    case PadControl::LeftStickPress:
+        return "L3";
+    case PadControl::RightStickPress:
+        return "R3";
     case PadControl::None:
         break;
     }
@@ -284,6 +328,10 @@ std::string keys_markdown(std::span<const KeyBinding> table) {
             if (b.detail[0] != '\0') {
                 out += ": ";
                 out += b.detail;
+            }
+            if (b.needs_stop) {
+                out += b.detail[0] != '\0' ? "; " : ": ";
+                out += "solo con el coche parado (menos de 2 km/h) o en pausa";
             }
             out += " |\n";
         }

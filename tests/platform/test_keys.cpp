@@ -259,10 +259,12 @@ TEST_CASE("keys: the copilot's own keys fire in the copilot window and not in th
         CHECK_FALSE(action_valid_in(z, game));
     }
     CHECK(action_valid_in(z, kCopilotKeyContext));
-    // Las del juego que la ventana del copiloto lee, en su contexto: Tab, F3, F1, H y F11.
-    for (const ActionRef a : {action(CameraAction::Camera), action(ScreenAction::DebugPanel),
-                              action(ScreenAction::Perf), action(ScreenAction::Help),
-                              action(WindowAction::Fullscreen)}) {
+    // Las del juego que la ventana del copiloto lee, en su contexto: F3, F1, H y F11; la cámara es
+    // la propia del copiloto (Tab · R3; la del conductor, Tab · Back, ya no vale en su ventana).
+    CHECK(action_valid_in(action(CopilotAction::Camera), kCopilotKeyContext));
+    CHECK_FALSE(action_valid_in(action(CameraAction::Camera), kCopilotKeyContext));
+    for (const ActionRef a : {action(ScreenAction::DebugPanel), action(ScreenAction::Perf),
+                              action(ScreenAction::Help), action(WindowAction::Fullscreen)}) {
         CHECK(action_valid_in(a, kCopilotKeyContext));
         CHECK(action_valid_in(a, kContextZone));
     }

@@ -1,8 +1,42 @@
 #include "platform/copilot_dial_input.h"
 
+#include "platform/copilot_keys.h"
+#include "platform/pad_controls.h"
+
+#include <algorithm>
 #include <cmath>
 
 namespace rally::platform {
+
+PadState copilot_pad(const PadState& raw, std::span<const KeyBinding> table) {
+    PadState out = raw;
+    const auto held = [&raw](std::uint32_t mask) { return (raw.buttons & mask) != 0; };
+    const auto axis = [&raw](PadControl control) {
+        const int i = pad_axis_index(control);
+        return i >= 0 ? raw.axes[static_cast<std::size_t>(i)] : 0.0f;
+    };
+    const PadPair main = pad_pair(pad_for(action(CopilotAction::DialLeft), table));
+    out.shoulder_left = held(main.first);
+    out.shoulder_right = held(main.second);
+    out.dial_secondary = shape_trigger(axis(pad_for(action(CopilotAction::DialSecondary), table)));
+    out.dial_distance = shape_trigger(axis(pad_for(action(CopilotAction::DialDistance), table)));
+    out.face_west = held(pad_buttons(pad_for(action(CopilotAction::Erase), table)));
+    out.back = held(pad_buttons(pad_for(action(CopilotAction::DistanceForm), table)));
+    const PadPair cursor = pad_pair(pad_for(action(CopilotAction::CursorNext), table));
+    out.dpad_up = held(cursor.first);
+    out.dpad_down = held(cursor.second);
+    const PadPair step = pad_pair(kCopilotStepControl);
+    out.dpad_left = held(step.first);
+    out.dpad_right = held(step.second);
+    out.pick_x = std::clamp(raw.axes[kCopilotPickX], -1.0f, 1.0f);
+    // SDL da el stick hacia abajo como positivo.
+    out.pick_y = std::clamp(-raw.axes[kCopilotPickY], -1.0f, 1.0f);
+    return out;
+}
+
+bool cursor_default_requested(bool key_pressed, bool pad_pressed, bool dial_open) {
+    return (key_pressed || pad_pressed) && !dial_open;
+}
 
 DialsInput PadDialMapper::map(const PadState& pad, DistanceForm form) {
     DialsInput in;
@@ -27,8 +61,8 @@ DialsInput PadDialMapper::map(const PadState& pad, DistanceForm form) {
     }
     in.main_left = pad.shoulder_left && (!pad.shoulder_right || left_first_);
     in.main_right = pad.shoulder_right && (!pad.shoulder_left || (right_first_ && !left_first_));
-    secondary_ = pad.throttle >= (secondary_ ? kDialTriggerClose : kDialTriggerOpen);
-    distance_ = pad.brake >= (distance_ ? kDialTriggerClose : kDialTriggerOpen);
+    secondary_ = pad.dial_secondary >= (secondary_ ? kDialTriggerClose : kDialTriggerOpen);
+    distance_ = pad.dial_distance >= (distance_ ? kDialTriggerClose : kDialTriggerOpen);
     in.secondary = secondary_;
     in.distance = distance_;
     in.analog = true;

@@ -36,10 +36,10 @@ TEST_CASE("dial keys: the copilot context sees the clashes of its window") {
 }
 
 TEST_CASE("dial keys: exactly the game rows the copilot window reads carry its context") {
-    const ActionRef wanted[] = {action(CameraAction::Camera),     action(ScreenAction::DebugPanel),
-                                action(ScreenAction::Perf),       action(ScreenAction::Help),
-                                action(WindowAction::Fullscreen), action(WindowAction::Exit),
-                                action(CameraAction::Look)};
+    // La cámara ya no es de las dos ventanas: Tab · Back es del conductor y Tab · R3 del copiloto.
+    const ActionRef wanted[] = {action(ScreenAction::DebugPanel), action(ScreenAction::Perf),
+                                action(ScreenAction::Help),       action(WindowAction::Fullscreen),
+                                action(WindowAction::Exit),       action(CameraAction::Look)};
     int both = 0;
     for (const KeyBinding& b : key_table()) {
         if ((b.contexts & kContextCopilot) != 0 && (b.contexts & kContextAll) != 0) {
@@ -51,7 +51,16 @@ TEST_CASE("dial keys: exactly the game rows the copilot window reads carry its c
             CHECK(listed);
         }
     }
-    CHECK(both == 7);
+    CHECK(both == 6);
+    // La cámara se parte en dos filas (lote 8): sin choque con Back (la forma de la distancia).
+    CHECK(contexts_for(action(CameraAction::Camera)) == kContextAll);
+    CHECK(pad_for(action(CameraAction::Camera)) == PadControl::Back);
+    const ActionRef copilot_camera = action(CopilotAction::Camera);
+    CHECK(contexts_for(copilot_camera) == kContextCopilot);
+    CHECK(chords_for(copilot_camera)[0].key == Key::Tab);
+    CHECK(pad_for(copilot_camera) == PadControl::RightStickPress);
+    CHECK(chords_for(action(CopilotAction::CursorDefault))[0].key == Key::Home);
+    CHECK(pad_for(action(CopilotAction::CursorDefault)) == PadControl::LeftStickPress);
     // La ventana del juego no gana ni pierde teclas: esas filas siguen valiendo en sus cuatro
     // contextos.
     for (const ActionRef& w : wanted) {

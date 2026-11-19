@@ -53,9 +53,11 @@ add_library(rally_loop STATIC
     note_beeps.cpp
     note_panel.cpp
     notes_host.cpp
+    pad_controls.cpp
     panel_geometry.cpp
     perf_stats.cpp
     recording_header.cpp
+    reset_hold.cpp
     player_settings.cpp
     pointer_mode.cpp
     screen_layout.cpp
@@ -109,6 +111,7 @@ add_library(rally_platform STATIC
     gl_probe.cpp
     cursor_capture.cpp
     input.cpp
+    iso_key.cpp
     keys_raylib.cpp
     debug_panel.cpp
     dials_draw.cpp

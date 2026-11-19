@@ -79,11 +79,11 @@ TEST_CASE("input shaping: a stick drifting vertically neither steers nor takes o
     CHECK(tracker.active_id() == 0);
 
     // Ya activo (por un botón), la deriva vertical sigue sin girar.
-    worn.any_button = true;
+    worn.buttons = 1;
     state = tracker.update(&worn, 1);
     REQUIRE(state.active);
     CHECK(state.steer == 0.0f);
-    worn.any_button = false;
+    worn.buttons = 0;
     worn.left_y = -1.0f;
     state = tracker.update(&worn, 1);
     CHECK(state.active);
@@ -105,7 +105,7 @@ TEST_CASE("input shaping: the active gamepad is the last one used") {
     CHECK(state.throttle > 0.5f);
 
     // A pulsa un botón mientras B sigue acelerando: B se queda (sigue en uso).
-    pads[0].any_button = true;
+    pads[0].buttons = 1;
     tracker.update(pads, 2);
     CHECK(tracker.active_id() == 22);
 
@@ -115,7 +115,7 @@ TEST_CASE("input shaping: the active gamepad is the last one used") {
     CHECK(tracker.active_id() == 11);
 
     // Nadie se usa: A sigue activo.
-    pads[0].any_button = false;
+    pads[0].buttons = 0;
     tracker.update(pads, 2);
     CHECK(tracker.active_id() == 11);
 
@@ -180,7 +180,7 @@ TEST_CASE("input shaping: each trigger is digital until it gives an intermediate
     PadReading fresh = pad(6);
     fresh.left_trigger = -1.0f;
     fresh.right_trigger = -1.0f;
-    fresh.any_button = true;
+    fresh.buttons = 1;
     state = tracker.update(&fresh, 1);
     CHECK(state.throttle_digital);
     CHECK(state.brake_digital);
@@ -219,7 +219,7 @@ TEST_CASE("input shaping: drift neither brakes nor throttles") {
     worn.left_trigger = 0.04f; // gatillo que no vuelve del todo, dentro de la zona muerta
     worn.right_trigger = 0.03f;
     worn.left_y = 1.0f; // stick que deriva en vertical
-    worn.any_button = true;
+    worn.buttons = 1;
     const PadState state = tracker.update(&worn, 1);
     REQUIRE(state.active);
     const rally::sim::SimInput input = combine_inputs(KeyboardState{}, state);
@@ -305,7 +305,7 @@ TEST_CASE("input shaping: buttons come from either the keyboard or the gamepad")
     PadReading reading = pad(9);
     reading.handbrake = true;
     reading.reset = true;
-    reading.any_button = true;
+    reading.buttons = 1;
     const PadState state = tracker.update(&reading, 1);
     CHECK(state.handbrake);
     CHECK(state.reset);
@@ -415,7 +415,7 @@ TEST_CASE("steer sensitivity: the gamepad state carries it, the deadzone and tri
     drift.id = 2;
     drift.left_x = 0.09f;
     CHECK_FALSE(idle.update(&drift, 1, 50).active);
-    drift.any_button = true;
+    drift.buttons = 1;
     CHECK(idle.update(&drift, 1, 150).steer == 0.0f);
 }
 

@@ -18,7 +18,8 @@ constexpr KeyBinding kRows[] = {
      KeyBlock::Zone,
      10,
      "Superficie de la pista ciega",
-     "la siguiente; reconstruye el mundo"},
+     "solo en la zona sin el modo a ciegas: la siguiente; reconstruye el mundo",
+     true},
     {a(ZoneModeAction::NextTrial),
      {chord(Key::G), {}},
      kNoAction,
@@ -28,7 +29,8 @@ constexpr KeyBinding kRows[] = {
      KeyBlock::Zone,
      20,
      "A ciegas: siguiente prueba",
-     "de la serie de 15 (--blind-seed)"},
+     "solo en el modo a ciegas (M): de la serie de 15 (--blind-seed); reconstruye el mundo",
+     true},
     {a(ZoneModeAction::BlindMode),
      {chord(Key::M), {}},
      kNoAction,
@@ -39,7 +41,8 @@ constexpr KeyBinding kRows[] = {
      30,
      "Modo a ciegas sí / no",
      "todas las superficies del mismo color, sin microrrelieve ni nombres; en pantalla, «Prueba "
-     "k/15»; cada prueba sale en la pista ciega"},
+     "k/15»; cada prueba sale en la pista ciega",
+     true},
     {a(ZoneModeAction::RoadSurface),
      {chord(Key::U), {}},
      kNoAction,
@@ -49,7 +52,9 @@ constexpr KeyBinding kRows[] = {
      KeyBlock::Zone,
      40,
      "Superficie de la carretera de prueba",
-     "grava / asfalto; reconstruye el mundo con el coche en la salida de la carretera"},
+     "solo en la zona (no en el tramo ni en el recinto): grava / asfalto; reconstruye el mundo con "
+     "el coche en la salida de la carretera",
+     true},
     {a(ZoneModeAction::ZoneStart),
      {chord(Key::Y), {}},
      kNoAction,
@@ -60,7 +65,8 @@ constexpr KeyBinding kRows[] = {
      50,
      "Salida: recta / carretera",
      "dónde sale el coche (también al reconstruir el mundo con G, F2, F6 o Retroceso); "
-     "reconstruye el mundo"},
+     "reconstruye el mundo",
+     true},
     {a(ZoneModeAction::FarOrigin),
      {chord(Key::O), {}},
      kNoAction,
@@ -70,7 +76,8 @@ constexpr KeyBinding kRows[] = {
      KeyBlock::Debug,
      40,
      "Recinto a 20 km del origen",
-     "y de vuelta"},
+     "y de vuelta",
+     true},
     {a(ZoneModeAction::ToggleArena),
      {chord(Key::K), {}},
      kNoAction,
@@ -82,7 +89,8 @@ constexpr KeyBinding kRows[] = {
      "Zona de pruebas / tramo / recinto",
      "recorre los tres; el tramo es data/stages/lazadas_irregular.stage (o lazadas.stage si no "
      "está) o el de --tramo; el recinto es el de la fase 1; reconstruye el mundo y empieza otra "
-     "grabación"},
+     "grabación",
+     true},
     {a(ZoneModeAction::StageIrregularity),
      {chord(Key::U), {}},
      kNoAction,
@@ -92,9 +100,11 @@ constexpr KeyBinding kRows[] = {
      KeyBlock::Zone,
      60,
      "Tramo: irregularidad con / sin",
-     "juega el mismo tramo sin su irregularidad y, otra pulsación, con ella; el coche vuelve a la "
+     "solo en el modo tramo: juega el mismo tramo sin su irregularidad y, otra pulsación, con "
+     "ella; el coche vuelve a la "
      "salida y empieza otra grabación con el texto del tramo usado; el indicador del tramo dice "
-     "cuál es; en un tramo sin irregularidad no hay nada que quitar"},
+     "cuál es; en un tramo sin irregularidad no hay nada que quitar",
+     true},
 };
 
 } // namespace

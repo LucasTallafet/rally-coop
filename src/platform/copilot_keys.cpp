@@ -28,7 +28,7 @@ constexpr KeyBinding kRows[] = {
      {chord(Key::O), {}},
      kNoAction,
      {},
-     PadControl::None,
+     PadControl::FaceEast,
      kContextCopilot,
      KeyBlock::Tablet,
      10,
@@ -48,6 +48,28 @@ constexpr KeyBinding kRows[] = {
      "solo en la ventana del copiloto: salta al cambio de dirección siguiente o al anterior, nunca "
      "por detrás del coche; mantenida más de 0,3 s, desliza por la carretera de 20 a 200 m/s en "
      "2 s; por defecto el cursor está en el siguiente cambio de dirección por delante del coche"},
+    {a(CopilotAction::Camera),
+     {chord(Key::Tab), {}},
+     kNoAction,
+     {},
+     PadControl::RightStickPress,
+     kContextCopilot,
+     KeyBlock::CameraSeat,
+     11,
+     "Cámara del copiloto: asiento / persecución / toda la zona",
+     "solo en la ventana del copiloto (la del conductor es Tab o Back): por turnos; en el tramo, "
+     "también la fija"},
+    {a(CopilotAction::CursorDefault),
+     {chord(Key::Home), {}},
+     kNoAction,
+     {},
+     PadControl::LeftStickPress,
+     kContextCopilot,
+     KeyBlock::Tablet,
+     21,
+     "Cursor: al valor por defecto",
+     "solo en la ventana del copiloto: el cursor vuelve al siguiente cambio de dirección sin nota "
+     "por delante del coche; con un dial abierto no hace nada"},
     {a(CopilotAction::Pointer),
      {chord(Key::Space), {}},
      kNoAction,
@@ -179,7 +201,7 @@ bool same_action(const KeyBinding& b, ActionRef ref) {
 }
 
 std::vector<KeyBinding> make_help_table() {
-    const ActionRef wanted[] = {action(CameraAction::Camera),
+    const ActionRef wanted[] = {action(CopilotAction::Camera),
                                 action(ScreenAction::DebugPanel),
                                 action(ScreenAction::Perf),
                                 action(ScreenAction::Help),
@@ -189,6 +211,7 @@ std::vector<KeyBinding> make_help_table() {
                                 action(CameraAction::Look),
                                 action(CopilotAction::MapOrientation),
                                 action(CopilotAction::CursorNext),
+                                action(CopilotAction::CursorDefault),
                                 action(CopilotAction::Pointer),
                                 action(CopilotAction::DialLeft),
                                 action(CopilotAction::DialSecondary),
@@ -204,7 +227,7 @@ std::vector<KeyBinding> make_help_table() {
         for (const ActionRef& ref : wanted) {
             if (same_action(b, ref)) {
                 KeyBinding row = b;
-                if (same_action(b, action(CameraAction::Camera))) {
+                if (same_action(b, action(CopilotAction::Camera))) {
                     row.text = "Cámara: asiento / persecución / toda la zona";
                 }
                 if (same_action(b, action(CameraAction::Look))) {

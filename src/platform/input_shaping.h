@@ -2,6 +2,7 @@
 
 #include "sim/sim_input.h"
 
+#include <array>
 #include <cstdint>
 
 namespace rally::platform {
@@ -84,17 +85,12 @@ struct PadReading {
     bool shift_up = false;
     bool shift_down = false;
     bool reset = false;
-    bool dpad_up = false; // cruceta arriba (el cursor de la tablet del copiloto)
-    bool dpad_down = false;
-    // Los diales del copiloto (lote 7): los hombros, la cruceta izquierda y derecha, el botón de la
-    // izquierda de la cara (borrar) y Back. El stick izquierdo es left_x y left_y.
-    bool shoulder_left = false;
-    bool shoulder_right = false;
-    bool dpad_left = false;
-    bool dpad_right = false;
-    bool face_west = false;
-    bool back = false;
-    bool any_button = false; // cualquier botón pulsado
+    // El mando crudo (lote 8, controles): todos los botones (bit i = SDL_GamepadButton i) y los
+    // seis ejes de SDL (sticks con «abajo» positivo, gatillos en [0, 1]). Lo que no es de la
+    // dirección ni del acelerador del conductor sale de aquí por la tabla de teclas
+    // (platform/pad_controls y copilot_pad).
+    std::uint32_t buttons = 0;
+    std::array<float, 6> axes{};
 };
 
 // Estado del mando activo ya con forma, listo para mezclar con el teclado.
@@ -110,10 +106,19 @@ struct PadState {
     bool shift_up = false;
     bool shift_down = false;
     bool reset = false;
-    bool dpad_up = false; // cruceta arriba y abajo: el cursor de la tablet del copiloto
+    // El mando crudo del activo y los botones pulsados en esta lectura (flancos de cada mando; la
+    // primera lectura de un mando no da flancos).
+    std::uint32_t buttons = 0;
+    std::uint32_t pressed = 0;
+    std::array<float, 6> axes{};
+    // La vista del copiloto (platform/copilot_pad, no la rellena PadTracker): sus gatillos (con
+    // forma), la cruceta arriba y abajo del cursor, el stick izquierdo crudo (x derecha, y arriba,
+    // sin zona muerta: la rueda tiene la suya), los hombros, la cruceta y los botones de borrar y
+    // Back.
+    float dial_secondary = 0.0f;
+    float dial_distance = 0.0f;
+    bool dpad_up = false;
     bool dpad_down = false;
-    // Los diales del copiloto: el stick izquierdo crudo (x derecha, y arriba), sin zona muerta
-    // (la rueda tiene la suya), los hombros, la cruceta y los botones de borrar y Back.
     float pick_x = 0.0f;
     float pick_y = 0.0f;
     bool shoulder_left = false;
@@ -147,6 +152,7 @@ private:
         std::uint32_t id = 0;
         bool analog_left = false;
         bool analog_right = false;
+        std::uint32_t buttons = 0; // los de la lectura anterior, para los flancos
     };
     const Known* find(std::uint32_t id) const;
     Known known_[kMaxPads];
