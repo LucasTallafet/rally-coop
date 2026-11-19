@@ -3,6 +3,7 @@
 #include "platform/demo_camera_keys.h"
 #include "platform/drive_keys.h"
 #include "platform/keys.h"
+#include "platform/pad_controls.h"
 
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_stdinc.h>
@@ -13,36 +14,42 @@ namespace rally::platform {
 
 namespace {
 
+// Los índices de platform/pad_controls son los de SDL.
+static_assert(kPadButtonCount == static_cast<int>(SDL_GAMEPAD_BUTTON_COUNT));
+static_assert(kPadAxisCount == static_cast<int>(SDL_GAMEPAD_AXIS_COUNT));
+static_assert(kPadSouth == static_cast<int>(SDL_GAMEPAD_BUTTON_SOUTH) &&
+              kPadEast == static_cast<int>(SDL_GAMEPAD_BUTTON_EAST) &&
+              kPadWest == static_cast<int>(SDL_GAMEPAD_BUTTON_WEST) &&
+              kPadNorth == static_cast<int>(SDL_GAMEPAD_BUTTON_NORTH) &&
+              kPadBack == static_cast<int>(SDL_GAMEPAD_BUTTON_BACK) &&
+              kPadGuide == static_cast<int>(SDL_GAMEPAD_BUTTON_GUIDE) &&
+              kPadStart == static_cast<int>(SDL_GAMEPAD_BUTTON_START) &&
+              kPadLeftStick == static_cast<int>(SDL_GAMEPAD_BUTTON_LEFT_STICK) &&
+              kPadRightStick == static_cast<int>(SDL_GAMEPAD_BUTTON_RIGHT_STICK) &&
+              kPadLeftShoulder == static_cast<int>(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) &&
+              kPadRightShoulder == static_cast<int>(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) &&
+              kPadDpadUp == static_cast<int>(SDL_GAMEPAD_BUTTON_DPAD_UP) &&
+              kPadDpadDown == static_cast<int>(SDL_GAMEPAD_BUTTON_DPAD_DOWN) &&
+              kPadDpadLeft == static_cast<int>(SDL_GAMEPAD_BUTTON_DPAD_LEFT) &&
+              kPadDpadRight == static_cast<int>(SDL_GAMEPAD_BUTTON_DPAD_RIGHT));
+static_assert(kAxisLeftX == static_cast<int>(SDL_GAMEPAD_AXIS_LEFTX) &&
+              kAxisLeftY == static_cast<int>(SDL_GAMEPAD_AXIS_LEFTY) &&
+              kAxisRightX == static_cast<int>(SDL_GAMEPAD_AXIS_RIGHTX) &&
+              kAxisRightY == static_cast<int>(SDL_GAMEPAD_AXIS_RIGHTY) &&
+              kAxisLeftTrigger == static_cast<int>(SDL_GAMEPAD_AXIS_LEFT_TRIGGER) &&
+              kAxisRightTrigger == static_cast<int>(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
+
 // Mapeo del conductor: el mando de cada acción en la tabla de platform/keys (sin menú de
-// reasignación hasta los menús, fase 5).
+// reasignación hasta los menús, fase 5), con la misma lista de controles que el copiloto
+// (platform/pad_controls).
 SDL_GamepadAxis to_axis(PadControl control) {
-    switch (control) {
-    case PadControl::LeftStickX:
-        return SDL_GAMEPAD_AXIS_LEFTX;
-    case PadControl::RightStick:
-        return SDL_GAMEPAD_AXIS_RIGHTX;
-    case PadControl::RightTrigger:
-        return SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
-    case PadControl::LeftTrigger:
-        return SDL_GAMEPAD_AXIS_LEFT_TRIGGER;
-    default:
-        return SDL_GAMEPAD_AXIS_INVALID;
-    }
+    const int index = pad_axis_index(control);
+    return index < 0 ? SDL_GAMEPAD_AXIS_INVALID : static_cast<SDL_GamepadAxis>(index);
 }
 
 SDL_GamepadButton to_button(PadControl control) {
-    switch (control) {
-    case PadControl::FaceSouth:
-        return SDL_GAMEPAD_BUTTON_SOUTH;
-    case PadControl::FaceNorth:
-        return SDL_GAMEPAD_BUTTON_NORTH;
-    case PadControl::LeftShoulder:
-        return SDL_GAMEPAD_BUTTON_LEFT_SHOULDER;
-    case PadControl::RightShoulder:
-        return SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER;
-    default:
-        return SDL_GAMEPAD_BUTTON_INVALID;
-    }
+    const int index = pad_button_index(control);
+    return index < 0 ? SDL_GAMEPAD_BUTTON_INVALID : static_cast<SDL_GamepadButton>(index);
 }
 
 struct PadBindings {
@@ -66,7 +73,7 @@ bool button(SDL_Gamepad* pad, SDL_GamepadButton b) {
 
 // SDL da los sticks en [-32768, 32767] y los gatillos en [0, 32767].
 float axis_value(SDL_Gamepad* pad, SDL_GamepadAxis axis) {
-    if (axis == SDL_GAMEPAD_AXIS_INVALID) {
+    if (axis == static_cast<int>(SDL_GAMEPAD_AXIS_INVALID)) {
         return 0.0f;
     }
     return std::max(-1.0f, static_cast<float>(SDL_GetGamepadAxis(pad, axis)) / 32767.0f);
@@ -102,16 +109,15 @@ PadState Gamepads::read(int steer_sensitivity_pct) {
         reading.reset = button(pad, kDriverPad.reset);
         reading.shift_down = button(pad, kDriverPad.shift_down);
         reading.shift_up = button(pad, kDriverPad.shift_up);
-        reading.dpad_up = button(pad, SDL_GAMEPAD_BUTTON_DPAD_UP);
-        reading.dpad_down = button(pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
-        reading.dpad_left = button(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT);
-        reading.dpad_right = button(pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
-        reading.shoulder_left = button(pad, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
-        reading.shoulder_right = button(pad, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
-        reading.face_west = button(pad, SDL_GAMEPAD_BUTTON_WEST);
-        reading.back = button(pad, SDL_GAMEPAD_BUTTON_BACK);
-        for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT && !reading.any_button; ++b) {
-            reading.any_button = SDL_GetGamepadButton(pad, static_cast<SDL_GamepadButton>(b));
+        // El mando crudo: todos los botones y los seis ejes; el copiloto lo reparte por su tabla.
+        for (int b = 0; b < kPadButtonCount; ++b) {
+            if (SDL_GetGamepadButton(pad, static_cast<SDL_GamepadButton>(b))) {
+                reading.buttons |= std::uint32_t{1} << b;
+            }
+        }
+        for (int a = 0; a < kPadAxisCount; ++a) {
+            reading.axes[static_cast<std::size_t>(a)] =
+                axis_value(pad, static_cast<SDL_GamepadAxis>(a));
         }
     }
     SDL_free(ids);

@@ -134,13 +134,19 @@ void DemoScreen::draw_2d(DemoContext& ctx, const DemoFrame& frame) {
                         ctx.overlay);
     }
     // El anillo, siempre y el último: encima de la ayuda si está abierta.
-    draw_action_ring(ctx);
+    draw_action_ring(ctx, frame);
 }
 
-void DemoScreen::draw_action_ring(DemoContext& ctx) {
-    // Anillo de progreso de la acción en curso del copiloto (tarea 2.9): lo llena la duración de
-    // la acción (en pasos) hasta que haya animaciones. Se dibuja siempre, también con la ayuda
-    // abierta: encima de ella y con un fondo propio (screen_layout, layers_overdraw).
+void DemoScreen::draw_action_ring(DemoContext& ctx, const DemoFrame& frame) {
+    // Anillo de progreso de lo que se está haciendo con una pausa: recolocar mantenido 0,4 s (lote
+    // 8) o la acción en curso del copiloto (tarea 2.9). Se dibuja siempre, también con la ayuda
+    // abierta: encima de ella y con un fondo propio (screen_layout, layers_overdraw). Decisión
+    // provisional del carril: si coinciden, recolocar ocupa la capa (el jugador lo está haciendo a
+    // propósito, 0,4 s como mucho) y el de la acción vuelve al soltar; al disparar se oculta.
+    if (frame.driver.reset_hold().active()) {
+        draw_ring(ctx, frame.driver.reset_hold().fraction(), "recolocar");
+        return;
+    }
     if (ctx.actions == nullptr) {
         return;
     }
@@ -148,6 +154,13 @@ void DemoScreen::draw_action_ring(DemoContext& ctx) {
     if (!ring.visible) {
         return;
     }
+    // La acción · la fase: lo llena la duración de la acción (en pasos) hasta que haya
+    // animaciones.
+    const std::string& name = ctx.actions->table().actions[ring.action].name;
+    draw_ring(ctx, ring.fraction, name + " · " + std::string(phase_name(ring.phase)));
+}
+
+void DemoScreen::draw_ring(DemoContext& ctx, float fraction, const std::string& label) {
     const UiRect& r = ctx.overlay.rect(Layer::ActionRing);
     if (help_page_ >= 0) {
         ctx.overlay.panel(Layer::ActionRing, kPanelBackground);
@@ -158,10 +171,8 @@ void DemoScreen::draw_action_ring(DemoContext& ctx) {
     const Vector2 center{static_cast<float>(r.x) + 0.5f * static_cast<float>(r.w),
                          static_cast<float>(r.y) + outer};
     DrawRing(center, inner, outer, 0.0f, 360.0f, 48, Color{60, 64, 72, 215});
-    DrawRing(center, inner, outer, -90.0f, -90.0f + 360.0f * ring.fraction, 48, kStrong);
-    // «acción · fase», centrado bajo el anillo (recortado si el nombre es largo).
-    const std::string& name = ctx.actions->table().actions[ring.action].name;
-    const std::string label = name + " · " + std::string(phase_name(ring.phase));
+    DrawRing(center, inner, outer, -90.0f, -90.0f + 360.0f * fraction, 48, kStrong);
+    // El texto, centrado bajo el anillo (recortado si es largo).
     const int width = text_width(label, ctx.overlay.metrics().font);
     const int x = width <= r.w ? r.x + (r.w - width) / 2 : r.x;
     ctx.overlay.text_fit(Layer::ActionRing, x, r.y + g.label_y, label, kText);

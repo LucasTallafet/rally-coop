@@ -20,7 +20,8 @@ constexpr KeyBinding kRows[] = {
      "Ayuda de dirección",
      "la activa o la quita; limita las ruedas delanteras al ángulo de máximo agarre desde "
      "30 km/h; reconstruye el "
-     "mundo y empieza otra grabación; se guarda en ajustes.txt"},
+     "mundo y empieza otra grabación; se guarda en ajustes.txt",
+     true},
     {a(WorldAction::Gearbox),
      {chord(Key::F2), {}},
      kNoAction,
@@ -30,7 +31,8 @@ constexpr KeyBinding kRows[] = {
      KeyBlock::Drive,
      100,
      "Caja: automática / secuencial",
-     "reconstruye el mundo y empieza otra grabación; se guarda en ajustes.txt"},
+     "reconstruye el mundo y empieza otra grabación; se guarda en ajustes.txt",
+     true},
     {a(WorldAction::SteerDevice),
      {chord(Key::F7), {}},
      kNoAction,
@@ -65,7 +67,8 @@ constexpr KeyBinding kRows[] = {
      130,
      "ABS: sí / no",
      "frena cada rueda cerca de su máximo agarre y no actúa por debajo de 6 km/h ni con el freno "
-     "de mano; reconstruye el mundo y empieza otra grabación; se guarda en ajustes.txt"},
+     "de mano; reconstruye el mundo y empieza otra grabación; se guarda en ajustes.txt",
+     true},
     {a(WorldAction::TractionControl),
      {chord(Key::Two), {}},
      kNoAction,
@@ -76,7 +79,8 @@ constexpr KeyBinding kRows[] = {
      140,
      "Control de tracción: no / bajo / alto",
      "limita el deslizamiento de las ruedas motrices quitando par al motor; reconstruye el mundo y "
-     "empieza otra grabación; se guarda en ajustes.txt"},
+     "empieza otra grabación; se guarda en ajustes.txt",
+     true},
     {a(WorldAction::Suspension),
      {chord(Key::Three), {}},
      kNoAction,
@@ -87,7 +91,8 @@ constexpr KeyBinding kRows[] = {
      150,
      "Suspensión: blanda / media / dura",
      "la misma altura en parado en las tres; reconstruye el mundo y empieza otra grabación; se "
-     "guarda en ajustes.txt"},
+     "guarda en ajustes.txt",
+     true},
     {a(WorldAction::ReloadCar),
      {chord(Key::F5), {}},
      kNoAction,
@@ -99,7 +104,8 @@ constexpr KeyBinding kRows[] = {
      "Releer el archivo del coche",
      "reconstruye el mundo con el coche en el punto de recolocación más cercano (en el recinto, "
      "en su salida); si el archivo tiene un error, lo muestra con su línea y sigue el coche "
-     "anterior"},
+     "anterior",
+     true},
     {a(WorldAction::NextCar),
      {chord(Key::F8), {}},
      kNoAction,
@@ -111,7 +117,8 @@ constexpr KeyBinding kRows[] = {
      "Configuración siguiente",
      "mid_awd_turbo, front_awd_turbo_5cyl, front_rwd_na y front_awd_turbo_groupa, por turnos, "
      "de la carpeta del coche; reconstruye el mundo; a ciegas o con --hide-config, la pantalla "
-     "no dice cuál"},
+     "no dice cuál",
+     true},
     {a(WorldAction::ResetWorld),
      {chord(Key::Backspace), {}},
      kNoAction,
@@ -121,7 +128,8 @@ constexpr KeyBinding kRows[] = {
      KeyBlock::General,
      60,
      "Reiniciar el mundo",
-     "cierra la grabación y empieza otra"},
+     "cierra la grabación y empieza otra",
+     true},
 };
 
 } // namespace

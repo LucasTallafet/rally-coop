@@ -5,6 +5,7 @@
 #include "platform/gamepad.h"
 #include "platform/head_look.h"
 #include "platform/mouse_steer.h"
+#include "platform/reset_hold.h"
 #include "sim/sim_input.h"
 
 namespace rally::platform {
@@ -18,7 +19,13 @@ class DriverInput {
 public:
     // step_count: pasos de física de este fotograma. Los botones de pulsación de los
     // fotogramas sin pasos se guardan para el siguiente que los tenga (ButtonLatch).
-    sim::SimInput read(int step_count);
+    // paused: la demo está en pausa (recolocar mantenido no cuenta; ResetHold).
+    sim::SimInput read(int step_count, bool paused = false);
+    // Recolocar mantenido (lote 8): el anillo.
+    const ResetHold& reset_hold() const { return reset_hold_; }
+    // Los botones del mando pulsados en la última lectura, solo con la ventana con el foco (la
+    // pausa y la cámara; la demo los usa en el fotograma siguiente: handle_keys va antes de read).
+    std::uint32_t pad_pressed() const { return pad_pressed_; }
     Gamepads& gamepads() { return gamepads_; }
     const Gamepads& gamepads() const { return gamepads_; }
 
@@ -46,6 +53,8 @@ private:
 
     Gamepads gamepads_;
     ButtonLatch latch_;
+    ResetHold reset_hold_;
+    std::uint32_t pad_pressed_ = 0;
     MouseSteer mouse_;
     bool mouse_enabled_ = false;
     bool mouse_capture_allowed_ = false;
