@@ -5,6 +5,7 @@
 #include "new_counter.h"
 #include "sim/jolt_runtime.h"
 #include "sim/sim_input.h"
+#include "sim/sim_version.h"
 #include "sim/sim_world.h"
 #include "sim/stage_track.h"
 #include "stage_driver.h"
@@ -446,9 +447,28 @@ TEST_CASE("stage_v8: the recordings of formats 1 to 7 give what they gave before
         CHECK(parsed.recording.header.stage_ground_hash == 0);
         CHECK(parsed.recording.footer.stage == StageResult{});
         CHECK(rally::io::serialize(parsed.recording) == bytes);
-        const rally::io::ReplayResult replayed = rally::io::replay(parsed.recording);
+        // La versión distinta de la grabada es un aviso, no un motivo para no comparar: se repite
+        // con `compare_other_version`, así el test no depende de kSimVersion.
+        const rally::io::ReplayResult replayed = rally::io::replay(parsed.recording, nullptr, true);
         CHECK(replayed.ran);
-        CHECK(replayed.hash_ok == e.hash_ok);
+        CHECK_MESSAGE(replayed.hash_ok == e.hash_ok, replayed.problem);
+        CHECK(replayed.version_mismatch ==
+              (parsed.recording.header.sim_version != rally::sim::kSimVersion));
+        CHECK(replayed.warning.empty() == !replayed.version_mismatch);
+        if (replayed.version_mismatch) {
+            MESSAGE("aviso (" << e.path << "): " << replayed.warning);
+        }
+        if (i < 6) {
+            // Sesiones de Lucas (no se reescriben): una copia en memoria con kSimVersion + 1.
+            rally::io::Recording other_version = parsed.recording;
+            other_version.header.sim_version = rally::sim::kSimVersion + 1;
+            const rally::io::ReplayResult other = rally::io::replay(other_version, nullptr, true);
+            CHECK(other.version_mismatch);
+            CHECK(other.hash == replayed.hash);
+            CHECK_MESSAGE(other.hash_ok == e.hash_ok, other.problem);
+            CHECK_FALSE(other.warning.empty());
+            MESSAGE("aviso (" << e.path << ", simulado): " << other.warning);
+        }
         CHECK(replayed.zone_mismatch == !e.hash_ok);
         CHECK_FALSE(replayed.stage_mismatch);
         CHECK(replayed.stage == StageResult{});
@@ -552,4 +572,32 @@ TEST_CASE("stage_v8: write the lazadas recording when RALLY_WRITE_STAGE_REC is s
             static_cast<double>(recording.footer.stage.steps) / rally::sim::kStepsPerSecond,
             " s), ", recording.footer.stage.resets, " recolocaciones, ",
             recording.footer.stage.shortcuts, " atajos");
+}
+
+// La comparación con otra versión es real: un hash o una entrada distintos siguen fallando, y
+// sin `compare_other_version` la versión distinta sigue sin compararse (como rally_replay).
+TEST_CASE("stage_v8: comparing across versions still fails on a different hash") {
+    const rally::sim::JoltRuntime runtime;
+    const std::string bytes =
+        read_bytes(RALLY_SOURCE_DIR "/docs/manejo/sesiones/2026-10-14/20261014-165323.rrec");
+    rally::io::ParseResult parsed = rally::io::parse(bytes);
+    REQUIRE_MESSAGE(parsed.ok, parsed.error);
+    parsed.recording.header.sim_version = rally::sim::kSimVersion + 1;
+    CHECK(rally::io::replay(parsed.recording, nullptr, true).hash_ok);
+    const rally::io::ReplayResult by_default = rally::io::replay(parsed.recording);
+    CHECK_FALSE(by_default.hash_ok);
+    CHECK(by_default.problem.find("no se compara el hash") != std::string::npos);
+    // Entrada alterada a mitad de la grabacion: la simulacion cambia y el hash lo delata.
+    rally::io::Recording altered = parsed.recording;
+    REQUIRE_FALSE(altered.runs.empty());
+    rally::io::InputRun& run = altered.runs[altered.runs.size() / 2];
+    run.input.throttle = run.input.throttle > rally::sim::kAxisMax / 2 ? 0 : rally::sim::kAxisMax;
+    const rally::io::ReplayResult changed = rally::io::replay(altered, nullptr, true);
+    CHECK_FALSE(changed.hash_ok);
+    CHECK(changed.problem.find("distint") != std::string::npos);
+    parsed.recording.footer.final_hash ^= 1;
+    const rally::io::ReplayResult wrong = rally::io::replay(parsed.recording, nullptr, true);
+    CHECK_FALSE(wrong.hash_ok);
+    CHECK(wrong.problem.find("hash final distinto") != std::string::npos);
+    CHECK(wrong.version_mismatch);
 }
