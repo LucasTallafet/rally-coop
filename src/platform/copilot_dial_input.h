@@ -3,8 +3,11 @@
 #include "platform/copilot_dials.h"
 #include "platform/copilot_dials_layout.h"
 #include "platform/input_shaping.h"
+#include "platform/keys.h"
+#include "platform/pad_controls.h"
 
 #include <array>
+#include <span>
 
 namespace rally::platform {
 
@@ -18,6 +21,17 @@ inline constexpr float kDialTriggerOpen = 0.5f;
 inline constexpr float kDialTriggerClose = 0.3f;
 
 // --- Mando ---
+// La vista del copiloto del mando crudo (PadState::buttons y axes), leída de su tabla de teclas con
+// pad_for: los hombros (las dos mitades de DialLeft), los gatillos de los diales (con forma:
+// DialSecondary y DialDistance), borrar, la forma de la distancia y la cruceta del cursor. Los
+// gatillos y botones del conductor no cuentan: cambiarlos no mueve los diales. Dos entradas no
+// están en ninguna fila y son constantes del copiloto (kCopilotPickX/Y, kCopilotStep*): el stick
+// izquierdo que elige y la cruceta izquierda y derecha del contador.
+inline constexpr int kCopilotPickX = kAxisLeftX;
+inline constexpr int kCopilotPickY = kAxisLeftY;
+inline constexpr PadControl kCopilotStepControl = PadControl::DPadHorizontal;
+PadState copilot_pad(const PadState& raw, std::span<const KeyBinding> table = key_table());
+
 // R1 y L1 abren el principal por su lado; el gatillo derecho, el secundario; el izquierdo, la
 // distancia (rueda: stick; contador: cruceta izquierda y derecha); el stick izquierdo elige;
 // Oeste (X Xbox, cuadrado PlayStation) borra; Back cambia la forma de la distancia.
@@ -86,6 +100,9 @@ public:
 private:
     int taken_ = 0;
 };
+
+// El cursor vuelve al valor por defecto (Inicio o L3): no con un dial abierto, como el cursor (P5).
+bool cursor_default_requested(bool key_pressed, bool pad_pressed, bool dial_open);
 
 // La página de la ayuda tras un fotograma: H pasa de página, salvo con un dial abierto; tras la
 // última se oculta (-1).

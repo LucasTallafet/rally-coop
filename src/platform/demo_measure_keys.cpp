@@ -41,7 +41,7 @@ constexpr KeyBinding kRows[] = {
      "escena de medida del bosque, por turnos: apagado, uno a uno, DrawMeshInstanced y "
      "persistente"},
     {a(MeasureAction::FrameRate),
-     {chord(Key::F), {}},
+     {chord(Key::F10), {}},
      kNoAction,
      {},
      PadControl::None,
@@ -84,7 +84,7 @@ constexpr KeyBinding kRows[] = {
      {chord(Key::P), {}},
      kNoAction,
      {},
-     PadControl::None,
+     PadControl::Start,
      kContextAll,
      KeyBlock::General,
      20,

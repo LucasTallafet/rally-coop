@@ -20,6 +20,10 @@ enum class CopilotAction : std::uint8_t {
     Pointer,        // Espacio mantenido: el ratón deja de mirar y sirve para pulsar en el mapa
     CursorNext,     // ↑ o la cruceta arriba: el cambio de dirección siguiente; mantenido, desliza
     CursorPrevious, // ↓ o la cruceta abajo: el anterior
+    // Lote 8 (controles): van delante de los diales, cuyas filas se cuentan por `action >=
+    // DialLeft`.
+    Camera,        // Tab o R3: la cámara de la ventana del copiloto (la del conductor es Back)
+    CursorDefault, // Inicio o L3: el cursor vuelve al siguiente cambio de dirección sin nota
     // Los diales (lote 7): ← y → mantenidas abren el principal por su lado; S, el secundario; D, la
     // distancia; 1–8 eligen (el 7 es la H con el principal abierto); Retroceso borra; F cambia la
     // forma de la distancia.

@@ -42,6 +42,15 @@ public:
     void note_sent(double s, std::uint32_t notes_revision);
     // Coloca el cursor a mano (el clic del puntero). Acotado a [s_car, length].
     void place(double s, double s_car, double length);
+    // Inicio o L3: vuelve al valor por defecto (el siguiente cambio de dirección sin nota por
+    // delante del coche). Quita solo lo puesto a mano: no toca lo ya cantado (skip_) ni la
+    // dirección mantenida (si no, una flecha mantenida contaría como pulsación nueva y saltaría);
+    // con una flecha mantenida, el deslizamiento vuelve a empezar a los kCursorHoldS. reset() no
+    // sirve: borra también skip_.
+    void use_default() {
+        manual_ = false;
+        hold_s_ = 0.0;
+    }
     // Mundo nuevo.
     void reset() { *this = TabletCursor(); }
 

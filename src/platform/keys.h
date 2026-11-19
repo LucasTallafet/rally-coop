@@ -79,14 +79,17 @@ namespace rally::platform {
     KEY(F6, F6, 295, "F6", "F6")                                                                   \
     KEY(F7, F7, 296, "F7", "F7")                                                                   \
     KEY(F8, F8, 297, "F8", "F8")                                                                   \
-    KEY(F9, F9, 298, "F9", "F9")                                                                   \
-    KEY(F11, F11, 300, "F11", "F11")
+    KEY(F9, F9, 298, "F9", "F9") KEY(F10, F10, 299, "F10", "F10") KEY(F11, F11, 300, "F11", "F11")
 
 enum class Key : int {
     None = 0,
 #define RALLY_KEY_ENUM(name, raylib, value, label, short_label) name = value,
     RALLY_KEYS(RALLY_KEY_ENUM)
 #undef RALLY_KEY_ENUM
+    // La tecla ISO de al lado de la Z («<>»): raylib no la tiene (su tabla manda ese scancode de
+    // SDL a 0). No va en RALLY_KEYS, que se comprueba contra raylib: se lee con SDL
+    // (platform/iso_key) y su valor no es de ninguna KeyboardKey.
+    IsoLess = 1000,
 };
 
 // Etiqueta de la tecla ("" para None): la del documento y la corta de la ayuda en pantalla.
@@ -118,6 +121,10 @@ enum class PadControl : std::uint8_t {
     DPadHorizontal, // la cruceta, izquierda y derecha: [−] y [+] del contador
     FaceWest, // el de la izquierda de la cara derecha: X Xbox, Cuadrado PlayStation, Y Nintendo
     Back,     // Back, Select, Compartir
+    FaceEast, // el de la derecha de la cara derecha: B Xbox, Círculo PlayStation, A Nintendo
+    Start,    // Start, Opciones, +
+    LeftStickPress,  // pulsar el stick izquierdo (L3)
+    RightStickPress, // pulsar el stick derecho (R3)
 };
 
 // Una tecla de una tabla, sin Alt o con él.
@@ -174,9 +181,11 @@ struct KeyBinding {
     PadControl pad = PadControl::None;
     std::uint8_t contexts = kContextAll;
     KeyBlock block = KeyBlock::General;
-    std::uint16_t order = 0;         // puesto en el bloque, en la ayuda y en el documento
-    const char* text = "";           // corto: la ayuda y la columna Acción
-    const char* detail = "";         // solo en el documento, detrás de text y ": "
+    std::uint16_t order = 0; // puesto en el bloque, en la ayuda y en el documento
+    const char* text = "";   // corto: la ayuda y la columna Acción
+    const char* detail = ""; // solo en el documento, detrás de text y ": "
+    // Reconstruye el mundo o empieza otra grabación: solo con el coche parado o en pausa (KeyGate).
+    bool needs_stop = false;
     const KeyTable* table = nullptr; // la de la fila; la pone join_key_tables
 };
 
@@ -207,7 +216,21 @@ std::uint8_t contexts_for(ActionRef action, std::span<const KeyBinding> table = 
 bool action_valid_in(ActionRef action, std::uint8_t context,
                      std::span<const KeyBinding> table = key_table());
 
-// Pares de (tecla con Alt o sin él) repetidos en contextos que se cruzan.
+// El guardián de los ajustes que reconstruyen el mundo (una sola comprobación para todos): con el
+// coche en marcha no valen. Parado = por debajo de 2 km/h (constante propia de la plataforma: no es
+// la de la caja de cambios, que cambia con marcha-atras), «<» estricto; en pausa siempre valen.
+inline constexpr double kKeyStopSpeed = 2.0 / 3.6; // m/s
+struct KeyGate {
+    bool allowed = true;
+};
+KeyGate make_key_gate(double speed_mps, bool paused);
+bool key_gate_allows(const KeyBinding& binding, const KeyGate& gate);
+// ¿Lleva la acción la marca needs_stop?
+bool action_needs_stop(ActionRef action, std::span<const KeyBinding> table = key_table());
+
+// Pares de (tecla con Alt o sin él) repetidos en contextos que se cruzan, y parejas de filas con
+// contextos que se cruzan y alguna entrada física del mando en común (por entrada, no por valor de
+// PadControl: Shoulders y LeftShoulder chocan; las parejas de una misma fila no cuentan).
 int count_key_conflicts(std::span<const KeyBinding> table);
 
 // Etiquetas de una fila: "A/D o Izquierda/Derecha", "F11 o Alt+Intro"... (short: las cortas).

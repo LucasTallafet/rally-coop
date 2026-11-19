@@ -7,6 +7,7 @@
 #include "platform/demo_common.h"
 #include "platform/head_look.h"
 #include "platform/keys_raylib.h"
+#include "platform/pad_controls.h"
 #include "platform/seat.h"
 #include "platform/stage_overview.h"
 
@@ -41,7 +42,8 @@ Vector3 to_vector(const Vec3f& v) { return Vector3{v.x, v.y, v.z}; }
 
 void DemoCamera::handle_keys(DemoContext& ctx, FramePacer& /*pacer*/, PerfCounter& /*perf*/) {
     const std::uint8_t context = ctx.frame_key_context;
-    if (action_pressed(action(CameraAction::Camera), context)) {
+    if (action_pressed(action(CameraAction::Camera), context) ||
+        pad_pressed(action(CameraAction::Camera), context, ctx.pad_pressed)) {
         ctx.view = next_camera_view(ctx.view, camera_view_count(ctx.mode));
     }
     if (action_pressed(action(CameraAction::HeadMotion), context)) {

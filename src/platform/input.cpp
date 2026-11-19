@@ -19,7 +19,7 @@ constexpr std::uint16_t kPressButtons =
 
 } // namespace
 
-sim::SimInput DriverInput::read(int step_count) {
+sim::SimInput DriverInput::read(int step_count, bool paused) {
     // Teclas de la tabla (platform/keys). Los botones que actúan al pulsar recogen también una
     // pulsación que empieza y acaba dentro del fotograma.
     KeyboardState keys;
@@ -30,14 +30,20 @@ sim::SimInput DriverInput::read(int step_count) {
     keys.handbrake = action_down(action(DriveAction::Handbrake), kContextAll);
     keys.shift_down = action_down_or_pressed(action(DriveAction::ShiftDown), kContextAll);
     keys.shift_up = action_down_or_pressed(action(DriveAction::ShiftUp), kContextAll);
-    keys.reset = action_down_or_pressed(action(DriveAction::Reset), kContextAll);
+    keys.reset = action_down(action(DriveAction::Reset), kContextAll);
 
     const PadState pad = gamepads_.read(steer_sensitivity_pct_);
     update_mouse();
     // Mirar solo con el foco; conducir no cambia.
     look_.stick_x = IsWindowFocused() ? pad.look.x : 0.0f;
     look_.stick_y = IsWindowFocused() ? pad.look.y : 0.0f;
+    pad_pressed_ = IsWindowFocused() ? pad.pressed : 0;
     sim::SimInput input = combine_inputs(keys, pad, MouseState{mouse_enabled_, mouse_.steer()});
+    // Recolocar mantenido 0,4 s: una sola cuenta sobre el OR de teclado y mando, y un solo pulso
+    // (ResetHold); el bit de combine_inputs se sustituye.
+    const bool reset = reset_hold_.update(keys.reset || pad.reset, step_count, paused);
+    input.buttons = static_cast<std::uint16_t>((input.buttons & ~sim::kButtonReset) |
+                                               (reset ? sim::kButtonReset : 0));
     const std::uint16_t pressed = latch_.apply(input.buttons & kPressButtons, step_count);
     input.buttons = static_cast<std::uint16_t>((input.buttons & ~kPressButtons) | pressed);
     return input;

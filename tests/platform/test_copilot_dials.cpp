@@ -366,15 +366,15 @@ TEST_CASE("dials input: trigger hysteresis and the first shoulder wins") {
     PadDialMapper m;
     PadState pad;
     pad.active = true;
-    pad.throttle = 0.6f;
+    pad.dial_secondary = 0.6f;
     CHECK(m.map(pad, DistanceForm::Wheel).secondary);
     for (int i = 0; i < 20; ++i) {
-        pad.throttle = i % 2 == 0 ? 0.35f : 0.45f; // ronda el umbral
+        pad.dial_secondary = i % 2 == 0 ? 0.35f : 0.45f; // ronda el umbral
         CHECK(m.map(pad, DistanceForm::Wheel).secondary);
     }
-    pad.throttle = 0.2f;
+    pad.dial_secondary = 0.2f;
     CHECK_FALSE(m.map(pad, DistanceForm::Wheel).secondary);
-    pad.throttle = 0.4f; // cerrado: abrir exige 0,5
+    pad.dial_secondary = 0.4f; // cerrado: abrir exige 0,5
     CHECK_FALSE(m.map(pad, DistanceForm::Wheel).secondary);
 
     PadDialMapper s;
@@ -395,11 +395,10 @@ TEST_CASE("dials input: trigger hysteresis and the first shoulder wins") {
 TEST_CASE("dials input: the stick sign matches the wheel (up is positive)") {
     PadReading reading;
     reading.id = 1;
-    reading.left_y = -1.0f; // SDL: arriba es negativo
-    reading.left_trigger = 0.0f;
+    reading.axes[kAxisLeftY] = -1.0f; // SDL: arriba es negativo
+    reading.buttons = 1;              // activa el mando
     PadTracker tracker;
-    reading.any_button = true; // activa el mando
-    const PadState state = tracker.update(&reading, 1);
+    const PadState state = copilot_pad(tracker.update(&reading, 1));
     CHECK(state.pick_y == doctest::Approx(1.0f));
 }
 
@@ -521,7 +520,7 @@ TEST_CASE("dials input: the same orders come out with pad, mouse and keyboard") 
     {
         Rig r;
         PadState p = pad_state(r);
-        p.throttle = 1.0f;
+        p.dial_secondary = 1.0f;
         float x, y;
         vec_at(wheel_center_deg(kRing8Wheel, 4), 0.9f, x, y);
         p.pick_x = x;
@@ -563,7 +562,7 @@ TEST_CASE("dials input: the same orders come out with pad, mouse and keyboard") 
         REQUIRE(r.mouse_d.form() == DistanceForm::Counter);
         REQUIRE(r.key_d.form() == DistanceForm::Counter);
         PadState p = pad_state(r);
-        p.brake = 1.0f;
+        p.dial_distance = 1.0f;
         for (int i = 0; i < 3; ++i) {
             p.dpad_right = true;
             r.pad(p);

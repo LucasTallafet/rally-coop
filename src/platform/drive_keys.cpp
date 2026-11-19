@@ -79,7 +79,8 @@ constexpr KeyBinding kRows[] = {
      kContextAll,
      KeyBlock::Drive,
      70,
-     "Recolocar",
+     "Recolocar (mantener 0,4 s)",
+     "mantenida 0,4 s, con un anillo de progreso (soltar antes no hace nada; en pausa no cuenta); "
      "en la zona, al punto de recolocación más cercano, parado y con su orientación; en el "
      "recinto, a la salida mirando al frente"},
     {a(DriveAction::RecenterWheel),

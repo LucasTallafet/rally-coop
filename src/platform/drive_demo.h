@@ -51,6 +51,10 @@ public:
     DriveDemo& operator=(const DriveDemo&) = delete;
 
     void handle_keys(FramePacer& pacer, PerfCounter& perf);
+    // Los botones del mando pulsados en la última lectura (DriverInput::pad_pressed), antes de
+    // handle_keys.
+    void set_pad_pressed(std::uint32_t pressed) { ctx_.pad_pressed = pressed; }
+    bool paused() const { return ctx_.paused; }
 
     // N: ajuste del dt al periodo del monitor en FixedStepClock (activo por defecto).
     bool snap_enabled() const { return ctx_.snap; }

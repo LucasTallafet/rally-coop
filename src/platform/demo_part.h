@@ -207,6 +207,9 @@ struct DemoContext {
     // teclas del fotograma: lo fija el compositor, así una tecla que cambia el modo no cambia el
     // contexto de las demás del mismo fotograma.
     std::uint8_t frame_key_context = 0;
+    // Los botones del mando pulsados en la última lectura (solo con la ventana con el foco): Pausa
+    // y Cámara. handle_keys va antes de la lectura del mando: actúan un fotograma tarde.
+    std::uint32_t pad_pressed = 0;
     std::uint8_t key_context() const;
 };
 
