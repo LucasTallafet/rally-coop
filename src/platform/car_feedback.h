@@ -1,6 +1,7 @@
 #pragma once
 
 #include "platform/audio_snapshot.h"
+#include "platform/body_shake.h"
 #include "platform/head_motion.h"
 #include "platform/interpolation.h"
 #include "platform/surface_feel.h"
@@ -43,6 +44,7 @@ public:
     void step(const sim::CarTelemetry& telemetry, const Quatd& body_rotation);
 
     const HeadMotion& head() const { return head_; }
+    const BodyShake& shake() const { return shake_; }
     const HeadInput& head_input() const { return head_input_; }
     // Por rueda (FL, FR, RL, RR), del último paso.
     const std::array<float, 4>& suspension_speed() const { return suspension_speed_; }
@@ -62,6 +64,8 @@ public:
 private:
     const sim::CarData* car_ = nullptr;
     HeadMotion head_;
+    BodyShake shake_;
+    int shake_skip_ = 1; // pasos que aún entran con entrada 0 (recolocar, reconstruir)
     HeadInput head_input_;
     bool first_step_ = true;
     int skip_suspension_ = 1; // pasos que aún dan velocidad de la suspensión 0

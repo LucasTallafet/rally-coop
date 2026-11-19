@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cmath>
 
 namespace rally::platform {
 
@@ -55,6 +56,9 @@ struct HeadOffset {
     double roll = 0.0;
     double pitch = 0.0;
 };
+
+// Límite suave: L·tanh(x/L).
+inline double soft_limit(double x, double limit) { return limit * std::tanh(x / limit); }
 
 HeadOffset lerp(const HeadOffset& a, const HeadOffset& b, double t);
 

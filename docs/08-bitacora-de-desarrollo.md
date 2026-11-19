@@ -153,6 +153,8 @@ Evolución de los tests: 14 → 28 → 39 → 42 → 63 → 82 → 92.
 
 **Tramo largo a mano (lote 8).** Con horquillas de R 15–20 m (las que dan una H con la grava de referencia y un p10 de radios como el de Medina Azahara), una lazada no puede apilar los brazos como `lazadas` (R 6, 13 m): quedan a ~33 m y la banda no llega al eje medio, así que la capa de irregularidad se queda encendida. El tramo se escribió con un script fuera del repositorio (lista de curvas clotoide–arco–clotoide y alzado por pendientes) y se midió con el modo `sierra` de `rally_stage_measure`; el formato 2 bastó para todo.
 
+**Camara-sacudida (lote 8).** A 30 fps el techo útil de la banda es 15 Hz; se eligió 16 Hz. Con 25 Hz el 20 Hz se vería como 10 Hz.
+
 ---
 
 ## 5. Problemas esperados y soluciones propuestas

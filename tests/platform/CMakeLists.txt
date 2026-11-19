@@ -4,6 +4,7 @@
 # golden/: capturas de rally.exe --golden (tools/ci/golden.ps1; necesitan ventana, no van aquí).
 rally_add_test_executable(rally_tests_platform
     test_action_driver.cpp
+    test_body_shake.cpp
     test_button_latch.cpp
     test_cabin_volume.cpp
     test_camera_space.cpp

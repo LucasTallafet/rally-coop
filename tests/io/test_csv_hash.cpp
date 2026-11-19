@@ -2,6 +2,7 @@
 #include "sim/fnv1a.h"
 #include "sim/pcg32.h"
 #include "sim/sim_input.h"
+#include "sim/sim_version.h"
 #include "sim/surface.h"
 #include "sim/telemetry.h"
 
@@ -20,10 +21,11 @@ using rally::sim::Pcg32;
 
 // FNV-1a del CSV (cabecera y 64 filas) de telemetría sintética fija: no pasa por la simulación,
 // así que solo cambia cuando cambia el CSV (columnas, orden, precisión o formato de los
-// números). Tiene que ser el mismo en Debug y en Release. Si cambia a propósito, se copia aquí
-// el valor nuevo y va en el mensaje del commit («CSV hash: 0x... -> 0x...»). El hash de
-// la telemetría de la simulación es otro: kExpectedTelemetryHash (tests/sim).
-constexpr std::uint64_t kExpectedCsvHash = 0x4f7f22a7fa276eeeull;
+// números; la línea `# sim_version=` se fija antes de hashear). Tiene que ser el mismo en Debug y
+// en Release. Si cambia a propósito, se copia aquí el valor nuevo y va en el mensaje del commit
+// («CSV hash: 0x... -> 0x...»). El hash de la telemetría de la simulación es otro:
+// kExpectedTelemetryHash (tests/sim).
+constexpr std::uint64_t kExpectedCsvHash = 0x810a61b440c10145ull;
 
 float real(Pcg32& rng, float scale) { return (rng.next_float01() - 0.5f) * scale; }
 
@@ -133,12 +135,43 @@ std::string synthetic_csv() {
     return csv;
 }
 
+// Valor de la línea «# sim_version=» de un CSV: devuelve su posición y su largo, o npos.
+bool sim_version_line(const std::string& csv, std::size_t& begin, std::size_t& end) {
+    const std::string key = "\n# sim_version=";
+    const std::size_t at = csv.find(key);
+    if (at == std::string::npos) {
+        return false;
+    }
+    begin = at + key.size();
+    end = csv.find('\n', begin);
+    return end != std::string::npos;
+}
+
+// El CSV con el valor de `# sim_version=` fijo: el hash mide solo el formato, no la versión de
+// la simulación (que cambia por su cuenta y no es de este carril).
+std::string with_fixed_sim_version(std::string csv) {
+    std::size_t begin = 0;
+    std::size_t end = 0;
+    if (sim_version_line(csv, begin, end)) {
+        csv.replace(begin, end - begin, "0");
+    }
+    return csv;
+}
+
 } // namespace
+
+TEST_CASE("csv: the header carries the sim version line with kSimVersion") {
+    const std::string csv = synthetic_csv();
+    std::size_t begin = 0;
+    std::size_t end = 0;
+    REQUIRE(sim_version_line(csv, begin, end));
+    CHECK(csv.substr(begin, end - begin) == std::to_string(rally::sim::kSimVersion));
+}
 
 TEST_CASE("csv: the synthetic telemetry CSV has the stored hash") {
     const std::string csv = synthetic_csv();
     CHECK(csv == synthetic_csv());
-    const std::uint64_t hash = rally::sim::fnv1a64(csv);
+    const std::uint64_t hash = rally::sim::fnv1a64(with_fixed_sim_version(csv));
     char message[300];
     std::snprintf(message, sizeof(message),
                   "hash del CSV 0x%016llxull, guardado 0x%016llxull. Si cambia el CSV a propósito, "
