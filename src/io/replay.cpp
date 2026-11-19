@@ -64,7 +64,8 @@ bool build_world(const Recording& recording, sim::SimWorld& world, std::string& 
     return true;
 }
 
-ReplayResult replay(const Recording& recording, StepObserver* observer) {
+ReplayResult replay(const Recording& recording, StepObserver* observer,
+                    bool compare_other_version) {
     ReplayResult result;
     sim::SimWorld world;
     if (!build_world(recording, world, result.problem)) {
@@ -143,13 +144,19 @@ ReplayResult replay(const Recording& recording, StepObserver* observer) {
     result.incomplete = !recording.footer.complete;
 
     char buffer[200];
+    if (result.version_mismatch) {
+        std::snprintf(buffer, sizeof(buffer),
+                      "grabada con la versión de la simulación %u y esta es la %u",
+                      recording.header.sim_version, sim::kSimVersion);
+        result.warning = buffer;
+    }
     if (result.incomplete) {
         std::snprintf(buffer, sizeof(buffer),
                       "grabación incompleta (se guardó al abortar): repetidos %" PRIu64
                       " pasos, sin hash final con el que comparar",
                       result.steps);
         result.problem = buffer;
-    } else if (result.version_mismatch) {
+    } else if (result.version_mismatch && !compare_other_version) {
         std::snprintf(buffer, sizeof(buffer),
                       "grabada con la versión de la simulación %u y esta es la %u: no se "
                       "compara el hash",

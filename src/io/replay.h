@@ -34,8 +34,12 @@ struct ReplayResult {
     std::uint64_t hash = 0;        // SimWorld::state_hash tras el último paso
     std::int64_t timed_steps = -1; // mejor vuelta repetida, en pasos (-1 si ninguna)
     RoadResult road;               // pasada por la carretera repetida
-    // La grabación es de otra kSimVersion: se repite, pero no se compara el hash.
+    // La grabación es de otra kSimVersion: se repite, pero no se compara el hash (salvo con
+    // `compare_other_version`).
     bool version_mismatch = false;
+    // Aviso de versión distinta (vacío si coincide). No es un problema: con
+    // `compare_other_version` la repetición compara igualmente.
+    std::string warning;
     // La zona de pruebas de la grabación no es la de este build (otro hash de la zona): se
     // repite, pero no se compara el hash final.
     bool zone_mismatch = false;
@@ -67,8 +71,12 @@ protected:
 };
 
 // Con `observer`, la repetición enciende la captura de la telemetría (no cambia el resultado)
-// y lo llama tras cada paso.
-ReplayResult replay(const Recording& recording, StepObserver* observer = nullptr);
+// y lo llama tras cada paso. Con otra kSimVersion en la grabación, por defecto no se compara el
+// hash (`problem` lo dice); con `compare_other_version` se compara igualmente y la diferencia
+// queda solo en `version_mismatch` y `warning`. Así lo usa el test que demuestra que las
+// grabaciones antiguas siguen dando lo que dieron.
+ReplayResult replay(const Recording& recording, StepObserver* observer = nullptr,
+                    bool compare_other_version = false);
 
 // Repite la grabación y le pone la versión actual de la simulación y el pie que da (pasos,
 // hash y completa); desde el formato 3, también el formato actual de la descripción del mundo,
