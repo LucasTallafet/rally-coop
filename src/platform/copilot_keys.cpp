@@ -107,11 +107,23 @@ constexpr KeyBinding kRows[] = {
      KeyBlock::Tablet,
      41,
      "Dial secundario: mantener y elegir",
-     "solo en la ventana del copiloto: cresta, salto, cuidado, se cierra, se abre, no cortes, "
-     "larga y «y»; con el teclado, S mantenida y 1-8 en ese orden; con el mando, el gatillo "
-     "derecho y el stick izquierdo; con el ratón, el botón izquierdo sobre la rueda secundaria; al "
-     "soltar se canta. Los modificadores y la «y» van a la última nota; cresta, salto y cuidado, "
-     "solos en el cursor"},
+     "solo en la ventana del copiloto: se cierra, se abre y larga; con el teclado, S mantenida y "
+     "1-3 en ese orden; con el mando, el gatillo derecho y el stick izquierdo; con el ratón, el "
+     "botón izquierdo sobre la rueda secundaria; al soltar se canta. Siempre van a la última nota"},
+    {a(CopilotAction::DialHazard),
+     {chord(Key::P), {}},
+     kNoAction,
+     {},
+     PadControl::FaceSouth,
+     kContextCopilot,
+     KeyBlock::Tablet,
+     42,
+     "Dial de peligros: mantener y elegir",
+     "solo en la ventana del copiloto: cresta, salto, cuidado, no cortes, baches, piedras, se "
+     "estrecha y contraperalte; con el teclado, P mantenida y 1-8 en ese orden; con el mando, Sur "
+     "(A en Xbox) mantenido y el stick izquierdo; con el ratón, el botón izquierdo sobre la rueda "
+     "de peligros; al soltar se canta (el centro cancela). Van a la última nota si el cursor no se "
+     "ha movido a mano desde que se envió; si no, solos en el cursor"},
     {a(CopilotAction::DialDistance),
      {chord(Key::D), {}},
      kNoAction,
@@ -119,26 +131,13 @@ constexpr KeyBinding kRows[] = {
      PadControl::LeftTrigger,
      kContextCopilot,
      KeyBlock::Tablet,
-     42,
-     "Distancia: mantener y elegir (rueda o contador)",
-     "solo en la ventana del copiloto: la distancia después de la última nota. Rueda: y, 30, 50, "
-     "80, 100, 150, 200 y 300+ (teclado: D mantenida y 1-8; mando: gatillo izquierdo y stick; "
-     "ratón: botón derecho sobre la rueda). Contador: parte de 50 m y cambia de 10 en 10, de 0 a "
-     "990 (teclado: D mantenida y Izquierda y Derecha; mando: gatillo izquierdo y cruceta "
-     "izquierda y derecha; "
-     "ratón: los botones [-], [cantar] y [+]); al soltar se canta. Nunca se rellena con la "
-     "distancia real"},
-    {a(CopilotAction::DistanceForm),
-     {chord(Key::F), {}},
-     kNoAction,
-     {},
-     PadControl::Back,
-     kContextCopilot,
-     KeyBlock::Tablet,
      43,
-     "Forma de la distancia: rueda / contador",
-     "solo en la ventana del copiloto: cambia la forma de elegir la distancia; la activa se ve en "
-     "pantalla y se escribe en el registro de notas"},
+     "Distancia: mantener y contar",
+     "solo en la ventana del copiloto: la distancia después de la última nota, con el contador: "
+     "parte de 50 m y cambia de 10 en 10, de 0 a 990; 0 se canta «y» (teclado: D mantenida y "
+     "Izquierda y Derecha; mando: gatillo izquierdo y cruceta izquierda y derecha; ratón: los "
+     "botones [-], [cantar] y [+]); al soltar se canta, aunque no se haya tocado nada (50 m). "
+     "Nunca se rellena con la distancia real"},
     {a(CopilotAction::Erase),
      {chord(Key::Backspace), {}},
      kNoAction,
@@ -147,9 +146,10 @@ constexpr KeyBinding kRows[] = {
      kContextCopilot,
      KeyBlock::Tablet,
      44,
-     "Borrar: la última nota / las pendientes",
+     "Borrar: la última nota / todas",
      "solo en la ventana del copiloto: una pulsación borra la última nota enviada; mantenida 1 s "
-     "vacía las pendientes (las de por delante del coche). Con el ratón, el botón «borrar»"},
+     "vacía todas las notas, también las que el coche ya ha pasado. Con el ratón, el botón "
+     "«borrar»"},
     {a(CopilotAction::Pick1),
      {chord(Key::One), {}},
      a(CopilotAction::Pick2),
@@ -190,8 +190,8 @@ constexpr KeyBinding kRows[] = {
      KeyBlock::Tablet,
      53,
      "Elegir 7 / 8",
-     "solo en la ventana del copiloto: con el secundario o la rueda de distancias mantenidos, la "
-     "opción 7 u 8; con el lado del dial principal mantenido, el 7 elige la horquilla (H) y el 8 "
+     "solo en la ventana del copiloto: con los peligros mantenidos, la opción 7 u 8; con el lado "
+     "del dial principal mantenido, el 7 elige la horquilla (H) y el 8 "
      "no "
      "hace nada"},
 };
@@ -215,8 +215,8 @@ std::vector<KeyBinding> make_help_table() {
                                 action(CopilotAction::Pointer),
                                 action(CopilotAction::DialLeft),
                                 action(CopilotAction::DialSecondary),
+                                action(CopilotAction::DialHazard),
                                 action(CopilotAction::DialDistance),
-                                action(CopilotAction::DistanceForm),
                                 action(CopilotAction::Erase),
                                 action(CopilotAction::Pick1),
                                 action(CopilotAction::Pick3),

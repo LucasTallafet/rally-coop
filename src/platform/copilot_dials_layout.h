@@ -32,11 +32,11 @@ struct DialsGeometry {
     UiRect last_line;
     UiRect pending_line;
     // Columna derecha
-    UiRect form_button; // «distancia: rueda / contador», se pulsa para cambiar
     UiRect secondary_title;
-    DialCircle secondary;
+    DialCircle secondary; // se cierra, se abre, larga
+    UiRect hazard_title;
+    DialCircle hazard; // los ocho peligros, con su icono
     UiRect distance_title;
-    DialCircle distance; // la rueda
     CounterGeometry counter;
 };
 

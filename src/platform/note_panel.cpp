@@ -29,8 +29,13 @@ void NotePanel::update(const game::NoteQueue& queue, double car_s, std::int64_t 
         erased_seen_ = total - static_cast<std::uint32_t>(game::kMaxNotes);
     }
     if (total != erased_seen_) {
+        // El tono suena si alguna de las borradas se veía o aún estaba por delante del coche: con
+        // la cola llena, cada orden echa una nota vieja ya pasada y no tiene que sonar.
+        bool audible = false;
         for (std::uint32_t i = erased_seen_; i < total; ++i) {
             const game::Note& erased = queue.erased(i);
+            audible = audible || erased.id == shown_left_ || erased.id == shown_right_ ||
+                      erased.s >= car_s;
             // Solo se tacha la que estaba a la vista, en su hueco.
             if (shown_left_ != 0 && erased.id == shown_left_) {
                 strike_left_ = {true, erased, now_ns + kStrikeNs};
@@ -41,7 +46,9 @@ void NotePanel::update(const game::NoteQueue& queue, double car_s, std::int64_t 
             }
         }
         erased_seen_ = total;
-        ++sounds_.erase_beeps; // un tono por fotograma, borre las que borre
+        if (audible) {
+            ++sounds_.erase_beeps; // un tono por fotograma, borre las que borre
+        }
     }
     if (strike_left_.active && now_ns >= strike_left_.until_ns) {
         strike_left_.active = false;

@@ -33,9 +33,16 @@ inline constexpr double kPanelHeightScale = 1.2; // × display_height
 // sale de la imagen; subido, cae entero en la imagen y sin volante delante desde todos los extremos
 // del asiento (tests/platform/test_panel_geometry.cpp). Valor de partida: se ajusta jugando.
 inline constexpr double kPanelRaise = 0.12;
-inline constexpr double kPanelMinWidth = 0.12; // m: más estrecho no cabe y no se dibuja
+// La fila de iconos de las marcas, bajo el número (lote 8: más alta, para que se lean los ocho
+// peligros a 1280×720). Valores de partida: se ajustan jugando.
+inline constexpr double kPanelStripHeight = 0.026; // m
+inline constexpr double kPanelIconCell = 0.022;    // m: ancho máximo de un icono de la fila
+inline constexpr double kPanelMinWidth = 0.12;     // m: más estrecho no cabe y no se dibuja
 // Reparto del ancho: curva, distancia, curva.
 inline constexpr std::array<double, 3> kPanelSlotShare = {0.30, 0.40, 0.30};
+
+// Lado (m) de un icono de la fila de marcas de un hueco de ancho `slot_width` con `count` iconos.
+double panel_row_icon_size(double slot_width, int count);
 
 // El plano del panel. `valid` es falso si el coche no tiene el interior.
 struct NotePanelFrame {
@@ -76,6 +83,9 @@ struct ArrowShape {
     double end_heading = 0.0; // rad desde arriba, + hacia el sentido de la curva
 };
 ArrowShape arrow_shape(game::NoteGrade grade, game::NoteSide side);
+
+// El peligro que se enseña grande en un hueco sin curva (prioridad fija). false si no hay ninguno.
+bool panel_main_hazard(const game::Note& note, game::NoteMark& out_mark);
 
 // Máscara de 7 segmentos (bit 0 a, 1 b, 2 c, 3 d, 4 e, 5 f, 6 g) de un carácter del panel
 // («0»–«9», «H», «y»); 0 si no lo hay.

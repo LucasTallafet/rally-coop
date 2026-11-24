@@ -1,5 +1,7 @@
 #include "platform/panel_geometry.h"
 
+#include "platform/note_icons.h"
+
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -20,9 +22,9 @@ constexpr CockpitColor kStrike{255, 70, 60};
 
 // Medidas de un hueco (m en el plano del panel).
 constexpr double kMargin = 0.004;
-constexpr double kStripHeight = 0.015; // fila de los iconos de las marcas
-constexpr double kIconCell = 0.0125;   // ancho máximo de un icono de la fila
-constexpr double kDigitWidth = 0.021;  // número de la curva
+constexpr double kStripHeight = kPanelStripHeight; // fila de los iconos de las marcas
+constexpr double kIconCell = kPanelIconCell;       // ancho máximo de un icono de la fila
+constexpr double kDigitWidth = 0.021;              // número de la curva
 constexpr double kDistanceHeight = 0.036;
 constexpr double kDistanceCell = 0.0195;
 
@@ -96,60 +98,37 @@ void glyph(std::vector<CockpitTri>& out, const Layer& layer, char c, double x, d
     }
 }
 
-// Una marca (modificador o peligro) como icono en la caja de centro (cx, cy) y lado `size`.
+// Una marca (modificador o peligro) como icono en la caja de centro (cx, cy) y lado `size`: la
+// geometría es la de platform/note_icons, la misma que la de las ruedas del copiloto.
 void mark_icon(std::vector<CockpitTri>& out, const Layer& base, const Layer& front,
                game::NoteMark mark, double cx, double cy, double size, double dim_factor) {
-    const auto p = [&](double x, double y) {
-        return std::array<double, 2>{cx + x * size, cy + y * size};
-    };
-    const CockpitColor modifier = dim(kModifier, dim_factor);
-    const CockpitColor hazard = dim(kHazard, dim_factor);
-    switch (mark) {
-    case game::NoteMark::Tightens: // ▶◀
-        base.tri(out, p(-0.5, -0.35), p(-0.5, 0.35), p(-0.04, 0.0), modifier);
-        base.tri(out, p(0.5, -0.35), p(0.04, 0.0), p(0.5, 0.35), modifier);
-        break;
-    case game::NoteMark::Opens: // ◀▶
-        base.tri(out, p(-0.04, -0.35), p(-0.04, 0.35), p(-0.5, 0.0), modifier);
-        base.tri(out, p(0.04, -0.35), p(0.5, 0.0), p(0.04, 0.35), modifier);
-        break;
-    case game::NoteMark::DontCut: // X
-        base.quad(out, p(-0.5, -0.38), p(-0.34, -0.5), p(0.5, 0.38), p(0.34, 0.5), modifier);
-        base.quad(out, p(-0.5, 0.38), p(-0.34, 0.5), p(0.5, -0.38), p(0.34, -0.5), modifier);
-        break;
-    case game::NoteMark::Long: // barra con dos topes
-        base.quad(out, p(-0.5, -0.1), p(0.5, -0.1), p(0.5, 0.1), p(-0.5, 0.1), modifier);
-        base.quad(out, p(-0.5, -0.35), p(-0.38, -0.35), p(-0.38, 0.35), p(-0.5, 0.35), modifier);
-        base.quad(out, p(0.38, -0.35), p(0.5, -0.35), p(0.5, 0.35), p(0.38, 0.35), modifier);
-        break;
-    case game::NoteMark::Crest: { // bulto: medio disco sobre una base
-        constexpr int kFan = 8;
-        for (int i = 0; i < kFan; ++i) {
-            const double a0 = kPi * i / kFan;
-            const double a1 = kPi * (i + 1) / kFan;
-            base.tri(out, p(0.0, -0.35), p(0.5 * std::cos(a0), -0.35 + 0.8 * std::sin(a0)),
-                     p(0.5 * std::cos(a1), -0.35 + 0.8 * std::sin(a1)), hazard);
-        }
-        break;
-    }
-    case game::NoteMark::Jump: // rampa y un salto
-        base.tri(out, p(-0.5, -0.4), p(0.12, -0.4), p(0.12, 0.05), hazard);
-        base.quad(out, p(0.22, 0.12), p(0.5, 0.12), p(0.5, 0.4), p(0.22, 0.4), hazard);
-        break;
-    case game::NoteMark::Caution: // triángulo con «!»
-        base.tri(out, p(-0.5, -0.42), p(0.5, -0.42), p(0.0, 0.5), hazard);
-        front.quad(out, p(-0.06, -0.08), p(0.06, -0.08), p(0.06, 0.24), p(-0.06, 0.24),
-                   dim(kHazardMark, 1.0));
-        front.quad(out, p(-0.06, -0.3), p(0.06, -0.3), p(0.06, -0.17), p(-0.06, -0.17),
-                   dim(kHazardMark, 1.0));
-        break;
+    const CockpitColor body = dim(game::is_hazard(mark) ? kHazard : kModifier, dim_factor);
+    for (const IconTri& t : mark_icon_tris(mark)) {
+        const Layer& layer = t.role == IconRole::Ink ? front : base;
+        const auto pt = [&](const std::array<float, 2>& v) {
+            return std::array<double, 2>{cx + v[0] * size, cy + v[1] * size};
+        };
+        layer.tri(out, pt(t.a), pt(t.b), pt(t.c),
+                  t.role == IconRole::Ink ? dim(kHazardMark, 1.0) : body);
     }
 }
 
-// El peligro mayor de una nota sin curva: el que se enseña grande.
-bool main_hazard(const game::Note& note, game::NoteMark& out_mark) {
+// El orden en que se canta una nota (game::note_call_text): modificadores y después peligros. La
+// fila de iconos y la prioridad del peligro grande siguen este orden.
+constexpr std::array<game::NoteMark, game::kNoteMarkCount> kCallOrder = {
+    game::NoteMark::Tightens, game::NoteMark::Opens,        game::NoteMark::Long,
+    game::NoteMark::Crest,    game::NoteMark::Jump,         game::NoteMark::Caution,
+    game::NoteMark::DontCut,  game::NoteMark::Bumps,        game::NoteMark::Rocks,
+    game::NoteMark::Narrows,  game::NoteMark::AdverseCamber};
+
+} // namespace
+
+bool panel_main_hazard(const game::Note& note, game::NoteMark& out_mark) {
+    // Prioridad fija (decisión provisional del lote 8): lo que más hay que ver.
     for (const game::NoteMark m :
-         {game::NoteMark::Caution, game::NoteMark::Jump, game::NoteMark::Crest}) {
+         {game::NoteMark::Caution, game::NoteMark::Jump, game::NoteMark::Crest,
+          game::NoteMark::AdverseCamber, game::NoteMark::Narrows, game::NoteMark::Bumps,
+          game::NoteMark::Rocks, game::NoteMark::DontCut}) {
         if ((note.marks & game::mark_bit(m)) != 0) {
             out_mark = m;
             return true;
@@ -157,6 +136,8 @@ bool main_hazard(const game::Note& note, game::NoteMark& out_mark) {
     }
     return false;
 }
+
+namespace {
 
 void draw_slot(std::vector<CockpitTri>& out, const NotePanelFrame& f, const Layer& content,
                const Layer& front, const PanelSlot& slot, double x0, double x1) {
@@ -173,7 +154,7 @@ void draw_slot(std::vector<CockpitTri>& out, const NotePanelFrame& f, const Laye
     game::NoteMark hazard_main = game::NoteMark::Caution;
     bool big_hazard = false;
     if (slot.kind == PanelSlotKind::Hazard) {
-        big_hazard = main_hazard(n, hazard_main);
+        big_hazard = panel_main_hazard(n, hazard_main);
     } else {
         const CockpitColor color = dim(grade_color(n.grade), dim_factor);
         const char c = n.grade == game::NoteGrade::Hairpin
@@ -240,15 +221,14 @@ void draw_slot(std::vector<CockpitTri>& out, const NotePanelFrame& f, const Laye
     // Fila de marcas (todas menos la grande de un peligro).
     int count = 0;
     std::array<game::NoteMark, game::kNoteMarkCount> marks{};
-    for (int m = 0; m < game::kNoteMarkCount; ++m) {
-        const auto mark = static_cast<game::NoteMark>(m);
+    for (const game::NoteMark mark : kCallOrder) {
         if ((n.marks & game::mark_bit(mark)) != 0 && !(big_hazard && mark == hazard_main)) {
             marks[static_cast<std::size_t>(count++)] = mark;
         }
     }
     if (count > 0) {
         const double cell = std::min(kIconCell, (x1 - x0 - 2.0 * kMargin) / count);
-        const double size = 0.8 * std::min(cell, kStripHeight);
+        const double size = panel_row_icon_size(x1 - x0, count);
         const double start = 0.5 * (x0 + x1) - 0.5 * cell * count;
         for (int i = 0; i < count; ++i) {
             mark_icon(out, content, front, marks[static_cast<std::size_t>(i)],
@@ -263,6 +243,11 @@ void draw_slot(std::vector<CockpitTri>& out, const NotePanelFrame& f, const Laye
 }
 
 } // namespace
+
+double panel_row_icon_size(double slot_width, int count) {
+    const double cell = std::min(kIconCell, (slot_width - 2.0 * kMargin) / std::max(count, 1));
+    return 0.8 * std::min(cell, kStripHeight);
+}
 
 NotePanelFrame note_panel_frame(const sim::CarData& car) {
     const sim::CockpitData& k = car.cockpit;

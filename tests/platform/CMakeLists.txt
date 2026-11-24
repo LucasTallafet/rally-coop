@@ -26,6 +26,7 @@ rally_add_test_executable(rally_tests_platform
     test_keys.cpp
     test_mouse_steer.cpp
     test_note_beeps.cpp
+    test_note_icons.cpp
     test_note_panel.cpp
     test_pad_controls.cpp
     test_panel_geometry.cpp
