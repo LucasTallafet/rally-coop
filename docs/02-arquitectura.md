@@ -274,6 +274,23 @@ Además, el eje del esqueleto queda dentro de la calzada y los arcenes miden ≥
 
 `stage_text_without_irregularity(texto)` da el mismo tramo sin la sección (la tecla de comparar): su suelo es el del esqueleto.
 
+**Parte B (lote 8): lo que nota la rueda.** Cuatro líneas más, opcionales y como mucho una vez cada una, en `[irregularity]`:
+
+```text
+band      <A m> <λmin> <λmax>   # banda media (8–20 m), por h
+washboard <A m> <λmin> <λmax>   # tabla de lavar (0,3 ≤ λmin ≤ λmax ≤ 2 m), en las frenadas
+bumps     <hmin> <hmax> <n>     # baches sueltos: hondo o alto (m, ≤ 0,15) y cuántos por 100 m (≤ 30)
+ruts      <hmin> <hmax>         # roderas: hondo (m, ≤ 0,10)
+```
+
+Un tramo sin ninguna se lee, se valida y se construye como antes, bit a bit; `StageAxis::hash()` solo las añade si están. Todo va por h, como el microrrelieve (`sim/stage_roughness.h`): la malla no cambia. Flujos de `Pcg32`: 7 la banda, 8 los baches, 9 las roderas, 10 la tabla de lavar. Las tablas por s van en la rejilla de 1 m de la velocidad de referencia (§6.7), que el tramo solo construye si hay parte B.
+- **Banda media:** 4 ondas como las de §6.1 (a ∝ λ), por σ(s) y por una ganancia local g(s) en una rejilla de 10 m con paso suave: en cada muestra, g ≤ (L − z_o''·signo(b))/\|b\| con L = 0,92·a_eff/v_ref², b la banda sin ganancia y a_eff = min(0,5 g, 0,95 g − κ_v·v_ref²); el menor en ±10 m, pendiente ≤ 0,01/m y, como g' y g'' también curvan, se bajan los puntos donde la suma pasa del 98 % del límite. En todo el núcleo, con la franja de mezcla en el borde exterior del arcén.
+- **Baches:** proceso de Poisson de n·σ_max por 100 m aceptado con σ(s)/σ_max, en [0, L]; ninguno en [s_inicio − 10, s_fin + 40] de cada salto. Forma d·(1 − u²)²·(1 − w²)², ℓ de 0,6 a 2 m, ancho de 0,5 a 1,5 m. Hondo U[hmin, hmax]·σ, 60 % hoyos, con tope 0,083 − 0,0039·a_ref − (σ·g·A_banda + tabla de lavar) m: el recorrido que queda en equilibrio menos 2 cm de margen, menos lo que baja el morro con la aceleración de la referencia en el sitio (√(a_lat² + a_long²) del perfil) y lo que sube debajo a la vez. El 70 % en una rodada (centro real ± 0,715 m ± 0,25 m), los demás en cualquier sitio de la calzada.
+- **Roderas:** −D·c((\|w\| − 0,715)/0,30) + 0,3·D·c(w/0,35), w = t − centro real, c(x) = (1 − x²)². D = (hmin + (hmax − hmin)·q(s))·σ·G·S, con q de dos ondas lentas (40–120 m), G el apagado de las curvas de R < 30 y S = 0 en asfalto (rampa de ±5 m en cada cambio de superficie).
+- **Tabla de lavar:** dos ondas iguales, una en cada mitad de [λmin, λmax], uniformes a lo ancho de la calzada. Envolvente: donde el límite activo del perfil es la frenada, en grava o tierra, media móvil de ±4 m, por σ; cada onda se apaga entre 45 y 60 Hz de v_ref/λ (a 240 Hz, ≥ 4 muestras por ciclo).
+- **Validación:** con la parte B, el límite de la ondulación pasa a ser \|z_o'' + z_b''\|·v_ref² × 1,02 ≤ 0,5 g (`kStageVerticalAccelLimit`), y no 0,0033 m⁻¹: «s = …: la ondulación y la banda media dan … m/s² a v_ref … y el límite es 4.91 m/s²: baja 'height' o 'band', o alarga su onda». Sin parte B, el de siempre.
+- **La rueda y el dibujo:** `stage_rough_frame(track, marco del microrrelieve)` una vez por rueda y paso, y `stage_rough_height(track, marco, s, t)` en cada muestra de la huella (`stage_rough_parts` da además la banda, la tabla de lavar, el caballón, las rodadas y los baches por separado, para el dibujo). Sin Jolt ni `SimWorld` en la firma, sin reservas y sin estado. `CarWheelTester` no la llama si el tramo no tiene parte B. `WheelTelemetry::h` lleva la suma.
+
 ### 6.2 Analizador de tramos reales (herramienta Python, fuera del juego)
 
 Fuentes:
