@@ -102,6 +102,35 @@ inline std::string with_irregularity_of_lazadas(const std::string& text) {
     return out;
 }
 
+// `text` sin las líneas de la parte B de [irregularity] (band, bumps, ruts, washboard): la capa
+// del lote 7. Si `keep` no está vacío, deja esa (una componente sola). Tarea irregularidad-b;
+// sim::stage_text_without_irregularity quita la sección entera (la U) y no sirve para esto.
+inline std::string without_part_b(const std::string& text, const std::string& keep = {}) {
+    static const char* const kWords[] = {"band", "bumps", "ruts", "washboard"};
+    std::string out;
+    std::size_t pos = 0;
+    while (pos < text.size()) {
+        const std::size_t end = text.find('\n', pos);
+        const std::size_t next = end == std::string::npos ? text.size() : end + 1;
+        const std::string line = text.substr(pos, next - pos);
+        const std::size_t first = line.find_first_not_of(" \t");
+        bool drop = false;
+        for (const char* word : kWords) {
+            const std::string w(word);
+            if (first != std::string::npos && line.compare(first, w.size(), w) == 0 &&
+                first + w.size() < line.size() &&
+                (line[first + w.size()] == ' ' || line[first + w.size()] == '\t') && w != keep) {
+                drop = true;
+            }
+        }
+        if (!drop) {
+            out += line;
+        }
+        pos = next;
+    }
+    return out;
+}
+
 inline std::string stage_number(double value) {
     std::array<char, 64> buffer{};
     const std::to_chars_result r =

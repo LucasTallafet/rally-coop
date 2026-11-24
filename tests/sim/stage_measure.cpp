@@ -9,9 +9,11 @@
 #include "car_worlds.h"
 #include "io/replay.h"
 #include "sim/jolt_runtime.h"
+#include "sim/reference_speed.h"
 #include "sim/sim_world.h"
 #include "sim/stage_ground.h"
 #include "stage_driver.h"
+#include "vibration.h"
 
 #include <algorithm>
 #include <array>
@@ -1015,6 +1017,306 @@ int main(int argc, char** argv) {
                             g.sections().size(), g.triangles().size());
             }
             std::printf("\n");
+        }
+        return 0;
+    }
+    if (mode == "irrb") {
+        // Irregularidad B, criterios 1–3 y premisa P-d: la vibración por zonas, los vuelos y la
+        // compresión, con la parte B entera, cada componente sola, la capa del lote 7 y sin capa,
+        // en la pasada a v_ref (× factor) y en la del conductor de test.
+        const double factor = argc > 2 ? std::stod(argv[2]) : 0.9;
+        const std::string& irregular = rally::tests::lazadas_irregular_stage_text();
+        const std::string variants[][2] = {
+            {"parte B entera", irregular},
+            {"solo banda", rally::tests::without_part_b(irregular, "band")},
+            {"solo baches", rally::tests::without_part_b(irregular, "bumps")},
+            {"solo roderas", rally::tests::without_part_b(irregular, "ruts")},
+            {"solo tabla de lavar", rally::tests::without_part_b(irregular, "washboard")},
+            {"capa del lote 7", rally::tests::without_part_b(irregular)},
+            {"sin capa (U)", rally::sim::stage_text_without_irregularity(irregular)},
+        };
+        const bool only_b = argc > 3 && std::string(argv[3]) == "B";
+        for (const auto& v : variants) {
+            if (only_b && &v != &variants[0]) {
+                continue;
+            }
+            const rally::sim::StageTrack track = must_build(v[1], v[0].c_str());
+            for (const bool reference : {true, false}) {
+                if (only_b && !reference) {
+                    continue;
+                }
+                const auto t0 = Clock::now();
+                const rally::tests::Pass pass = rally::tests::drive_pass(
+                    v[1], track, reference, 60.0 / 3.6, 2.5, factor, 200, 245.0);
+                const auto t1 = Clock::now();
+                const rally::tests::Vibration gravel = rally::tests::vibration(pass, 0.0, 640.0);
+                const rally::tests::Vibration bad = rally::tests::vibration(pass, 1040.0, 1400.0);
+                const rally::tests::Flights f = rally::tests::flights(
+                    pass, rally::sim::ReferenceSpeedProfile::build(track.axis()).jumps());
+                std::printf("%-20s %-18s grava %.2f m/s² (%d vent., %d fuera: |ay| %.1f, impact "
+                            "%.2f) | mal estado %.2f (%d, %d fuera: %.1f, %.2f) | 2 ruedas en el "
+                            "aire %d pasos (s %.1f), sin carga %d (s %.1f) | compresión máx %.3f m "
+                            "(s %.1f) | meta "
+                            "%.2f s, recol. %d, en carretera %s | %.1f s de reloj\n",
+                            v[0].c_str(), reference ? "a v_ref" : "conductor de test",
+                            gravel.median, gravel.windows, gravel.excluded,
+                            gravel.excluded_worst_ay, gravel.excluded_worst_impact, bad.median,
+                            bad.windows, bad.excluded, bad.excluded_worst_ay,
+                            bad.excluded_worst_impact, f.longest, f.longest_s, f.longest_unloaded,
+                            f.longest_unloaded_s, f.max_compression, f.max_compression_s,
+                            (pass.run.finish_step - pass.run.start_step) / 240.0, pass.run.resets,
+                            pass.always_on_road ? "sí" : "NO",
+                            std::chrono::duration<double>(t1 - t0).count());
+            }
+        }
+        return 0;
+    }
+    if (mode == "irrbs") {
+        // Irregularidad B en sierra: el límite, la ganancia y, por zonas, la vibración, los vuelos
+        // y la compresión con la parte B, la capa de tramo-largo y sin capa.
+        const double factor = argc > 2 ? std::stod(argv[2]) : 0.8;
+        const std::string& full = rally::tests::sierra_stage_text();
+        const std::string variants[][2] = {
+            {"parte B", full},
+            {"capa de tramo-largo", rally::tests::without_part_b(full)},
+            {"sin capa (U)", rally::sim::stage_text_without_irregularity(full)},
+        };
+        {
+            const rally::sim::StageTrack track = must_build(full, "sierra");
+            const rally::sim::StageRoughness& rough = track.roughness();
+            const rally::sim::StageIrregularity& irr = track.irregularity();
+            double worst = 0.0;
+            double worst_s = 0.0;
+            double ond = 0.0;
+            std::vector<double> gains;
+            for (double s = track.s_begin(); s <= track.s_end(); s += 0.25) {
+                const double v = rough.reference().speed(s);
+                const double z = irr.jet(rally::sim::StageChannel::Height, s).d2;
+                const double a = std::abs(z + rough.band_jet(irr, s).d2) * v * v * 1.02;
+                ond = std::max(ond, std::abs(z) * v * v * 1.02);
+                if (a > worst) {
+                    worst = a;
+                    worst_s = s;
+                }
+                gains.push_back(rough.band_gain(s).v);
+            }
+            std::sort(gains.begin(), gains.end());
+            std::printf("sierra: |z''|·v_ref² × 1,02 = %.3f (s %.1f), la ondulación sola %.3f; "
+                        "ganancia mínima %.3f, mediana %.3f; %zu baches; saltos %zu; hash %s\n",
+                        worst, worst_s, ond, gains.front(), gains[gains.size() / 2],
+                        rough.bumps().size(), rough.reference().jumps().size(),
+                        hex(rough.hash()).c_str());
+        }
+        for (const auto& v : variants) {
+            const rally::sim::StageTrack track = must_build(v[1], v[0].c_str());
+            for (const bool reference : {true, false}) {
+                const rally::tests::Pass pass = rally::tests::drive_pass(
+                    v[1], track, reference, 60.0 / 3.6, 2.5, factor, 400, 245.0);
+                const rally::tests::Vibration zones[] = {
+                    rally::tests::vibration(pass, 0.0, 1580.0),
+                    rally::tests::vibration(pass, 1580.0, 2160.0),
+                    rally::tests::vibration(pass, 2160.0, 3150.0),
+                    rally::tests::vibration(pass, 3150.0, 4100.0)};
+                const rally::tests::Flights f = rally::tests::flights(
+                    pass, rally::sim::ReferenceSpeedProfile::build(track.axis()).jumps());
+                std::printf("%-20s %-18s grava 0–1580 %.2f (%d, %d fuera) | tierra %.2f (%d, %d) | "
+                            "grava 2160–3150 %.2f (%d, %d) | asfalto mal estado %.2f (%d, %d) | "
+                            "en el aire %d pasos (s %.1f), sin carga %d (s %.1f), %d en saltos | "
+                            "compresión en bache %.3f (s %.1f), máx %.3f (s %.1f) | meta %.2f s, "
+                            "recol. %d, atajos %d, en carretera %s\n",
+                            v[0].c_str(), reference ? "a v_ref" : "conductor de test",
+                            zones[0].median, zones[0].windows, zones[0].excluded, zones[1].median,
+                            zones[1].windows, zones[1].excluded, zones[2].median, zones[2].windows,
+                            zones[2].excluded, zones[3].median, zones[3].windows, zones[3].excluded,
+                            f.longest, f.longest_s, f.longest_unloaded, f.longest_unloaded_s,
+                            f.excluded, f.bump_compression, f.bump_compression_s, f.max_compression,
+                            f.max_compression_s,
+                            (pass.run.finish_step - pass.run.start_step) / 240.0, pass.run.resets,
+                            pass.run.shortcuts, pass.always_on_road ? "sí" : "NO");
+            }
+        }
+        return 0;
+    }
+    if (mode == "irrbcost") {
+        // Irregularidad B, criterio 6: el paso a 90 km/h por lazadas, la capa del lote 7 y la parte
+        // B (mediana de 3, alternando) y lo que cuesta la rueda: el marco del microrrelieve, el de
+        // la parte B y una muestra de cada uno.
+        const std::string& plain = rally::tests::lazadas_stage_text();
+        const std::string& full = rally::tests::lazadas_irregular_stage_text();
+        const std::string lote7 = rally::tests::without_part_b(full);
+        const std::string* texts[] = {&plain, &lote7, &full};
+        const char* names[] = {"lazadas", "capa del lote 7", "parte B"};
+        std::vector<double> means[3];
+        std::vector<double> p99s[3];
+        for (int pass = 0; pass < 3; ++pass) {
+            for (int k = 0; k < 3; ++k) {
+                const rally::sim::StageTrack track = must_build(*texts[k], names[k]);
+                const PassCost c = drive_cost(*texts[k], track);
+                means[k].push_back(c.mean);
+                p99s[k].push_back(c.p99);
+            }
+        }
+        for (int k = 0; k < 3; ++k) {
+            std::sort(means[k].begin(), means[k].end());
+            std::sort(p99s[k].begin(), p99s[k].end());
+            std::printf(
+                "paso a 90 km/h, %-16s media %.4f ms, p99 %.4f ms (x%.3f y x%.3f de la capa "
+                "del lote 7)\n",
+                names[k], means[k][1], p99s[k][1], means[k][1] / means[1][1],
+                p99s[k][1] / p99s[1][1]);
+        }
+        const rally::sim::StageTrack track = must_build(full, "parte B");
+        const rally::sim::TestZone noise;
+        constexpr int kCalls = 400'000;
+        double sum = 0.0;
+        std::vector<rally::sim::StageReliefFrame> frames;
+        frames.reserve(kCalls);
+        const auto t0 = Clock::now();
+        for (int i = 0; i < kCalls; ++i) {
+            const double s = 1150.0 * static_cast<double>(i) / kCalls;
+            const rally::sim::StagePose p = track.pose(s);
+            frames.push_back(rally::sim::stage_relief_frame(track, s, p.x + 0.7, p.z + 0.3));
+        }
+        const auto t1 = Clock::now();
+        std::vector<rally::sim::StageRoughFrame> rough;
+        rough.reserve(kCalls);
+        for (int i = 0; i < kCalls; ++i) {
+            rough.push_back(
+                rally::sim::stage_rough_frame(track, frames[static_cast<std::size_t>(i)]));
+        }
+        const auto t2 = Clock::now();
+        for (int i = 0; i < kCalls; ++i) {
+            const rally::sim::StageReliefFrame& f = frames[static_cast<std::size_t>(i)];
+            sum += rally::sim::stage_rough_height(track, rough[static_cast<std::size_t>(i)], f.s,
+                                                  f.t + 1e-6 * (i % 7));
+        }
+        const auto t3 = Clock::now();
+        for (int i = 0; i < kCalls; ++i) {
+            const rally::sim::StageReliefFrame& f = frames[static_cast<std::size_t>(i)];
+            sum +=
+                rally::sim::stage_relief_height(f, noise, f.s, f.t + 1e-6 * (i % 7), 1.0 * i, 2.0);
+        }
+        const auto t4 = Clock::now();
+        const auto us = [](auto a, auto b) {
+            return std::chrono::duration<double, std::micro>(b - a).count() / kCalls;
+        };
+        std::printf(
+            "por consulta: marco del microrrelieve %.3f µs (con la pose), marco de la parte B "
+            "%.3f µs, muestra de la parte B %.3f µs, muestra del microrrelieve %.3f µs "
+            "(%g)\n",
+            us(t0, t1), us(t1, t2), us(t2, t3), us(t3, t4), sum);
+        return 0;
+    }
+    if (mode == "irrbdiag") {
+        // Diagnóstico: dónde hay ruedas sin carga y dónde se sale el coche, por tramos de 10 m.
+        const bool flat = argc > 2 && std::string(argv[2]) == "U";
+        const bool reference = argc > 3 && std::string(argv[3]) == "ref";
+        const std::string text = flat ? rally::sim::stage_text_without_irregularity(
+                                            rally::tests::lazadas_irregular_stage_text())
+                                      : rally::tests::lazadas_irregular_stage_text();
+        const rally::sim::StageTrack track = must_build(text, "diag");
+        if (argc > 4) {
+            // Las cargas de las cuatro ruedas, paso a paso, desde s = argv[4] durante 60 pasos.
+            const double from = std::stod(argv[4]);
+            rally::sim::SimWorld world;
+            world.build(irr_desc(text, axis_spawn(track, 0.0, 0.0f)));
+            world.seal();
+            world.set_telemetry(true);
+            rally::tests::StageDriver driver(track, 60.0 / 3.6, 2.5);
+            int printed = 0;
+            for (int i = 0; i < 200 * 240 && printed < 60; ++i) {
+                world.step(driver.input(world.car_pose(), world.car_velocity()));
+                if (world.stage_run()->s < from) {
+                    continue;
+                }
+                const rally::sim::CarTelemetry& t = world.telemetry();
+                std::printf("s %.3f", world.stage_run()->s);
+                for (const auto& w : t.wheels) {
+                    std::printf(" | c%d L %7.1f comp %.4f h %+.4f", w.contact, w.load,
+                                w.compression, w.h);
+                }
+                std::printf("\n");
+                ++printed;
+            }
+            return 0;
+        }
+        const rally::tests::Pass pass =
+            rally::tests::drive_pass(text, track, reference, 60.0 / 3.6, 2.5, 0.9, 200, 245.0);
+        int bin = -1000;
+        int unloaded = 0;
+        int off = 0;
+        int steps = 0;
+        double speed = 0.0;
+        const auto flush = [&] {
+            if (steps > 0 && (unloaded > 0 || off > 0)) {
+                std::printf("  s %5d–%5d: %4d pasos, %4d con alguna rueda sin carga, %4d fuera, "
+                            "%.1f m/s\n",
+                            bin * 10, bin * 10 + 10, steps, unloaded, off, speed / steps);
+            }
+        };
+        for (const rally::tests::PassSample& p : pass.samples) {
+            const int b = static_cast<int>(std::floor(p.s / 10.0));
+            if (b != bin) {
+                flush();
+                bin = b;
+                unloaded = off = steps = 0;
+                speed = 0.0;
+            }
+            ++steps;
+            speed += p.speed;
+            unloaded += p.unloaded > 0 ? 1 : 0;
+            off += p.on_road ? 0 : 1;
+        }
+        flush();
+        return 0;
+    }
+    if (mode == "irrb0") {
+        // Irregularidad B (revisión de la tarea, cambio 8): la ondulación sola y con la banda
+        // frente al límite z''·v_ref² ≤ 0,5 g (× 1,02), la ganancia de la banda y los baches.
+        const std::string& irregular = rally::tests::lazadas_irregular_stage_text();
+        const rally::sim::StageTrack track = must_build(irregular, "lazadas_irregular");
+        const rally::sim::StageRoughness& rough = track.roughness();
+        const rally::sim::ReferenceSpeedProfile& ref = rough.reference();
+        const rally::sim::StageIrregularity& irr = track.irregularity();
+        double worst[2] = {0.0, 0.0};
+        double worst_s[2] = {0.0, 0.0};
+        double vmax = 0.0;
+        double gmin = 1.0;
+        double gmin_s = 0.0;
+        for (double s = track.s_begin(); s <= track.s_end(); s += 0.25) {
+            const double v = ref.speed(s);
+            vmax = std::max(vmax, v);
+            const double z = irr.jet(rally::sim::StageChannel::Height, s).d2;
+            const double band = rough.band_jet(irr, s).d2;
+            const double a[2] = {std::abs(z) * v * v, std::abs(z + band) * v * v};
+            for (int k = 0; k < 2; ++k) {
+                if (a[k] > worst[k]) {
+                    worst[k] = a[k];
+                    worst_s[k] = s;
+                }
+            }
+            if (rough.band_gain(s).v < gmin) {
+                gmin = rough.band_gain(s).v;
+                gmin_s = s;
+            }
+        }
+        std::printf("z''·v_ref² × 1,02 (límite %.3f): ondulación sola %.3f (s %.1f), con la banda "
+                    "%.3f (s %.1f); v_ref máx %.1f m/s; ganancia mínima de la banda %.3f en s "
+                    "%.1f\n",
+                    rally::sim::kStageVerticalAccelLimit, 1.02 * worst[0], worst_s[0],
+                    1.02 * worst[1], worst_s[1], vmax, gmin, gmin_s);
+        std::printf("baches: %zu; hash de la parte B %s\n", rough.bumps().size(),
+                    hex(rough.hash()).c_str());
+        for (double s = -20.0; s <= track.s_end(); s += 20.0) {
+            std::printf("  s %7.1f v_ref %5.1f límite %d ganancia %.3f banda %+.4f roderas %.4f "
+                        "tabla %.4f %.4f\n",
+                        s, ref.speed(s), static_cast<int>(ref.active_limit(s)),
+                        rough.band_gain(s).v, rough.band_value(irr, s), rough.rut_depth(s),
+                        rough.washboard_gain(s)[0], rough.washboard_gain(s)[1]);
+        }
+        for (const rally::sim::StageBump& bump : rough.bumps()) {
+            std::printf("  bache s %7.2f t %+5.2f largo %.2f ancho %.2f hondo %+.3f\n", bump.s,
+                        bump.t, bump.length, bump.width, bump.depth);
         }
         return 0;
     }

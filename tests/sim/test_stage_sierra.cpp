@@ -32,7 +32,10 @@ namespace {
 // StageAxis::hash() de sierra.stage («texto»: no depende de los finales de línea). Cambia si
 // cambia el archivo; irregularidad-b lo actualiza (lote-8.md §2.1). Solo lo copian los tests de
 // tests/sim.
-constexpr std::uint64_t kExpectedSierraAxisHash = 0x766a'15b5'1a9c'd150ull;
+// Irregularidad B (lote 8): 0x766a15b51a9cd150 (el de tramo-largo, que sigue dando el texto sin
+// las líneas nuevas: kTramoLargoSierraAxisHash) → 0x30464ad8b883113d.
+constexpr std::uint64_t kExpectedSierraAxisHash = 0x3046'4ad8'b883'113dull;
+constexpr std::uint64_t kTramoLargoSierraAxisHash = 0x766a'15b5'1a9c'd150ull;
 
 constexpr double kPi = 3.14159265358979323846;
 // Horquilla del analizador (HAIRPIN_DEG de tools/stages/analyze.py): |giro| ≥ 150°.
@@ -136,6 +139,11 @@ TEST_CASE("stage_sierra: the hash of the text is fixed") {
     const StageAxis& axis = sierra().axis();
     MESSAGE("hash del texto de sierra: ", hex(axis.hash()), " (kExpectedSierraAxisHash)");
     CHECK(axis.hash() == kExpectedSierraAxisHash);
+    // P1 (irregularidad-b): sin las líneas nuevas, el de tramo-largo.
+    StageAxis lote;
+    REQUIRE(
+        StageAxis::parse(rally::tests::without_part_b(rally::tests::sierra_stage_text()), lote).ok);
+    CHECK(lote.hash() == kTramoLargoSierraAxisHash);
 }
 
 TEST_CASE("stage_sierra: the skeleton is within 30 percent of Medina Azahara") {

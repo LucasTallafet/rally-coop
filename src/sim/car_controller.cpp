@@ -867,16 +867,25 @@ bool CarWheelTester::Collide(JPH::PhysicsSystem& system, const JPH::VehicleConst
                         "CarWheelTester: un material del tramo sin el tramo en ReliefSource");
             const StageReliefFrame frame =
                 stage_relief_frame(*relief_.stage, relief_.run->s, center.GetX(), center.GetZ());
+            // Parte B de la capa (irregularidad-b): la misma huella. Sin las líneas nuevas no se
+            // llama (ni un + 0,0: el suelo del lote 7, bit a bit).
+            const bool rough = relief_.stage->roughness().active();
+            const StageRoughFrame rough_frame =
+                rough ? stage_rough_frame(*relief_.stage, frame) : StageRoughFrame{};
             for (int a = -1; a <= 1; ++a) {
                 for (int b = -1; b <= 1; ++b) {
                     const JPH::Vec3 offset = forward * (static_cast<float>(a) * half_length) +
                                              right * (static_cast<float>(b) * half_width);
                     const double ox = offset.GetX();
                     const double oz = offset.GetZ();
-                    sum += stage_relief_height(frame, *relief_.noise,
-                                               frame.s + ox * frame.tx + oz * frame.tz,
-                                               frame.t - ox * frame.tz + oz * frame.tx,
-                                               center.GetX() + ox, center.GetZ() + oz);
+                    const double s = frame.s + ox * frame.tx + oz * frame.tz;
+                    const double t = frame.t - ox * frame.tz + oz * frame.tx;
+                    double sample = stage_relief_height(frame, *relief_.noise, s, t,
+                                                        center.GetX() + ox, center.GetZ() + oz);
+                    if (rough) {
+                        sample += stage_rough_height(*relief_.stage, rough_frame, s, t);
+                    }
+                    sum += sample;
                 }
             }
         } else {

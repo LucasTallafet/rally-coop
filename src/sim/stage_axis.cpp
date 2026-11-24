@@ -43,6 +43,14 @@ std::string_view trim(std::string_view s) {
     return s.substr(first, last - first + 1);
 }
 
+// Un hondo máximo para los mensajes («0.15»).
+std::string fixed_cm(double value) {
+    std::array<char, 32> buffer{};
+    const std::to_chars_result r = std::to_chars(buffer.data(), buffer.data() + buffer.size(),
+                                                 value, std::chars_format::fixed, 2);
+    return std::string(buffer.data(), r.ptr);
+}
+
 StageParseResult fail(int line, const std::string& message) {
     StageParseResult result;
     result.error = "línea " + std::to_string(line) + ": " + message;
@@ -203,6 +211,15 @@ StageParseResult StageAxis::parse(std::string_view text, StageAxis& out) {
     std::array<int, kComponentNames.size()> component_line{};
     std::array<StageIrregularityComponent, kComponentNames.size()> components{};
     std::vector<PointLine> scale;
+    // Parte B: la línea de cada una (0 si no está) y sus valores.
+    int band_line = 0;
+    int washboard_line = 0;
+    int bumps_line = 0;
+    int ruts_line = 0;
+    StageIrregularityComponent band_component;
+    StageIrregularityComponent washboard_component;
+    StageDepthRange bumps_range;
+    StageDepthRange ruts_range;
     int line_number = 0;
 
     // Al empezar la primera sección (o al final, si no hay ninguna), la cabecera está completa.
@@ -345,7 +362,7 @@ StageParseResult StageAxis::parse(std::string_view text, StageAxis& out) {
             std::size_t count;
             std::string_view values;
         };
-        constexpr std::array<Shape, 14> kShapes = {
+        constexpr std::array<Shape, 18> kShapes = {
             Shape{Section::Plan, "straight", 1, "L"},
             Shape{Section::Plan, "arc", 2, "L R"},
             Shape{Section::Plan, "spiral", 3, "L R0 R1"},
@@ -360,6 +377,10 @@ StageParseResult StageAxis::parse(std::string_view text, StageAxis& out) {
             Shape{Section::Irregularity, "bank", 3, "amplitud(%) λmin λmax"},
             Shape{Section::Irregularity, "height", 3, "amplitud λmin λmax"},
             Shape{Section::Irregularity, "scale", 2, "s escala"},
+            Shape{Section::Irregularity, "band", 3, "amplitud λmin λmax"},
+            Shape{Section::Irregularity, "washboard", 3, "amplitud λmin λmax"},
+            Shape{Section::Irregularity, "bumps", 3, "hmin hmax por_100m"},
+            Shape{Section::Irregularity, "ruts", 2, "hmin hmax"},
         };
         const Shape* shape = nullptr;
         for (const Shape& candidate : kShapes) {
@@ -527,6 +548,56 @@ StageParseResult StageAxis::parse(std::string_view text, StageAxis& out) {
                     return fail(line_number, "la escala tiene que ser ≥ 0");
                 }
                 scale.push_back(p);
+            } else if (tokens.word == "band" || tokens.word == "washboard") {
+                // Parte B: banda media y tabla de lavar (ondas, por h).
+                const bool band = tokens.word == "band";
+                int& seen = band ? band_line : washboard_line;
+                if (seen != 0) {
+                    return fail(line_number, "'" + std::string(tokens.word) +
+                                                 "' repetida (ya en la línea " +
+                                                 std::to_string(seen) + ")");
+                }
+                if (!(v[0] >= 0.0)) {
+                    return fail(line_number, "la amplitud tiene que ser ≥ 0");
+                }
+                if (band && !(v[1] >= kStageIrregularityMinWavelength)) {
+                    return fail(line_number, "λmin tiene que ser ≥ 1 m");
+                }
+                if (!band && !(v[1] >= kStageWashboardMinWavelength)) {
+                    return fail(line_number, "λmin de 'washboard' tiene que ser ≥ 0.3 m");
+                }
+                if (!(v[2] >= v[1])) {
+                    return fail(line_number, "λmax tiene que ser ≥ λmin");
+                }
+                if (!band && !(v[2] <= kStageWashboardMaxWavelength)) {
+                    return fail(line_number, "λmax de 'washboard' tiene que ser ≤ 2 m");
+                }
+                (band ? band_component : washboard_component) =
+                    StageIrregularityComponent{v[0], v[1], v[2]};
+                seen = line_number;
+            } else if (tokens.word == "bumps" || tokens.word == "ruts") {
+                // Parte B: baches sueltos y roderas (intervalo de hondo).
+                const bool bumps = tokens.word == "bumps";
+                int& seen = bumps ? bumps_line : ruts_line;
+                if (seen != 0) {
+                    return fail(line_number, "'" + std::string(tokens.word) +
+                                                 "' repetida (ya en la línea " +
+                                                 std::to_string(seen) + ")");
+                }
+                const double cap = bumps ? kStageBumpMaxDepth : kStageRutMaxDepth;
+                if (!(v[0] >= 0.0) || !(v[1] >= v[0]) || !(v[1] <= cap)) {
+                    return fail(line_number, "el hondo tiene que cumplir 0 ≤ hmin ≤ hmax ≤ " +
+                                                 fixed_cm(cap) + " m");
+                }
+                if (bumps && (!(v[2] >= 0.0) || !(v[2] <= kStageBumpMaxCount))) {
+                    return fail(line_number, "los baches por 100 m tienen que ir de 0 a 30");
+                }
+                StageDepthRange& range = bumps ? bumps_range : ruts_range;
+                range.present = true;
+                range.min = v[0];
+                range.max = v[1];
+                range.count = bumps ? v[2] : 0.0;
+                seen = line_number;
             } else {
                 std::size_t c = 0;
                 while (kComponentNames[c] != tokens.word) {
@@ -654,6 +725,12 @@ StageParseResult StageAxis::parse(std::string_view text, StageAxis& out) {
         for (const PointLine& p : scale) {
             irr.scale.push_back({rmath::min(p.s, length), p.a});
         }
+        irr.band = band_component;
+        irr.band_present = band_line != 0;
+        irr.washboard = washboard_component;
+        irr.washboard_present = washboard_line != 0;
+        irr.bumps = bumps_range;
+        irr.ruts = ruts_range;
     }
 
     axis.build();
@@ -911,6 +988,22 @@ std::uint64_t StageAxis::hash() const {
             for (const StageIrregularitySpec::ScalePoint& p : irr.scale) {
                 hash.add_f64(p.s);
                 hash.add_f64(p.value);
+            }
+            // Parte B: solo si hay alguna línea nueva (el hash de los tramos del lote 7 no cambia).
+            if (irr.part_b()) {
+                hash.add_byte(static_cast<std::uint8_t>(
+                    (irr.band_present ? 1 : 0) | (irr.washboard_present ? 2 : 0) |
+                    (irr.bumps.present ? 4 : 0) | (irr.ruts.present ? 8 : 0)));
+                for (const StageIrregularityComponent* c : {&irr.band, &irr.washboard}) {
+                    hash.add_f64(c->amplitude);
+                    hash.add_f64(c->wavelength_min);
+                    hash.add_f64(c->wavelength_max);
+                }
+                for (const StageDepthRange* r : {&irr.bumps, &irr.ruts}) {
+                    hash.add_f64(r->min);
+                    hash.add_f64(r->max);
+                    hash.add_f64(r->count);
+                }
             }
         }
     }

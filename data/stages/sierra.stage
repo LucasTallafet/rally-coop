@@ -368,6 +368,13 @@ width 0.25 40 150
 edge 0.12 4 8
 bank 1.5 30 150
 height 0.06 20 60
+# Parte B (irregularidad-b, lote 8; sim/stage_roughness.h): los valores de
+# lazadas_irregular.stage. Van por h y no mueven la malla. En el asfalto (desde 3150) solo baches
+# y banda; las roderas y la tabla de lavar se apagan solas.
+band 0.08 8 20
+bumps 0.03 0.08 4
+ruts 0.02 0.04
+washboard 0.015 0.4 0.8
 scale 0 1
 scale 3110 1
 scale 3150 1.5

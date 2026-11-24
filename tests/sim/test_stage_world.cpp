@@ -691,11 +691,17 @@ namespace {
 // state_hash() de la pasada de reproducibilidad (la de record_run) por lazadas_irregular.stage
 // (irregularidad, criterio 2): el mismo en Debug y en Release. Solo lo copian los tests de
 // tests/sim (lote-7.md §2.1).
-constexpr std::uint64_t kExpectedIrregularStateHash = 0x3f7f'a54f'b79f'a258ull;
+// Irregularidad B (lote 8): 0x3f7fa54fb79fa258 (el del lote 7, que sigue dando el texto sin las
+// líneas nuevas: kLote7IrregularStateHash) → 0xa2cb4f27713b0a77.
+constexpr std::uint64_t kExpectedIrregularStateHash = 0xa2cb'4f27'713b'0a77ull;
+constexpr std::uint64_t kLote7IrregularStateHash = 0x3f7f'a54f'b79f'a258ull;
 // state_hash() de la misma pasada por data/stages/sierra.stage (tramo-largo, lote 8): el mismo en
 // Debug y en Release. Cambia con el archivo; irregularidad-b lo actualiza (lote-8.md §2.1). Solo
 // lo copian los tests de tests/sim.
-constexpr std::uint64_t kExpectedSierraStateHash = 0x501d'd176'784c'8549ull;
+// Irregularidad B (lote 8): 0x501dd176784c8549 (el de tramo-largo, que sigue dando el texto sin
+// las líneas nuevas: kTramoLargoSierraStateHash) → 0x266e67155359f909.
+constexpr std::uint64_t kExpectedSierraStateHash = 0x266e'6715'5359'f909ull;
+constexpr std::uint64_t kTramoLargoSierraStateHash = 0x501d'd176'784c'8549ull;
 
 // La pasada de record_run (1500 pasos del conductor a 70 km/h, botón de recolocar en el 900) en el
 // tramo `text`, con las entradas calculadas en la propia pasada.
@@ -734,6 +740,19 @@ TEST_CASE("stage_world: lazadas in format 2 with the irregularity at zero runs t
     CHECK(hash == kExpectedStageStateHash);
 }
 
+TEST_CASE("stage_world: lazadas_irregular without the new lines runs as lote 7 and U as lazadas") {
+    // Irregularidad B, P1 por el camino de h (revisión de la tarea, cambio 9; revisión del plan,
+    // cambio 8): el texto sin las líneas nuevas da la pasada del lote 7 y sin la sección (la U), la
+    // de lazadas.
+    const rally::sim::JoltRuntime runtime;
+    const std::string& text = rally::tests::lazadas_irregular_stage_text();
+    const std::uint64_t lote7 = driver_state_hash(rally::tests::without_part_b(text));
+    const std::uint64_t flat = driver_state_hash(rally::sim::stage_text_without_irregularity(text));
+    MESSAGE("sin las líneas nuevas: ", hex_of(lote7), "; sin la sección: ", hex_of(flat));
+    CHECK(lote7 == kLote7IrregularStateHash);
+    CHECK(flat == kExpectedStageStateHash);
+}
+
 TEST_CASE("stage_world: the driver pass on lazadas_irregular gives the same state hash twice") {
     // Irregularidad, criterio 2.
     const rally::sim::JoltRuntime runtime;
@@ -743,6 +762,7 @@ TEST_CASE("stage_world: the driver pass on lazadas_irregular gives the same stat
     CHECK(first == second);
     CHECK(first == kExpectedIrregularStateHash);
     CHECK(first != kExpectedStageStateHash);
+    CHECK(first != kLote7IrregularStateHash);
 }
 
 TEST_CASE("stage_world: the driver pass on sierra gives the same state hash twice") {
@@ -755,6 +775,11 @@ TEST_CASE("stage_world: the driver pass on sierra gives the same state hash twic
     CHECK(first == second);
     CHECK(first == kExpectedSierraStateHash);
     CHECK(first != kExpectedIrregularStateHash);
+    // P1 (irregularidad-b): sin las líneas nuevas, la pasada de tramo-largo.
+    const std::uint64_t lote =
+        driver_state_hash(rally::tests::without_part_b(rally::tests::sierra_stage_text()));
+    MESSAGE("sierra sin las líneas nuevas: ", hex_of(lote), " (kTramoLargoSierraStateHash)");
+    CHECK(lote == kTramoLargoSierraStateHash);
 }
 
 namespace {
@@ -819,16 +844,22 @@ StraightCell straight_cell(const std::string& text, const StageTrack& track, dou
 
 } // namespace
 
-TEST_CASE("stage_world: the irregular road does not make the car jump on the straights") {
+TEST_CASE("stage_world: the lote 7 layer does not make the car jump on the straights") {
     // Irregularidad, criterio 3 (respuesta del consultor a la parte A, §2): en cada una de las 12
-    // celdas (60, 90 y 120 km/h en los cuatro tramos de recta), lazadas y lazadas_irregular en la
+    // celdas (60, 90 y 120 km/h en los cuatro tramos de recta), lazadas y la capa del lote 7 en la
     // misma ejecución: pasos-rueda sin contacto ≤ los de lazadas + 2,5 puntos y p99 del salto de
-    // carga ≤ 1,30 × el de lazadas. En Debug, la primera celda (versión corta).
+    // carga ≤ 1,30 × el de lazadas. En Debug, la primera celda (versión corta). Desde la parte B
+    // (lote 8; revisión del plan, punto 4 y cambio 6) mide la capa del lote 7: lazadas_irregular
+    // sin las líneas nuevas (un bache es un salto de carga a propósito). La parte B se informa en
+    // las mismas celdas, sin comprobación; sus vuelos los mide el criterio 2 de irregularidad-b.
     const rally::sim::JoltRuntime runtime;
     const std::string& plain = rally::tests::lazadas_stage_text();
-    const std::string& irregular = rally::tests::lazadas_irregular_stage_text();
+    const std::string irregular =
+        rally::tests::without_part_b(rally::tests::lazadas_irregular_stage_text());
+    const std::string& part_b = rally::tests::lazadas_irregular_stage_text();
     const StageTrack& flat = lazadas();
     const StageTrack bumpy = load(irregular);
+    const StageTrack rough = load(part_b);
     struct Straight {
         const char* name;
         double spawn, from, to;
@@ -851,11 +882,14 @@ TEST_CASE("stage_world: the irregular road does not make the car jump on the str
             const Straight& st = straights[k];
             StraightCell a = straight_cell(plain, flat, st.spawn, st.from, st.to, kmh);
             StraightCell b = straight_cell(irregular, bumpy, st.spawn, st.from, st.to, kmh);
+            StraightCell c = straight_cell(part_b, rough, st.spawn, st.from, st.to, kmh);
             const double pa = a.p99();
             const double pb = b.p99();
+            const double pc = c.p99();
             MESSAGE(kmh, " km/h, ", std::string(st.name), ": sin contacto ", a.percent(), " % | ",
-                    b.percent(), " %; p99 del salto de carga ", pa, " | ", pb, " N (",
-                    a.wheel_steps, " / ", b.wheel_steps, " pasos-rueda)");
+                    b.percent(), " % (parte B ", c.percent(), " %); p99 del salto de carga ", pa,
+                    " | ", pb, " N (parte B ", pc, " N) (", a.wheel_steps, " / ", b.wheel_steps,
+                    " pasos-rueda)");
             CHECK(a.wheel_steps > 400);
             CHECK(b.wheel_steps > 400);
             CHECK(b.percent() <= a.percent() + 2.5);
