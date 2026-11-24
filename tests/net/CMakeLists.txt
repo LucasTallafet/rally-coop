@@ -4,7 +4,7 @@
 # windows.h).
 rally_add_test_executable(rally_tests_net test_car_state.cpp test_state_buffer.cpp
     test_link.cpp test_host_world.cpp test_reset_bit.cpp test_reset_counter.cpp test_stage_state.cpp
-    test_notes_wire.cpp test_notes_link.cpp)
+    test_notes_wire.cpp test_notes_link.cpp test_tablet_link.cpp)
 target_link_libraries(rally_tests_net PRIVATE rally_net enet)
 target_compile_definitions(rally_tests_net PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_include_directories(rally_tests_net PRIVATE ${PROJECT_SOURCE_DIR}/tests/sim/common)

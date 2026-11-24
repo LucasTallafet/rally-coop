@@ -46,6 +46,7 @@ struct Copilot::Impl {
 
     // Notas (protocolo 4): lo que dice el host, del mundo recibido.
     NotesState notes;
+    TabletState tablet;
     std::uint8_t world_generation = 0;
     bool has_world = false;
 
@@ -94,9 +95,14 @@ struct Copilot::Impl {
             has_world = true;
             world_generation = pending->generation;
             notes = NotesState{};
+            tablet = TabletState{};
         } else if (NotesState incoming; decode_notes_state(bytes, incoming)) {
             if (has_world && incoming.generation == world_generation) {
                 notes = incoming;
+            }
+        } else if (TabletState incoming_tablet; decode_tablet_state(bytes, incoming_tablet)) {
+            if (has_world && incoming_tablet.generation == world_generation) {
+                tablet = incoming_tablet;
             }
         }
     }
@@ -170,6 +176,7 @@ void Copilot::service(double now_s) {
             s.retry_at = now_s + kRetrySeconds;
             s.link.clear();
             s.notes = NotesState{};
+            s.tablet = TabletState{};
             s.has_world = false;
             break;
         case ENET_EVENT_TYPE_NONE:
@@ -219,6 +226,18 @@ bool Copilot::send_note_order(const game::NoteOrder& order) {
 }
 
 const NotesState& Copilot::notes() const { return impl_->notes; }
+
+bool Copilot::send_tablet_order() {
+    Impl& s = *impl_;
+    if (s.state != Impl::State::Active || s.peer == nullptr ||
+        s.peer->state != ENET_PEER_STATE_CONNECTED || !s.has_world) {
+        return false;
+    }
+    send_reliable(s.peer, encode_tablet_order(s.world_generation));
+    return true;
+}
+
+const TabletState& Copilot::tablet() const { return impl_->tablet; }
 
 void Copilot::set_impairment(const Impairment& impairment, std::uint64_t seed) {
     impl_->link.set(impairment, seed);
