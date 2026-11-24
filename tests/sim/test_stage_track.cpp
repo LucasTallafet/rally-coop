@@ -1031,43 +1031,84 @@ TEST_CASE("stage_track: 100000 steps on the road, off it and acquiring do not al
 
 namespace {
 
-// Media de µs por paso de un punto que recorre el tramo una y otra vez con t fijo.
-double step_cost(const StageTrack& track, double t, int steps) {
+// Coste del paso de la pasada frente a una referencia medida en la misma ejecución (marcha-atras,
+// Parte 0): un umbral absoluto en µs falla cuando otra copia está compilando.
+//
+// La referencia es el bucle que calcula el punto del test: `track.pose()` y su seno y coseno, la
+// misma carga de CPU y de memoria del tramo que el seguimiento. El recorrido se parte en trozos
+// de kCostChunk pasos (0,1 ms la referencia y 0,7–3 ms el paso entero en Release: caben en un
+// turno del planificador). Cada trozo se mide kCostRepeats veces desde el mismo s y el mismo
+// estado de la pasada, la referencia y el paso entero alternados, y de cada uno se queda el
+// mínimo: que el sistema quite el turno al test solo suma tiempo. Con trozos largos el paso
+// entero casi nunca se libra de perder el turno y la referencia, que dura mucho menos, sí.
+// Limitación aceptada: como el seguimiento también usa `pose()`, un empeoramiento de `pose()` se
+// esconde en parte en el cociente.
+struct StepCost {
+    double step_us = 0.0;      // el seguimiento solo: paso entero − referencia
+    double reference_us = 0.0; // la referencia (pose y seno/coseno)
+    double ratio() const { return step_us / reference_us; }
+};
+
+constexpr int kCostChunk = 1000;
+constexpr int kCostRepeats = 3;
+
+// Un punto que recorre el tramo una y otra vez con t fijo, `steps` pasos (múltiplo de
+// kCostChunk).
+StepCost step_cost(const StageTrack& track, double t, int steps) {
+    using Clock = std::chrono::steady_clock;
+    const auto micros = [](Clock::time_point a, Clock::time_point b) {
+        return std::chrono::duration<double, std::micro>(b - a).count();
+    };
     StageRun run(track);
     place(run, track, StagePlace::Start, track.s_begin());
     const double ds = 50.0 / 3.6 * kDt;
     double s = track.s_begin();
     double sum = 0.0;
-    const auto t0 = std::chrono::steady_clock::now();
-    for (int i = 0; i < steps; ++i) {
-        s += ds;
-        if (s > track.s_end()) {
-            s = track.s_begin();
-            run = StageRun(track);
-            place(run, track, StagePlace::Start, s);
-        }
-        const Point p = at(track, s, t);
-        sum += step_run(run, p.x, p.z).reset_s;
-    }
-    const auto t1 = std::chrono::steady_clock::now();
-    CHECK(sum != 0.0);
-    // Restamos el coste de calcular el punto (pose y seno/coseno del test).
-    const auto t2 = std::chrono::steady_clock::now();
     double check = 0.0;
-    s = track.s_begin();
-    for (int i = 0; i < steps; ++i) {
-        s += ds;
-        if (s > track.s_end()) {
-            s = track.s_begin();
+    double step_total = 0.0;
+    double reference_total = 0.0;
+    const int chunks = steps / kCostChunk;
+    for (int c = 0; c < chunks; ++c) {
+        const double s0 = s;
+        const StageRun run0 = run;
+        double best_step = 1e300;
+        double best_reference = 1e300;
+        for (int r = 0; r < kCostRepeats; ++r) {
+            double s_ref = s0;
+            const auto r0 = Clock::now();
+            for (int i = 0; i < kCostChunk; ++i) {
+                s_ref += ds;
+                if (s_ref > track.s_end()) {
+                    s_ref = track.s_begin();
+                }
+                const Point p = at(track, s_ref, t);
+                check += p.x;
+            }
+            const auto r1 = Clock::now();
+            s = s0;
+            run = run0;
+            const auto t0 = Clock::now();
+            for (int i = 0; i < kCostChunk; ++i) {
+                s += ds;
+                if (s > track.s_end()) {
+                    s = track.s_begin();
+                    run = StageRun(track);
+                    place(run, track, StagePlace::Start, s);
+                }
+                const Point p = at(track, s, t);
+                sum += step_run(run, p.x, p.z).reset_s;
+            }
+            const auto t1 = Clock::now();
+            best_reference = std::min(best_reference, micros(r0, r1));
+            best_step = std::min(best_step, micros(t0, t1));
         }
-        const Point p = at(track, s, t);
-        check += p.x;
+        reference_total += best_reference;
+        step_total += best_step;
     }
-    const auto t3 = std::chrono::steady_clock::now();
+    CHECK(sum != 0.0);
     CHECK(check != 0.0);
-    const double total = std::chrono::duration<double, std::micro>(t1 - t0).count();
-    const double points = std::chrono::duration<double, std::micro>(t3 - t2).count();
-    return (total - points) / steps;
+    const double n = static_cast<double>(chunks) * kCostChunk;
+    return {(step_total - reference_total) / n, reference_total / n};
 }
 
 std::string synthetic_30km(double& length) {
@@ -1083,15 +1124,22 @@ std::string synthetic_30km(double& length) {
 
 } // namespace
 
-TEST_CASE("stage_track: a step costs at most 2 us on the road and 6 us off it in Release") {
+// Límites del cociente seguimiento / referencia en Release: el peor medido × 1,5 (marcha-atras,
+// 2026-11-24, 25 pasadas con el equipo libre, con una compilación de Debug y con los 4 núcleos
+// ocupados: 8,08–8,48 en carretera, 35,9–38,4 fuera; 0,70–0,72 y 3,15–3,27 µs).
+constexpr double kMaxOnRoadRatio = 13.0;
+constexpr double kMaxOffRoadRatio = 58.0;
+
+TEST_CASE("stage_track: a step costs a bounded multiple of a pose lookup on the road and off it in "
+          "Release") {
     const StageTrack& track = lazadas();
 #ifdef NDEBUG
-    constexpr int kSteps = 1'000'000;
+    constexpr int kSteps = 300'000;
 #else
-    constexpr int kSteps = 100'000;
+    constexpr int kSteps = 30'000;
 #endif
-    const double on_road = step_cost(track, 0.0, kSteps);
-    const double off_road = step_cost(track, -7.0, kSteps);
+    const StepCost on_road = step_cost(track, 0.0, kSteps);
+    const StepCost off_road = step_cost(track, -7.0, kSteps);
 
     // Adquisición sola, en puntos de la franja.
     rally::sim::Pcg32 rng(42, 1);
@@ -1121,25 +1169,28 @@ TEST_CASE("stage_track: a step costs at most 2 us on the road and 6 us off it in
     const auto b2 = std::chrono::steady_clock::now();
     const StageTrack long_track = load(text);
     const auto b3 = std::chrono::steady_clock::now();
-    const double long_on_road = step_cost(long_track, 0.0, kSteps / 10);
-    const double long_off_road = step_cost(long_track, -7.0, kSteps / 10);
+    // Con 30 km solo se informa (kSteps / 10 pasos recorren 1,7 km del tramo).
+    const StepCost long_on_road = step_cost(long_track, 0.0, kSteps / 10);
+    const StepCost long_off_road = step_cost(long_track, -7.0, kSteps / 10);
 
 #ifdef NDEBUG
     const std::string build = "Release";
 #else
     const std::string build = "Debug, sin límite";
 #endif
-    MESSAGE("paso (", build, "): en carretera ", on_road, " µs, fuera ", off_road,
-            " µs; adquisición ", acquire, " µs");
+    MESSAGE("paso (", build, "): en carretera ", on_road.step_us, " µs (", on_road.ratio(),
+            " × la referencia de ", on_road.reference_us, " µs), fuera ", off_road.step_us, " µs (",
+            off_road.ratio(), " × ", off_road.reference_us, " µs); adquisición ", acquire, " µs");
     MESSAGE("lazadas: carga ", std::chrono::duration<double, std::milli>(b1 - b0).count(),
             " ms, índice y muestras ", again.index_bytes() / 1024.0, " KiB");
     MESSAGE("30 km (", length, " m): carga ",
             std::chrono::duration<double, std::milli>(b3 - b2).count(), " ms, índice y muestras ",
-            long_track.index_bytes() / 1024.0 / 1024.0, " MiB; paso en carretera ", long_on_road,
-            " µs, fuera ", long_off_road, " µs");
+            long_track.index_bytes() / 1024.0 / 1024.0, " MiB; paso en carretera ",
+            long_on_road.step_us, " µs (", long_on_road.ratio(), " ×), fuera ",
+            long_off_road.step_us, " µs (", long_off_road.ratio(), " ×)");
 #ifdef NDEBUG
-    CHECK(on_road <= 2.0);
-    CHECK(off_road <= 6.0);
+    CHECK(on_road.ratio() <= kMaxOnRoadRatio);
+    CHECK(off_road.ratio() <= kMaxOffRoadRatio);
 #endif
 }
 
