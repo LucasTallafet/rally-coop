@@ -6,6 +6,7 @@
 
 #include "game/notes.h"
 #include "net/protocol.h"
+#include "net/tablet_wire.h"
 #include "sim/sim_world.h"
 
 #include <cstdint>
@@ -54,6 +55,19 @@ public:
     // si es un mundo o un copiloto nuevo. Una vez por fotograma, tras aplicar las órdenes. Sin
     // copiloto no hace nada.
     void publish_notes(const game::NoteQueue& queue);
+
+    // Órdenes «guardar o sacar la tablet» del copiloto aceptado (canal fiable): true una vez por
+    // cada orden pendiente, en orden. Solo las del mundo actual; el resto se descarta y se cuenta
+    // (LinkStats::tablet_orders_dropped). El buzón es un contador de tamaño fijo
+    // (kMaxTabletOrders, sin reservas); lo que no cabe se descarta y se cuenta. Quien las saca las
+    // pasa por game::tablet_toggle y ActionDriver::submit, una a una.
+    static constexpr int kMaxTabletOrders = 8; // pulsaciones por fotograma, con margen
+    bool take_tablet_order();
+
+    // Manda al copiloto el estado de la tablet si cambió respecto a lo último publicado, o si es un
+    // mundo o un copiloto nuevo. Sella la generación. Una vez por fotograma, tras aplicar las
+    // órdenes. Sin copiloto no hace nada. `state.orders` no se reinicia con el mundo.
+    void publish_tablet(const TabletState& state);
 
     bool copilot_connected() const;
     LinkStats stats() const;

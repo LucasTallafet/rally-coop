@@ -2,6 +2,7 @@
 
 #include "net/enet_runtime.h"
 #include "net/notes_wire.h"
+#include "net/tablet_wire.h"
 
 #include <array>
 #include <enet/enet.h>
@@ -54,6 +55,12 @@ struct Host::Impl {
     bool notes_published = false;
     std::uint32_t published_revision = 0;
 
+    // Tablet (protocolo 5): órdenes pendientes y lo último publicado.
+    int tablet_pending = 0;
+    std::uint64_t tablet_orders_dropped = 0;
+    bool tablet_published = false;
+    TabletState published_tablet;
+
     void send_world() {
         ++generation; // cada envío del mundo sube la generación (u8, con vuelta)
         WorldInfo info;
@@ -69,6 +76,8 @@ struct Host::Impl {
         inbox.clear(); // lo aceptado del mundo anterior ya no vale
         inbox_head = 0;
         notes_published = false; // el copiloto vacía sus notas con cada mundo
+        tablet_pending = 0;
+        tablet_published = false;
     }
 
     void reject(ENetPeer* peer, const std::string& reason) {
@@ -112,6 +121,18 @@ struct Host::Impl {
             return;
         }
         const std::span<const std::uint8_t> bytes(packet->data, packet->dataLength);
+        if (!bytes.empty() && bytes[0] == kMsgTabletOrder) {
+            std::uint8_t order_generation = 0;
+            // Se cuentan todos los descartes, también los de un par que no es el aceptado.
+            if (peer == active && has_world && decode_tablet_order(bytes, order_generation) &&
+                order_generation == generation && tablet_pending < Host::kMaxTabletOrders) {
+                ++received;
+                ++tablet_pending;
+            } else {
+                ++tablet_orders_dropped;
+            }
+            return;
+        }
         if (!bytes.empty() && bytes[0] == kMsgNoteOrder) {
             if (peer != active) {
                 return; // un copiloto rechazado todavía conectado no cuenta
@@ -274,6 +295,30 @@ void Host::publish_notes(const game::NoteQueue& queue) {
     s.published_revision = queue.revision();
 }
 
+bool Host::take_tablet_order() {
+    Impl& s = *impl_;
+    if (s.tablet_pending <= 0) {
+        return false;
+    }
+    --s.tablet_pending;
+    return true;
+}
+
+void Host::publish_tablet(const TabletState& state) {
+    Impl& s = *impl_;
+    if (s.active == nullptr || !s.has_world) {
+        return;
+    }
+    TabletState sealed = state;
+    sealed.generation = s.generation;
+    if (s.tablet_published && sealed == s.published_tablet) {
+        return;
+    }
+    send_reliable(s.active, encode_tablet_state(sealed));
+    s.tablet_published = true;
+    s.published_tablet = sealed;
+}
+
 bool Host::copilot_connected() const { return impl_->active != nullptr; }
 
 LinkStats Host::stats() const {
@@ -283,6 +328,7 @@ LinkStats Host::stats() const {
     stats.sent = impl_->sent;
     stats.received = impl_->received;
     stats.orders_dropped = impl_->orders_dropped;
+    stats.tablet_orders_dropped = impl_->tablet_orders_dropped;
     return stats;
 }
 
