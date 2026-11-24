@@ -1,22 +1,44 @@
 #include "platform/copilot_dials.h"
 
 #include <algorithm>
+#include <string>
 
 namespace rally::platform {
 
 namespace {
 
-constexpr game::NoteMark kSecondaryMarks[7] = {
-    game::NoteMark::Crest,    game::NoteMark::Jump,  game::NoteMark::Caution,
-    game::NoteMark::Tightens, game::NoteMark::Opens, game::NoteMark::DontCut,
+constexpr game::NoteMark kSecondaryMarks[kSecondaryCount] = {
+    game::NoteMark::Tightens,
+    game::NoteMark::Opens,
     game::NoteMark::Long,
 };
 
+constexpr game::NoteMark kHazardMarks[kHazardCount] = {
+    game::NoteMark::Crest,   game::NoteMark::Jump,          game::NoteMark::Caution,
+    game::NoteMark::DontCut, game::NoteMark::Bumps,         game::NoteMark::Rocks,
+    game::NoteMark::Narrows, game::NoteMark::AdverseCamber,
+};
+
 const WheelSpec& spec_for(DialKind kind) {
-    return kind == DialKind::Main ? kMainWheel : kRing8Wheel;
+    switch (kind) {
+    case DialKind::Main:
+        return kMainWheel;
+    case DialKind::Secondary:
+        return kSecondaryWheel;
+    case DialKind::Hazard:
+    case DialKind::Distance:
+    case DialKind::None:
+        break;
+    }
+    return kRing8Wheel;
 }
 
 } // namespace
+
+std::string distance_label(int metres) {
+    const std::string call = game::distance_text(game::counter_distance(std::max(metres, 0)));
+    return call == "y" ? call : call + " m";
+}
 
 void DistanceCounter::update(int held, double dt_s) {
     changed_ = false;
@@ -75,7 +97,7 @@ EraseEvent EraseButton::update(bool down, double dt_s) {
         }
         if (!fired_ && held_s_ >= kEraseHoldS) {
             fired_ = true;
-            return EraseEvent::ClearPending;
+            return EraseEvent::ClearAll;
         }
         return EraseEvent::None;
     }
@@ -96,7 +118,11 @@ game::NoteGrade main_dial_grade(int index) {
 }
 
 game::NoteMark secondary_mark(int index) {
-    return kSecondaryMarks[static_cast<std::size_t>(std::clamp(index, 0, 6))];
+    return kSecondaryMarks[static_cast<std::size_t>(std::clamp(index, 0, kSecondaryCount - 1))];
+}
+
+game::NoteMark hazard_mark(int index) {
+    return kHazardMarks[static_cast<std::size_t>(std::clamp(index, 0, kHazardCount - 1))];
 }
 
 DialsView CopilotDials::view() const {
@@ -104,7 +130,6 @@ DialsView CopilotDials::view() const {
     v.open = open_;
     v.side = side_;
     v.selected = selected_;
-    v.form = form_;
     v.counter_m = counter_.metres();
     v.erase_progress = erase_.progress();
     return v;
@@ -114,7 +139,7 @@ void CopilotDials::confirm(DialsOutput& out, double anchor_s, bool anchor_valid,
                            bool attach_to_last) {
     const DialKind kind = open_;
     const int selected = selected_;
-    if (kind == DialKind::Distance && form_ == DistanceForm::Counter) {
+    if (kind == DialKind::Distance) {
         out.add(game::distance_order(game::counter_distance(counter_.sing())));
     } else if (selected < 0) {
         // Cancela.
@@ -125,20 +150,16 @@ void CopilotDials::confirm(DialsOutput& out, double anchor_s, bool anchor_valid,
             out.no_anchor = true;
         }
     } else if (kind == DialKind::Secondary) {
-        if (selected == kSecondaryLinkIndex) {
-            out.add(game::distance_order(game::wheel_distance(0)));
+        out.add(game::mark_order(secondary_mark(selected)));
+    } else if (kind == DialKind::Hazard) {
+        const game::NoteMark mark = hazard_mark(selected);
+        if (attach_to_last) {
+            out.add(game::mark_order(mark));
+        } else if (anchor_valid) {
+            out.add(game::hazard_order(anchor_s, mark));
         } else {
-            const game::NoteMark mark = secondary_mark(selected);
-            if (!game::is_hazard(mark) || attach_to_last) {
-                out.add(game::mark_order(mark));
-            } else if (anchor_valid) {
-                out.add(game::hazard_order(anchor_s, mark));
-            } else {
-                out.no_anchor = true;
-            }
+            out.no_anchor = true;
         }
-    } else if (kind == DialKind::Distance) {
-        out.add(game::distance_order(game::wheel_distance(selected)));
     }
 }
 
@@ -152,14 +173,8 @@ void CopilotDials::cancel() {
 DialsOutput CopilotDials::update(const DialsInput& in, double dt_s, double anchor_s,
                                  bool anchor_valid, bool attach_to_last) {
     DialsOutput out;
-    if (in.toggle_form) {
-        form_ = form_ == DistanceForm::Wheel ? DistanceForm::Counter : DistanceForm::Wheel;
-        if (open_ != DialKind::Distance) {
-            counter_.reset();
-        }
-    }
     // Qué control está mantenido: el abierto sigue abierto hasta que se suelta; si no hay ninguno,
-    // se abre por prioridad distancia > secundario > principal.
+    // se abre por prioridad distancia > peligros > secundario > principal.
     const bool main_held = in.main_left || in.main_right;
     const auto held = [&](DialKind kind) {
         switch (kind) {
@@ -167,6 +182,8 @@ DialsOutput CopilotDials::update(const DialsInput& in, double dt_s, double ancho
             return main_held;
         case DialKind::Secondary:
             return in.secondary;
+        case DialKind::Hazard:
+            return in.hazard;
         case DialKind::Distance:
             return in.distance;
         case DialKind::None:
@@ -183,6 +200,8 @@ DialsOutput CopilotDials::update(const DialsInput& in, double dt_s, double ancho
     if (open_ == DialKind::None) {
         if (in.distance) {
             open_ = DialKind::Distance;
+        } else if (in.hazard) {
+            open_ = DialKind::Hazard;
         } else if (in.secondary) {
             open_ = DialKind::Secondary;
         } else if (main_held) {
@@ -203,8 +222,7 @@ DialsOutput CopilotDials::update(const DialsInput& in, double dt_s, double ancho
         }
     }
     // La elección.
-    if (open_ != DialKind::None &&
-        !(open_ == DialKind::Distance && form_ == DistanceForm::Counter)) {
+    if (open_ != DialKind::None && open_ != DialKind::Distance) {
         const WheelSpec& spec = spec_for(open_);
         if (in.direct >= 0 && in.direct < spec.count) {
             selected_ = in.direct;
@@ -213,8 +231,7 @@ DialsOutput CopilotDials::update(const DialsInput& in, double dt_s, double ancho
         }
     }
     // El contador: con los botones (ratón) siempre; con el mando o el teclado, con el dial abierto.
-    if (form_ == DistanceForm::Counter &&
-        (open_ == DialKind::None || open_ == DialKind::Distance)) {
+    if (open_ == DialKind::None || open_ == DialKind::Distance) {
         counter_.update(in.step_held, dt_s);
         if (in.sing_pressed) {
             out.add(game::distance_order(game::counter_distance(counter_.sing())));
@@ -225,8 +242,8 @@ DialsOutput CopilotDials::update(const DialsInput& in, double dt_s, double ancho
     case EraseEvent::EraseLast:
         out.add(game::erase_last_order());
         break;
-    case EraseEvent::ClearPending:
-        out.add(game::clear_pending_order());
+    case EraseEvent::ClearAll:
+        out.add(game::clear_all_order());
         break;
     case EraseEvent::None:
         break;

@@ -51,6 +51,7 @@ add_library(rally_loop STATIC
     keys.cpp
     mouse_steer.cpp
     note_beeps.cpp
+    note_icons.cpp
     note_panel.cpp
     notes_host.cpp
     pad_controls.cpp

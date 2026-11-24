@@ -114,7 +114,7 @@ struct PadState {
     // La vista del copiloto (platform/copilot_pad, no la rellena PadTracker): sus gatillos (con
     // forma), la cruceta arriba y abajo del cursor, el stick izquierdo crudo (x derecha, y arriba,
     // sin zona muerta: la rueda tiene la suya), los hombros, la cruceta y los botones de borrar y
-    // Back.
+    // peligros.
     float dial_secondary = 0.0f;
     float dial_distance = 0.0f;
     bool dpad_up = false;
@@ -126,7 +126,7 @@ struct PadState {
     bool dpad_left = false;
     bool dpad_right = false;
     bool face_west = false;
-    bool back = false;
+    bool dial_hazard = false; // el botón de los peligros (Sur)
 };
 
 // Mando activo = el último que ha movido un eje (también el stick derecho) por encima de su zona

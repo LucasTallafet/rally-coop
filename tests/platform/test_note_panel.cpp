@@ -41,9 +41,9 @@ game::NoteQueue four_notes() {
     sing(q, 100.0, NoteGrade::G3, NoteSide::Left);
     q.apply(game::distance_order(game::counter_distance(80)), 0.0);
     sing(q, 200.0, NoteGrade::G5, NoteSide::Right);
-    q.apply(game::distance_order(game::wheel_distance(0)), 0.0);
+    q.apply(game::distance_order(game::counter_distance(0)), 0.0);
     sing(q, 300.0, NoteGrade::Hairpin, NoteSide::Left);
-    q.apply(game::distance_order(game::wheel_distance(7)), 0.0);
+    q.apply(game::distance_order(game::counter_distance(300)), 0.0);
     sing_hazard(q, 400.0, NoteMark::Jump);
     return q;
 }
@@ -75,11 +75,11 @@ TEST_CASE("note panel: the three slots follow a car that advances") {
     // Al pasar el ancla la fila corre: la 5 a la izquierda, con «y», y la H a la derecha.
     v = at(100.001);
     CHECK(v.left.note.grade == NoteGrade::G5);
-    CHECK(v.center.kind == DistanceKind::Link);
+    CHECK(v.center.kind == DistanceKind::Metres);
     CHECK(v.right.note.grade == NoteGrade::Hairpin);
     v = at(250.0);
     CHECK(v.left.note.grade == NoteGrade::Hairpin);
-    CHECK(v.center.kind == DistanceKind::Over300);
+    CHECK(v.center.kind == DistanceKind::Metres);
     // Un peligro sin curva ocupa un hueco de nota.
     CHECK(v.right.kind == PanelSlotKind::Hazard);
     CHECK((v.right.note.marks & game::mark_bit(NoteMark::Jump)) != 0);
@@ -263,7 +263,7 @@ TEST_CASE("note panel: clearing the pending notes strikes both slots with a sing
     sing(q, 200.0, NoteGrade::G4, NoteSide::Right);
     NotePanel panel;
     panel.update(q, 0.0, 0);
-    q.apply(game::clear_pending_order(), 0.0);
+    q.apply(game::clear_all_order(), 0.0);
     panel.update(q, 0.0, kFrame30);
     CHECK(panel.view().left.struck);
     CHECK(panel.view().right.struck);
@@ -286,4 +286,42 @@ TEST_CASE("note panel: a new world starts from nothing") {
     panel.update(q, 0.0, 2 * kFrame30);
     CHECK(panel.view().left.kind == PanelSlotKind::Empty);
     CHECK(panel.sounds() == PanelSounds{});
+}
+
+TEST_CASE(
+    "note panel: with the queue full, new orders do not make the erase tone for passed notes") {
+    game::NoteQueue q = make_queue();
+    for (int i = 0; i < game::kMaxNotes; ++i) {
+        sing(q, 10.0 + 5.0 * i, NoteGrade::G4, NoteSide::Right);
+    }
+    constexpr double kCarS = 1500.0; // todas las anclas (hasta 1285 m) quedan atrás
+    NotePanel panel;
+    panel.update(q, kCarS, 0);
+    CHECK(panel.sounds().erase_beeps == 0);
+    std::int64_t now = kFrame30;
+    for (int i = 0; i < 10; ++i) {
+        // Cada orden echa la nota más vieja, que el coche ya ha pasado: sin tono.
+        sing(q, 1900.0 + i, NoteGrade::G3, NoteSide::Left);
+        panel.update(q, kCarS, now);
+        now += kFrame30;
+    }
+    CHECK(panel.sounds().erase_beeps == 0);
+    // Una nota que va por delante del coche, echada a mano, sí suena.
+    q.apply(game::erase_last_order(), kCarS);
+    panel.update(q, kCarS, now);
+    CHECK(panel.sounds().erase_beeps == 1);
+}
+
+TEST_CASE("note panel: erasing or clearing notes that are ahead still sounds") {
+    game::NoteQueue q = make_queue();
+    sing(q, 300.0, NoteGrade::G3, NoteSide::Left);
+    sing(q, 400.0, NoteGrade::G4, NoteSide::Right);
+    NotePanel panel;
+    panel.update(q, 0.0, 0);
+    q.apply(game::erase_last_order(), 0.0);
+    panel.update(q, 0.0, kFrame30);
+    CHECK(panel.sounds().erase_beeps == 1);
+    q.apply(game::clear_all_order(), 0.0);
+    panel.update(q, 0.0, 2 * kFrame30);
+    CHECK(panel.sounds().erase_beeps == 2);
 }

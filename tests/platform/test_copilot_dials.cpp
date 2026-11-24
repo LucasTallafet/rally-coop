@@ -189,46 +189,126 @@ TEST_CASE(
     }
 }
 
-TEST_CASE("dials secondary: every position, and a hazard attaches or stands alone") {
-    const game::NoteMark marks[7] = {game::NoteMark::Crest,   game::NoteMark::Jump,
-                                     game::NoteMark::Caution, game::NoteMark::Tightens,
-                                     game::NoteMark::Opens,   game::NoteMark::DontCut,
+TEST_CASE("dials secondary: the three modifiers go to the last note, keys 4-8 do nothing") {
+    const game::NoteMark marks[3] = {game::NoteMark::Tightens, game::NoteMark::Opens,
                                      game::NoteMark::Long};
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 0; i < kSecondaryCount; ++i) {
         for (const bool attach : {false, true}) {
             CopilotDials d;
             DialsInput hold;
             hold.secondary = true;
             float x, y;
-            vec_at(wheel_center_deg(kRing8Wheel, i), 0.9f, x, y);
+            vec_at(wheel_center_deg(kSecondaryWheel, i), 0.9f, x, y);
             const DialsOutput out = hold_pick_release(d, hold, x, y, attach);
             REQUIRE(out.count == 1);
-            if (i == 7) {
-                CHECK(same(out.orders[0], game::distance_order(game::wheel_distance(0))));
-            } else if (game::is_hazard(marks[i]) && !attach) {
-                CHECK(same(out.orders[0], game::hazard_order(123.0, marks[i]))); // sola
-            } else {
-                CHECK(same(out.orders[0], game::mark_order(marks[i]))); // a la última nota
-            }
+            CHECK(same(out.orders[0], game::mark_order(marks[i])));
         }
+    }
+    for (int direct = kSecondaryCount; direct < 8; ++direct) {
+        CopilotDials d;
+        DialsInput hold;
+        hold.secondary = true;
+        hold.direct = direct;
+        frame(d, hold);
+        frame(d, hold);
+        CHECK(frame(d, DialsInput{}).count == 0);
     }
 }
 
-TEST_CASE("dials distance wheel: the 8 values, and the form is written in the order") {
-    for (int i = 0; i < 8; ++i) {
-        CopilotDials d;
-        DialsInput hold;
-        hold.distance = true;
-        float x, y;
-        vec_at(wheel_center_deg(kRing8Wheel, i), 0.9f, x, y);
-        const DialsOutput out = hold_pick_release(d, hold, x, y);
-        REQUIRE(out.count == 1);
-        CHECK(same(out.orders[0], game::distance_order(game::wheel_distance(i))));
-        CHECK(out.orders[0].distance.source == game::DistanceSource::Wheel);
+TEST_CASE("dials hazards: the 8 positions sing their hazard, attached or alone, centre cancels") {
+    const game::NoteMark marks[8] = {game::NoteMark::Crest,   game::NoteMark::Jump,
+                                     game::NoteMark::Caution, game::NoteMark::DontCut,
+                                     game::NoteMark::Bumps,   game::NoteMark::Rocks,
+                                     game::NoteMark::Narrows, game::NoteMark::AdverseCamber};
+    for (int i = 0; i < kHazardCount; ++i) {
+        CHECK(hazard_mark(i) == marks[i]);
+        CHECK(game::is_hazard(marks[i]));
+        for (const bool attach : {false, true}) {
+            CopilotDials d;
+            DialsInput hold;
+            hold.hazard = true;
+            float x, y;
+            vec_at(wheel_center_deg(kRing8Wheel, i), 0.9f, x, y);
+            const DialsOutput out = hold_pick_release(d, hold, x, y, attach);
+            REQUIRE(out.count == 1);
+            CHECK(same(out.orders[0],
+                       attach ? game::mark_order(marks[i]) : game::hazard_order(123.0, marks[i])));
+        }
     }
-    CHECK(game::wheel_distance(0).kind == game::DistanceKind::Link);
-    CHECK(game::wheel_distance(7).kind == game::DistanceKind::Over300);
-    CHECK(game::wheel_distance(3).metres == 80);
+    CopilotDials d;
+    DialsInput hold;
+    hold.hazard = true;
+    CHECK(hold_pick_release(d, hold, 0.0f, 0.0f).count == 0); // el centro cancela
+    CopilotDials lone;                                        // sin ancla ni nota: se dice
+    hold.analog = true;
+    hold.y = 1.0f;
+    frame(lone, hold, 0.0, false, false);
+    const DialsOutput none = frame(lone, DialsInput{}, 0.0, false, false);
+    CHECK(none.count == 0);
+    CHECK(none.no_anchor);
+}
+
+TEST_CASE("dials hazards: with another dial open it does not open, and the others do not open "
+          "with it open") {
+    const auto open_with = [](DialKind first) {
+        DialsInput in;
+        in.main_left = first == DialKind::Main;
+        in.secondary = first == DialKind::Secondary;
+        in.hazard = first == DialKind::Hazard;
+        in.distance = first == DialKind::Distance;
+        return in;
+    };
+    for (const DialKind first : {DialKind::Main, DialKind::Secondary, DialKind::Distance}) {
+        CopilotDials d;
+        DialsInput in = open_with(first);
+        frame(d, in);
+        in.hazard = true;
+        frame(d, in);
+        CHECK(d.view().open == first);
+    }
+    CopilotDials d;
+    DialsInput in = open_with(DialKind::Hazard);
+    frame(d, in);
+    in.main_left = true;
+    in.secondary = true;
+    in.distance = true;
+    frame(d, in);
+    CHECK(d.view().open == DialKind::Hazard);
+}
+
+TEST_CASE("dials distance: down to 0 is sung as y, up from 0 gives 10, no touch sings 50") {
+    DistanceCounter c;
+    for (int i = 0; i < 5; ++i) {
+        c.update(-1, kDt);
+        c.update(0, kDt);
+    }
+    CHECK(c.metres() == 0);
+    CHECK(distance_label(c.metres()) == "y");
+    CHECK(distance_label(50) == "50 m");
+    c.update(-1, kDt); // no baja de 0
+    c.update(0, kDt);
+    CHECK(c.metres() == 0);
+    const game::NoteOrder order = game::distance_order(game::counter_distance(c.sing()));
+    CHECK(game::distance_text(order.distance) == "y");
+    CHECK(order.distance.metres == 0);
+    CHECK(c.metres() == 50);
+    DistanceCounter z;
+    for (int i = 0; i < 5; ++i) {
+        z.update(-1, kDt);
+        z.update(0, kDt);
+    }
+    z.update(1, kDt);
+    CHECK(z.metres() == 10);
+    // Sin tocar [−] ni [+]: soltar el dial canta 50.
+    CopilotDials d;
+    DialsInput hold;
+    hold.distance = true;
+    frame(d, hold);
+    frame(d, hold);
+    const DialsOutput out = frame(d, DialsInput{});
+    REQUIRE(out.count == 1);
+    CHECK(same(out.orders[0], game::distance_order(game::counter_distance(50))));
+    CHECK(out.orders[0].distance.source == game::DistanceSource::Counter);
 }
 
 TEST_CASE(
@@ -279,10 +359,6 @@ TEST_CASE("dials counter: never reads the car or the direction changes") {
         std::is_same_v<decltype(&DistanceCounter::update), void (DistanceCounter::*)(int, double)>);
     static_assert(std::is_same_v<decltype(&DistanceCounter::sing), int (DistanceCounter::*)()>);
     CopilotDials d;
-    DialsInput toggle;
-    toggle.toggle_form = true;
-    frame(d, toggle);
-    CHECK(d.form() == DistanceForm::Counter);
     DialsInput hold;
     hold.distance = true;
     hold.step_held = 1;
@@ -298,8 +374,6 @@ TEST_CASE("dials counter: never reads the car or the direction changes") {
     CHECK(same(out.orders[0], game::distance_order(game::counter_distance(70))));
     CHECK(out.orders[0].distance.source == game::DistanceSource::Counter);
     CHECK(d.view().counter_m == 50); // vuelve a 50
-    // Con la forma «contador» las mismas órdenes de la rueda ya no salen de la rueda.
-    CHECK(d.view().form == DistanceForm::Counter);
 }
 
 TEST_CASE("dials erase: short press and 1 s hold give two different orders, never both") {
@@ -330,7 +404,7 @@ TEST_CASE("dials erase: short press and 1 s hold give two different orders, neve
         const DialsOutput released = frame(d, DialsInput{}); // soltar tras vaciar: nada más
         CHECK(released.count == 0);
         REQUIRE(orders.size() == 1);
-        CHECK(same(orders[0], game::clear_pending_order()));
+        CHECK(same(orders[0], game::clear_all_order()));
     }
 }
 
@@ -367,28 +441,28 @@ TEST_CASE("dials input: trigger hysteresis and the first shoulder wins") {
     PadState pad;
     pad.active = true;
     pad.dial_secondary = 0.6f;
-    CHECK(m.map(pad, DistanceForm::Wheel).secondary);
+    CHECK(m.map(pad).secondary);
     for (int i = 0; i < 20; ++i) {
         pad.dial_secondary = i % 2 == 0 ? 0.35f : 0.45f; // ronda el umbral
-        CHECK(m.map(pad, DistanceForm::Wheel).secondary);
+        CHECK(m.map(pad).secondary);
     }
     pad.dial_secondary = 0.2f;
-    CHECK_FALSE(m.map(pad, DistanceForm::Wheel).secondary);
+    CHECK_FALSE(m.map(pad).secondary);
     pad.dial_secondary = 0.4f; // cerrado: abrir exige 0,5
-    CHECK_FALSE(m.map(pad, DistanceForm::Wheel).secondary);
+    CHECK_FALSE(m.map(pad).secondary);
 
     PadDialMapper s;
     PadState sh;
     sh.active = true;
     sh.shoulder_right = true;
-    DialsInput a = s.map(sh, DistanceForm::Wheel);
+    DialsInput a = s.map(sh);
     CHECK(a.main_right);
     sh.shoulder_left = true; // el segundo no hace nada hasta soltar
-    a = s.map(sh, DistanceForm::Wheel);
+    a = s.map(sh);
     CHECK(a.main_right);
     CHECK_FALSE(a.main_left);
     sh.shoulder_right = false;
-    a = s.map(sh, DistanceForm::Wheel);
+    a = s.map(sh);
     CHECK(a.main_left);
 }
 
@@ -422,31 +496,14 @@ struct Rig {
         }
     }
     void pad(const PadState& s) {
-        take(pad_o, pad_d.update(pad_m.map(s, pad_d.form()), kDt, 123.0, true, false));
+        take(pad_o, pad_d.update(pad_m.map(s), kDt, 123.0, true, false));
     }
     void mouse(MouseDialReading r) {
         r.enabled = true;
-        take(mouse_o, mouse_d.update(mouse_m.map(r, g, mouse_d.form()), kDt, 123.0, true, false));
+        take(mouse_o, mouse_d.update(mouse_m.map(r, g), kDt, 123.0, true, false));
     }
     void keys(const KeyDialReading& r) {
-        take(key_o, key_d.update(dials_from_keys(r, key_d.form()), kDt, 123.0, true, false));
-    }
-    void toggle_form() {
-        PadState p;
-        p.active = true;
-        p.back = true;
-        pad(p);
-        p.back = false;
-        pad(p);
-        MouseDialReading r;
-        r.left_pressed = r.left_down = true;
-        r.x = g.form_button.x + 1;
-        r.y = g.form_button.y + 1;
-        mouse(r);
-        mouse(MouseDialReading{});
-        KeyDialReading k;
-        k.form_pressed = true;
-        keys(k);
+        take(key_o, key_d.update(dials_from_keys(r), kDt, 123.0, true, false));
     }
 };
 
@@ -516,13 +573,13 @@ TEST_CASE("dials input: the same orders come out with pad, mouse and keyboard") 
         CHECK(same(r.key_o[0],
                    game::corner_order(123.0, game::NoteGrade::Hairpin, game::NoteSide::Left)));
     }
-    // Secundario «se abre» y distancia «100» de la rueda.
+    // Secundario «se abre».
     {
         Rig r;
         PadState p = pad_state(r);
         p.dial_secondary = 1.0f;
         float x, y;
-        vec_at(wheel_center_deg(kRing8Wheel, 4), 0.9f, x, y);
+        vec_at(wheel_center_deg(kSecondaryWheel, 1), 0.9f, x, y);
         p.pick_x = x;
         p.pick_y = y;
         r.pad(p);
@@ -533,7 +590,7 @@ TEST_CASE("dials input: the same orders come out with pad, mouse and keyboard") 
         m.x = r.g.secondary.cx;
         m.y = r.g.secondary.cy;
         r.mouse(m);
-        const DialPoint t = dial_item_point(r.g.secondary, kRing8Wheel, 4, 1, 0.8f);
+        const DialPoint t = dial_item_point(r.g.secondary, kSecondaryWheel, 1, 1, 0.8f);
         m.left_pressed = false;
         m.x = t.x;
         m.y = t.y;
@@ -542,11 +599,47 @@ TEST_CASE("dials input: the same orders come out with pad, mouse and keyboard") 
         KeyDialReading k;
         k.secondary = true;
         r.keys(k);
-        k.number_pressed[4] = true; // tecla 5 = posición 4
+        k.number_pressed[1] = true; // tecla 2 = posición 1
         r.keys(k);
         r.keys(KeyDialReading{});
         const game::NoteOrder want = game::mark_order(game::NoteMark::Opens);
-        // Con `attach` falso solo el peligro cambia: «se abre» es un modificador.
+        REQUIRE(r.pad_o.size() == 1);
+        REQUIRE(r.mouse_o.size() == 1);
+        REQUIRE(r.key_o.size() == 1);
+        CHECK(same(r.pad_o[0], want));
+        CHECK(same(r.mouse_o[0], want));
+        CHECK(same(r.key_o[0], want));
+    }
+    // Peligros: cada una de las 8 posiciones, solos o a la última nota, con las tres entradas.
+    for (int i = 0; i < kHazardCount; ++i) {
+        Rig r;
+        PadState p = pad_state(r);
+        p.dial_hazard = true; // Sur es un botón: abre sin histéresis
+        float x, y;
+        vec_at(wheel_center_deg(kRing8Wheel, i), 0.9f, x, y);
+        p.pick_x = x;
+        p.pick_y = y;
+        r.pad(p);
+        r.pad(p);
+        r.pad(pad_state(r));
+        MouseDialReading m;
+        m.left_pressed = m.left_down = true;
+        m.x = r.g.hazard.cx;
+        m.y = r.g.hazard.cy;
+        r.mouse(m);
+        const DialPoint t = dial_item_point(r.g.hazard, kRing8Wheel, i, 1, 0.8f);
+        m.left_pressed = false;
+        m.x = t.x;
+        m.y = t.y;
+        r.mouse(m);
+        r.mouse(MouseDialReading{});
+        KeyDialReading k;
+        k.hazard = true;
+        r.keys(k);
+        k.number_pressed[static_cast<std::size_t>(i)] = true;
+        r.keys(k);
+        r.keys(KeyDialReading{});
+        const game::NoteOrder want = game::hazard_order(123.0, hazard_mark(i));
         REQUIRE(r.pad_o.size() == 1);
         REQUIRE(r.mouse_o.size() == 1);
         REQUIRE(r.key_o.size() == 1);
@@ -557,10 +650,6 @@ TEST_CASE("dials input: the same orders come out with pad, mouse and keyboard") 
     // Contador: 80 m (tres veces [+]) y cantar.
     {
         Rig r;
-        r.toggle_form();
-        REQUIRE(r.pad_d.form() == DistanceForm::Counter);
-        REQUIRE(r.mouse_d.form() == DistanceForm::Counter);
-        REQUIRE(r.key_d.form() == DistanceForm::Counter);
         PadState p = pad_state(r);
         p.dial_distance = 1.0f;
         for (int i = 0; i < 3; ++i) {
@@ -594,6 +683,76 @@ TEST_CASE("dials input: the same orders come out with pad, mouse and keyboard") 
         }
         r.keys(KeyDialReading{});
         const game::NoteOrder want = game::distance_order(game::counter_distance(80));
+        REQUIRE(r.pad_o.size() == 1);
+        REQUIRE(r.mouse_o.size() == 1);
+        REQUIRE(r.key_o.size() == 1);
+        CHECK(same(r.pad_o[0], want));
+        CHECK(same(r.mouse_o[0], want));
+        CHECK(same(r.key_o[0], want));
+    }
+    // Contador: de 50 a 0 con [-] (5 pasos) canta «y»; soltar sin tocar canta 50. Tres entradas.
+    {
+        Rig r;
+        PadState p = pad_state(r);
+        p.dial_distance = 1.0f;
+        for (int i = 0; i < 5; ++i) {
+            p.dpad_left = true;
+            r.pad(p);
+            p.dpad_left = false;
+            r.pad(p);
+        }
+        r.pad(pad_state(r));
+        for (int i = 0; i < 5; ++i) {
+            MouseDialReading m;
+            m.left_pressed = m.left_down = true;
+            m.x = r.g.counter.minus.x + 1;
+            m.y = r.g.counter.minus.y + 1;
+            r.mouse(m);
+            r.mouse(MouseDialReading{});
+        }
+        MouseDialReading sing;
+        sing.left_pressed = sing.left_down = true;
+        sing.x = r.g.counter.sing.x + 1;
+        sing.y = r.g.counter.sing.y + 1;
+        r.mouse(sing);
+        r.mouse(MouseDialReading{});
+        KeyDialReading k;
+        k.distance = true;
+        for (int i = 0; i < 5; ++i) {
+            k.left = true;
+            r.keys(k);
+            k.left = false;
+            r.keys(k);
+        }
+        r.keys(KeyDialReading{});
+        const game::NoteOrder want = game::distance_order(game::counter_distance(0));
+        REQUIRE(r.pad_o.size() == 1);
+        REQUIRE(r.mouse_o.size() == 1);
+        REQUIRE(r.key_o.size() == 1);
+        CHECK(same(r.pad_o[0], want));
+        CHECK(same(r.mouse_o[0], want));
+        CHECK(same(r.key_o[0], want));
+        CHECK(game::distance_text(r.pad_o[0].distance) == "y");
+    }
+    {
+        // Sin tocar [-] ni [+]: el mando y el teclado cantan 50 al soltar; el ratón, con [cantar].
+        Rig r;
+        PadState p = pad_state(r);
+        p.dial_distance = 1.0f;
+        r.pad(p);
+        r.pad(p);
+        r.pad(pad_state(r));
+        MouseDialReading sing;
+        sing.left_pressed = sing.left_down = true;
+        sing.x = r.g.counter.sing.x + 1;
+        sing.y = r.g.counter.sing.y + 1;
+        r.mouse(sing);
+        r.mouse(MouseDialReading{});
+        KeyDialReading k;
+        k.distance = true;
+        r.keys(k);
+        r.keys(KeyDialReading{});
+        const game::NoteOrder want = game::distance_order(game::counter_distance(50));
         REQUIRE(r.pad_o.size() == 1);
         REQUIRE(r.mouse_o.size() == 1);
         REQUIRE(r.key_o.size() == 1);
@@ -636,7 +795,7 @@ TEST_CASE("dials input: a click on the road is not a click on a dial") {
     const UiRect& tablet = layout.rect(Layer::Tablet);
     m.x = tablet.x + tablet.w / 2;
     m.y = tablet.y + tablet.h / 3;
-    const DialsInput in = r.mouse_m.map(m, r.g, DistanceForm::Wheel);
+    const DialsInput in = r.mouse_m.map(m, r.g);
     CHECK_FALSE(in.main_left);
     CHECK_FALSE(in.main_right);
     CHECK_FALSE(in.secondary);
@@ -784,7 +943,7 @@ TEST_CASE("dials layout: everything fits in its column, nothing overlaps, the te
         REQUIRE(right.w > 0);
         CHECK(g.main.r >= 8);
         CHECK(g.secondary.r >= 8);
-        CHECK(g.distance.r >= 8);
+        CHECK(g.hazard.r >= 8);
         // Izquierda.
         const UiRect left_parts[] = {g.side_label, box(g.main), g.erase, g.last_line,
                                      g.pending_line};
@@ -794,12 +953,14 @@ TEST_CASE("dials layout: everything fits in its column, nothing overlaps, the te
                 CHECK_FALSE(overlaps(left_parts[i], left_parts[j]));
             }
         }
-        // Derecha: la rueda de distancias y el contador comparten sitio (solo se ve una).
-        const UiRect right_parts[] = {g.form_button, g.secondary_title, box(g.secondary),
-                                      g.distance_title, box(g.distance)};
-        for (std::size_t i = 0; i < 5; ++i) {
+        // Derecha: tres bloques, el secundario, los peligros y el contador.
+        const UiRect right_parts[] = {g.secondary_title, box(g.secondary), g.hazard_title,
+                                      box(g.hazard),     g.distance_title, g.counter.display,
+                                      g.counter.minus,   g.counter.plus,   g.counter.sing};
+        constexpr std::size_t kRightParts = 9;
+        for (std::size_t i = 0; i < kRightParts; ++i) {
             CHECK(within(right, right_parts[i]));
-            for (std::size_t j = i + 1; j < 5; ++j) {
+            for (std::size_t j = i + 1; j < kRightParts; ++j) {
                 CHECK_FALSE(overlaps(right_parts[i], right_parts[j]));
             }
         }
@@ -807,23 +968,18 @@ TEST_CASE("dials layout: everything fits in its column, nothing overlaps, the te
                                   g.counter.sing};
         for (std::size_t i = 0; i < 4; ++i) {
             CHECK(within(right, counter[i]));
-            CHECK_FALSE(overlaps(counter[i], g.distance_title));
-            CHECK_FALSE(overlaps(counter[i], box(g.secondary)));
-            for (std::size_t j = i + 1; j < 4; ++j) {
-                CHECK_FALSE(overlaps(counter[i], counter[j]));
-            }
         }
         // Los textos fijos caben a lo ancho de su sitio (con la fuente de la pantalla); las líneas
         // de «última» y «pendientes» se recortan con «...» (text_fit) si la nota es larga.
         const int font = layout.m.font;
-        CHECK(text_width("dist.: contador", font) <= g.form_button.w);
-        CHECK(text_width("peligros y marcas", font) <= g.secondary_title.w);
-        CHECK(text_width("distancia (contador)", font) <= g.distance_title.w);
+        CHECK(text_width("marcas", font) <= g.secondary_title.w);
+        CHECK(text_width("distancia", font) <= g.distance_title.w);
         CHECK(text_width("pendientes: 888", font) <= g.pending_line.w);
         CHECK(text_width("cantar", font) <= g.counter.sing.w);
         CHECK(text_width("vaciando...", font) <= g.erase.w);
-        for (const char* label : {"cresta", "salto", "cuidado", "cierra", "abre", "no cort.",
-                                  "larga", "y", "300+", "100", "150"}) {
+        CHECK(text_width("peligros", font) <= g.hazard_title.w);
+        CHECK(text_width("990 m", layout.m.big_font) <= g.counter.display.w);
+        for (const char* label : {"cierra", "abre", "larga"}) {
             CHECK(text_width(label, font) <= right.w - 2);
         }
     }
@@ -898,7 +1054,7 @@ TEST_CASE("dials host: the notes session applies, logs and publishes what the co
     CHECK(copilot.send_note_order(game::erase_last_order()));
     CHECK(copilot.send_note_order(
         game::corner_order(300.0, game::NoteGrade::G2, game::NoteSide::Left)));
-    CHECK(copilot.send_note_order(game::distance_order(game::wheel_distance(3))));
+    CHECK(copilot.send_note_order(game::distance_order(game::counter_distance(80))));
     int applied = 0;
     REQUIRE(pump(host, copilot, [&] {
         applied += session.pump(host, 777, 10.0);
@@ -919,7 +1075,7 @@ TEST_CASE("dials host: the notes session applies, logs and publishes what the co
         log = text.str();
     }
     CHECK(log.find("contador") != std::string::npos);
-    CHECK(log.find("rueda") != std::string::npos);
+    CHECK(log.find("rueda") == std::string::npos);
     CHECK(log.find("4 derecha") != std::string::npos);
     CHECK(log.find("777,") != std::string::npos);
 
@@ -951,7 +1107,7 @@ TEST_CASE("dials: the logic of a full frame is cheap (measured)") {
     int orders = 0;
     for (int i = 0; i < kFrames; ++i) {
         p.shoulder_right = (i / 30) % 2 == 0;
-        orders += d.update(m.map(p, DistanceForm::Wheel), kDt, 10.0, true, false).count;
+        orders += d.update(m.map(p), kDt, 10.0, true, false).count;
     }
     const double per_frame_us =
         std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() /

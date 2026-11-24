@@ -25,8 +25,8 @@ enum class CopilotAction : std::uint8_t {
     Camera,        // Tab o R3: la cámara de la ventana del copiloto (la del conductor es Back)
     CursorDefault, // Inicio o L3: el cursor vuelve al siguiente cambio de dirección sin nota
     // Los diales (lote 7): ← y → mantenidas abren el principal por su lado; S, el secundario; D, la
-    // distancia; 1–8 eligen (el 7 es la H con el principal abierto); Retroceso borra; F cambia la
-    // forma de la distancia.
+    // distancia; P, los peligros (Sur en el mando); 1–8 eligen (el 7 es la H con el principal
+    // abierto); Retroceso borra.
     DialLeft,
     DialRight,
     DialSecondary,
@@ -40,7 +40,7 @@ enum class CopilotAction : std::uint8_t {
     Pick7,
     Pick8,
     Erase,
-    DistanceForm,
+    DialHazard,
     Count,
 };
 
