@@ -41,7 +41,7 @@ Plataforma
 └── Recursos          glTF low-poly, datos
 ```
 
-**Notas (lotes 7 y 8).** `game/notes`: modelo de nota, órdenes y cola del host (puro, sin red). Peligros (8: cresta, salto, cuidado, no cortes, baches, piedras, se estrecha, contraperalte) y modificadores (se cierra, se abre, larga) como bits de un u16; distancia ninguna o metros de 0 a 990 de 10 en 10, con 0 = «y». La cola es de 256 y de tamaño fijo: llena, una curva o un peligro echa la nota que llegó primero (por llegada, no por ancla); «vaciar» quita todas, también las pasadas por el coche. `net/notes_wire`: protocolo 5 (orden de 14 B; estado de notas 26 + 4·n B). `io/notes_log`: registro de notas por pasada (`format=2`; CSV UTF-8 con BOM; columnas `step,order,result,note_id,anchor_s,note,distance,distance_source,real_distance_m,car_s,erased`). Las notas no entran en el .rrec, en `state_hash()` ni en la telemetría.
+**Notas (lotes 7 y 8).** `game/notes`: modelo de nota, órdenes y cola del host (puro, sin red). Peligros (8: cresta, salto, cuidado, no cortes, baches, piedras, se estrecha, contraperalte) y modificadores (se cierra, se abre, larga) como bits de un u16; distancia ninguna o metros de 0 a 990 de 10 en 10, con 0 = «y». La cola es de 256 y de tamaño fijo: llena, una curva o un peligro echa la nota que llegó primero (por llegada, no por ancla); «vaciar» quita todas, también las pasadas por el coche. `net/notes_wire`: protocolo 5 (orden de 14 B; estado de notas 26 + 4·n B). `io/notes_log`: registro de notas por pasada (`format=2`; CSV UTF-8 con BOM; columnas `step,order,result,note_id,anchor_s,note,distance,distance_source,real_distance_m,car_s,erased`). Las notas no entran en el .rrec, en `state_hash()` ni en la telemetría. Iconos de las marcas: `platform/note_icons` da, para cada `NoteMark`, los triángulos 2D antihorarios en la caja unidad; el panel del salpicadero y la rueda de peligros del copiloto los comparten. La forma de la distancia sigue en la red hasta `notas-2-compat`.
 
 La simulación no depende del render ni del audio. Lo que se dibuja o suena lee el estado de la simulación, nunca al revés.
 
@@ -405,7 +405,7 @@ La ceguera se calcula con geometría y el conductor ve el render; las dos cosas 
 | Mensaje | Sentido | Canal | Frecuencia |
 | --- | --- | --- | --- |
 | Estado del coche (paso, posición, rotación, velocidad, suspensiones, superficies, marcha, RPM, dirección aplicada, presión del turbo, contador de recolocaciones) | Host → otro | No fiable | 30 Hz |
-| Orden de nota (14 B: tipo, generación, clase, ancla `s` en mm, grado, lado, marca, clase de distancia, metros, forma de la distancia). Clases: curva, peligro solo, modificador, distancia, borrar la última, vaciar las pendientes | Copiloto → host | Fiable | Evento |
+| Orden de nota (14 B: tipo, generación, clase, ancla `s` en mm, grado, lado, marca, clase de distancia, metros, forma de la distancia). Clases: curva, peligro solo, modificador, distancia, borrar la última, vaciar todas | Copiloto → host | Fiable | Evento |
 | Estado de las notas (25 + 4·n B: generación, revisión, resultado de la última orden, la última nota, anclas de todas las notas en mm) | Host → copiloto | Fiable | Cuando cambia la cola |
 | Pedir acción / confirmar acción (paso de inicio y fin) | Ambos | Fiable | Evento |
 | Cambio de host | Ambos | Fiable | Evento |

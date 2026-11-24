@@ -157,6 +157,8 @@ Evolución de los tests: 14 → 28 → 39 → 42 → 63 → 82 → 92.
 
 **Controles (lote 8).** La cámara se parte en dos filas (Tab · Back del conductor, Tab · R3 del copiloto) porque Back ya es la forma de la distancia en el copiloto. `<>` no la tiene raylib 6.0: se lee con `SDL_AddEventWatch` sobre `SDL_SCANCODE_NONUSBACKSLASH`.
 
+**Diales-2 (lote 8).** La fila de iconos del panel medía 9 px a 1280×720 con el asiento peor y se subió a 14 px; el número bajó de 44 a 33 px (mínimo 28). Si Lucas pide más tamaño, el siguiente paso es subir `kPanelHeightScale`.
+
 **2026-11-18, `irregularidad-b`.** La carretera de tierra que «se siente» sale casi entera de la banda media de 8–20 m: en este modelo la carretera solo empuja por el muelle (sin masa no suspendida y con el amortiguador sobre la carrocería), así que lo corto —baches, tabla de lavar, roderas— llega a la rueda y al neumático pero casi no mueve la carrocería por encima de 1 Hz. Y el límite por la aceleración vertical a v_ref pone un tope a esa banda que no depende de la velocidad: el mal estado, más rápido, no puede vibrar el doble que la grava. Si se quiere, hay dos caminos: un a_v propio del mal estado, o masa no suspendida (2.10), que haría que lo corto sí se notara.
 
 ---
