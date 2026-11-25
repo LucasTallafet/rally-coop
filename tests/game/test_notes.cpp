@@ -567,20 +567,11 @@ TEST_CASE("notes: distance is 0 (y) or 10 to 990 metres in tens, the rest is rej
     CHECK_FALSE(valid(counter_distance(85)));
 }
 
-// compat lote 8: diales-2 deja de usarlo; lo borra un arreglo de juego. Un solo caso con todo lo
-// que sobrevive solo por la rueda.
-TEST_CASE("notes compat: the wheel gives tens of metres, y and 300") {
-    const char* const wheel[8] = {"y", "30", "50", "80", "100", "150", "200", "300"};
-    const int metres[8] = {0, 30, 50, 80, 100, 150, 200, 300};
-    for (int i = 0; i < 8; ++i) {
-        const NoteDistance d = wheel_distance(i);
-        CHECK(valid(d));
-        CHECK(d.kind == DistanceKind::Metres);
-        CHECK(d.metres == metres[i]);
-        CHECK(d.source == DistanceSource::Wheel);
-        CHECK(distance_text(d) == wheel[i]);
-    }
-    CHECK(clear_all_order() == clear_all_order());
+TEST_CASE("notes: a distance source above the counter is rejected") {
+    NoteDistance d = counter_distance(30);
+    CHECK(valid(d));
+    d.source = static_cast<DistanceSource>(2); // la rueda del lote 7
+    CHECK_FALSE(valid(d));
 }
 
 TEST_CASE("notes: applying orders and asking the queue make no allocations") {
