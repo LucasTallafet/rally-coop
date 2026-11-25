@@ -159,6 +159,8 @@ void update_gearbox(const CarData& car, const GearboxInput& in, DrivetrainState&
     }
     const int gear = state.gear;
     const float speed = in.drive_speed;
+    // Muy despacio, hacia delante o hacia atrás: deja N → R y, en automático, 1ª → N.
+    const bool slow = in.body_speed < kReverseEngageSpeed;
 
     // Botones (regla D4): caja R – N – 1ª … 5ª en los dos modos.
     if (in.shift_up && !in.shift_down) {
@@ -175,13 +177,13 @@ void update_gearbox(const CarData& car, const GearboxInput& in, DrivetrainState&
     }
     if (in.shift_down && !in.shift_up) {
         if (gear == kNeutralGear) {
-            if (in.stopped) {
+            if (slow) {
                 request_shift(car, kReverseGear, state);
             }
         } else if (gear >= 1) {
             if (in.mode == GearboxMode::Automatic) {
-                // En automático, bajar solo sirve parado: a N.
-                if (in.stopped) {
+                // En automático, bajar solo sirve muy despacio: a N.
+                if (slow) {
                     request_shift(car, kNeutralGear, state);
                 }
             } else if (gear == 1) {

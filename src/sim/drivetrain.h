@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 
 namespace rally::sim {
 
@@ -78,8 +79,14 @@ enum class ClutchMode : std::uint8_t { Launch = 0, Closed = 1 };
 inline constexpr int kReverseGear = -1;
 inline constexpr int kNeutralGear = 0;
 
-// Por debajo de esta velocidad (2 km/h) el coche está parado para la caja (D4).
+// Por debajo de esta velocidad (2 km/h) el coche está parado para las acciones (src/game,
+// `car = stopped`). La caja ya no la usa: usa kReverseEngageSpeed.
 inline constexpr float kGearStopSpeed = 2.0f / 3.6f;
+
+// Por debajo de esta velocidad (6 km/h, |v| del cuerpo, hacia delante o hacia atrás) la caja deja
+// bajar de N a R en los dos modos y, en automático, de 1ª a N (D4; `05`, «Marcha atrás»,
+// 2026-11-16). Valor de partida, sin medir: lo que Lucas llama «muy despacio».
+inline constexpr float kReverseEngageSpeed = 6.0f / 3.6f;
 
 // Estado del tren motriz (SaveState del controlador). Construir y recolocar: drivetrain_reset.
 struct DrivetrainState {
@@ -136,7 +143,9 @@ struct GearboxInput {
     bool shift_up = false;
     bool shift_down = false;
     float throttle = 0.0f;
-    bool stopped = false;     // |v| < kGearStopSpeed
+    // m/s: |v| del cuerpo (3D). Por defecto, infinito: en marcha (ni N → R ni, en automático,
+    // 1ª → N), como el `stopped = false` de antes.
+    float body_speed = std::numeric_limits<float>::infinity();
     bool drifting = false;    // |β| sobre drift_angle (automático)
     float drive_speed = 0.0f; // rad/s: Σ s_i·ω_i, el giro a la entrada de los diferenciales
 };

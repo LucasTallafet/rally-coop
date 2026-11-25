@@ -11,7 +11,8 @@ namespace rally::sim {
 // Versiones: 1 (tarea 2.1, la caja controlada); 2 (tarea 2.4, el coche); 3 (tarea 2.5, el
 // neumático); 4 (tarea 2.5b, ayuda de dirección y velocidades de las manos); 5 (tarea 2.6,
 // motor, turbo, embrague, caja y diferenciales); 6 (irregularidad-b, lote 8: la parte B de la capa
-// de irregularidad, que la rueda nota en los tramos con las líneas nuevas).
-inline constexpr std::uint32_t kSimVersion = 6;
+// de irregularidad, que la rueda nota en los tramos con las líneas nuevas); 7 (marcha-atras,
+// lote 8: N → R y, en automático, 1ª → N por debajo de 6 km/h en lugar de 2).
+inline constexpr std::uint32_t kSimVersion = 7;
 
 } // namespace rally::sim
