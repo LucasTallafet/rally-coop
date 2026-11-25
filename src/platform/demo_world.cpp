@@ -95,21 +95,11 @@ bool read_golden_recording(const std::string& path, io::Recording& recording, st
 }
 
 std::string find_data_file(const std::string& relative) {
-    std::error_code error;
-    std::filesystem::path folder = std::filesystem::path(GetApplicationDirectory());
-    for (int up = 0; up < 8 && !folder.empty(); ++up) {
-        const std::filesystem::path candidate = folder / utf8_path(relative);
-        if (std::filesystem::exists(candidate, error)) {
-            const std::u8string text = candidate.u8string();
-            return std::string(text.begin(), text.end());
-        }
-        const std::filesystem::path parent = folder.parent_path();
-        if (parent == folder) {
-            break;
-        }
-        folder = parent;
-    }
-    return {};
+    return find_upwards(GetApplicationDirectory(), relative);
+}
+
+std::string resolve_data_arg(const std::string& arg) {
+    return resolve_data_path(arg, GetApplicationDirectory());
 }
 
 std::string default_car_path() { return find_data_file("data/cars/mid_awd_turbo.car"); }

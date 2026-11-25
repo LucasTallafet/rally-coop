@@ -167,19 +167,6 @@ TEST_CASE("notes_log: an order on a full queue drops the first note and is logge
     CHECK(row == "6,distancia,no valida,,,,991,contador,,1.000,0\n");
 }
 
-// compat lote 8: diales-2 deja de usarlo; lo borra un arreglo de juego.
-TEST_CASE("notes_log compat: the wheel form is written as rueda") {
-    const std::vector<DirectionChange> c = lazadas_changes();
-    NoteQueue q;
-    q.reset(1077.7);
-    q.apply(corner_order(c[0].s_start, NoteGrade::G4, NoteSide::Right), 0.0);
-    const NoteOrder o = distance_order(wheel_distance(0));
-    std::string row;
-    append_notes_log_row(2, 0.0, o, q.apply(o, 0.0), c, row);
-    CHECK(row ==
-          "2,distancia,ok,1," + fixed3(c[0].s_start) + ",4 derecha,y,rueda,140.000,0.000,0\n");
-}
-
 TEST_CASE("notes_log: the file cannot be created in a place that does not exist") {
     NotesLog log;
     std::string error;

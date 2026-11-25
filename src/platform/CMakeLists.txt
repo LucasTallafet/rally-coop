@@ -13,11 +13,11 @@ add_library(rally_loop STATIC
     body_shake.cpp
     button_latch.cpp
     cabin_volume.cpp
+    data_path.cpp
     near_ring.cpp
     stage_checked.cpp
     stage_chunks.cpp
     stage_mesh.cpp
-    stage_near.cpp
     stage_surface.cpp
     camera_space.cpp
     car_feedback.cpp

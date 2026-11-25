@@ -15,6 +15,7 @@ rally_add_test_executable(rally_tests_platform
     test_copilot_dials.cpp
     test_dial_keys.cpp
     test_copilot_seat.cpp
+    test_data_path.cpp
     test_debug_lines.cpp
     test_fixed_step_clock.cpp
     test_forest_layout.cpp
@@ -25,6 +26,7 @@ rally_add_test_executable(rally_tests_platform
     test_interpolation.cpp
     test_keys.cpp
     test_mouse_steer.cpp
+    test_near_ring.cpp
     test_note_beeps.cpp
     test_note_icons.cpp
     test_note_panel.cpp

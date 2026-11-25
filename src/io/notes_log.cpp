@@ -75,8 +75,6 @@ const char* source_text(game::DistanceSource source) {
     switch (source) {
     case game::DistanceSource::None:
         return "";
-    case game::DistanceSource::Wheel:
-        return "rueda";
     case game::DistanceSource::Counter:
         return "contador";
     }
