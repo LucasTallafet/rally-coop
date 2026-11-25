@@ -132,14 +132,14 @@ int main(int argc, char** argv) {
             // Con --tramo <archivo> (en cualquier posición de la línea) mide ese tramo.
             for (int k = 1; k + 1 < argc; ++k) {
                 if (std::strcmp(argv[k], "--tramo") == 0) {
-                    demo.set_stage_bench_path(argv[k + 1]);
+                    demo.set_stage_bench_path(rally::platform::resolve_data_arg(argv[k + 1]));
                 }
             }
             demo.start_stage_bench();
         } else if (std::strcmp(argv[i], "--stage-shot") == 0 && i + 6 < argc && !bench) {
             // Diagnóstico del dibujo del tramo (bordes-dibujo): --stage-shot <x> <y> <z> <rumbo°>
             // <cabeceo°> <salida.png> [--stage-layers <máscara>]: una captura de lazadas desde ese
-            // ojo y fuera. Capas: 1 rejilla cercana, 2 núcleo, 4 baldosas, 8 líneas.
+            // ojo y fuera. Capas: 2 núcleo, 4 baldosas, 8 líneas.
             rally::platform::DemoMeasure::StageShot shot;
             double* const values[5] = {&shot.eye.x, &shot.eye.y, &shot.eye.z, &shot.heading_deg,
                                        &shot.pitch_deg};
@@ -185,7 +185,7 @@ int main(int argc, char** argv) {
             if (bench_stage) {
                 ++i;
             } else {
-                demo.use_stage(argv[++i]);
+                demo.use_stage(rally::platform::resolve_data_arg(argv[++i]));
             }
         } else if (std::strcmp(argv[i], "--car") == 0 && i + 1 < argc) {
             ++i; // ya leído

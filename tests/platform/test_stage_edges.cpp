@@ -1,10 +1,8 @@
 #include "io/recording.h"
-#include "platform/near_field.h"
 #include "platform/stage_checked.h"
 #include "platform/stage_chunks.h"
 #include "platform/stage_look.h"
 #include "platform/stage_mesh.h"
-#include "platform/stage_near.h"
 #include "platform/stage_surface.h"
 #include "sim/jolt_runtime.h"
 #include "sim/pcg32.h"
@@ -35,7 +33,6 @@ namespace sim = rally::sim;
 namespace {
 
 constexpr double kNearRadius = 30.0;
-constexpr double kNearSpacing = 0.25;
 constexpr double kEdgeMargin = 0.05; // m: más cerca de un borde no se exige
 
 struct Fixture {
@@ -159,55 +156,6 @@ double color_error(const Rgb& a, const Rgb& b) {
 }
 
 } // namespace
-
-TEST_CASE("stage_edges: the near grid colour is not the colour of the top triangle at the edges "
-          "(measurement of the old drawing)") {
-    const Fixture& f = fixture();
-    const StageNearSampler sampler(f.track, *f.surface, f.noise);
-    const std::vector<Candidate> points = candidates(f);
-    REQUIRE(points.size() == 2000);
-    int wrong = 0;
-    int compared = 0;
-    for (const Candidate& c : points) {
-        // El color que da la rejilla: el de los tres vértices del triángulo de la malla que
-        // contiene el punto (diagonal a–c), interpolado como el shader.
-        const auto gx = static_cast<std::int64_t>(std::floor(c.x / kNearSpacing));
-        const auto gz = static_cast<std::int64_t>(std::floor(c.z / kNearSpacing));
-        const double u = c.x / kNearSpacing - static_cast<double>(gx);
-        const double v = c.z / kNearSpacing - static_cast<double>(gz);
-        struct Vertex {
-            std::int64_t i, j;
-            double w;
-        };
-        const std::array<Vertex, 3> tri =
-            u >= v ? std::array<Vertex, 3>{{{gx, gz, 1.0 - u},
-                                            {gx + 1, gz, u - v},
-                                            {gx + 1, gz + 1, v}}}
-                   : std::array<Vertex, 3>{
-                         {{gx, gz, 1.0 - v}, {gx, gz + 1, v - u}, {gx + 1, gz + 1, u}}};
-        Rgb blended{};
-        bool valid = true;
-        for (const Vertex& w : tri) {
-            const NearTexel t = sampler.cell(w.i, w.j, kNearSpacing);
-            valid = valid && t.valid > 0.5f;
-            const Rgb rgb = palette_rgb(static_cast<int>(t.surface));
-            for (std::size_t k = 0; k < 3; ++k) {
-                blended[k] += w.w * rgb[k];
-            }
-        }
-        if (!valid) {
-            continue;
-        }
-        ++compared;
-        if (color_error(blended, palette_rgb(c.index)) > 1.5) {
-            ++wrong;
-        }
-    }
-    MESSAGE("rejilla cercana de 0,25 m: ", wrong, " de ", compared,
-            " puntos a más de 5 cm de un borde con un color distinto del del triángulo de arriba");
-    // Si no falla, el test no mide los bordes.
-    CHECK(wrong > 0);
-}
 
 TEST_CASE("stage_edges: the colour the core mesh draws is the colour of the top triangle at every "
           "point near the eye") {

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "platform/data_path.h"
+
 #include <raylib.h>
 
 #include <chrono>
@@ -30,11 +32,6 @@ inline std::int64_t now_ns() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(
                std::chrono::steady_clock::now().time_since_epoch())
         .count();
-}
-
-// Ruta UTF-8 (raylib da la carpeta del exe en UTF-8).
-inline std::filesystem::path utf8_path(const std::string& text) {
-    return std::filesystem::path(std::u8string(text.begin(), text.end()));
 }
 
 inline std::string file_name(const std::string& path) {

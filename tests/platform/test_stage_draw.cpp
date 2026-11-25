@@ -1,12 +1,9 @@
 #include "io/recording.h"
 #include "new_counter.h"
-#include "platform/near_field.h"
-#include "platform/near_ring.h"
 #include "platform/stage_checked.h"
 #include "platform/stage_chunks.h"
 #include "platform/stage_look.h"
 #include "platform/stage_mesh.h"
-#include "platform/stage_near.h"
 #include "platform/stage_surface.h"
 #include "sim/jolt_runtime.h"
 #include "sim/pcg32.h"
@@ -33,10 +30,6 @@ using namespace rally::platform;
 namespace sim = rally::sim;
 
 namespace {
-
-constexpr double kNearRadius = 30.0;
-constexpr double kNearFadeStart = 27.0;
-constexpr double kNearSpacing = 0.25;
 
 // Se construye una sola vez para todos los tests del archivo (el ctest de Debug es lento).
 struct Fixture {
@@ -281,225 +274,24 @@ TEST_CASE("stage_draw: StageSurface gives the ground of Jolt (measurement)") {
     CHECK(compared > 2000);
 }
 
-TEST_CASE("stage_draw: the near grid height is the ground of Jolt plus the relief of the wheel "
-          "(measurement)") {
-    const Fixture& f = fixture();
-    const StageNearSampler sampler(f.track, *f.surface, f.noise);
-    const auto sample = [&](std::int64_t gx, std::int64_t gz) {
-        return sampler.cell(gx, gz, kNearSpacing);
-    };
-    sim::Pcg32 rng(0x7a3f2026ull, 11);
-    const double length = f.track.axis().length();
-    double sum = 0.0;
-    double worst = 0.0;
-    double worst_s = 0.0;
-    double worst_t = 0.0;
-    double worst_relief = 0.0;
-    double sum_query = 0.0;
-    double worst_query = 0.0;
-    int invalid = 0;
-    constexpr int kPoints = 1000;
-    for (int n = 0; n < kPoints; ++n) {
-        const double s = length * unit(rng);
-        const sim::StagePose pose = f.track.pose(s);
-        const double t = -(pose.half_width_left + 1.0) +
-                         (pose.half_width_left + pose.half_width_right + 2.0) * unit(rng);
-        const double x = pose.x + t * std::cos(pose.heading);
-        const double z = pose.z + t * std::sin(pose.heading);
-        // El ojo, dentro de la zona donde h no se desvanece.
-        const double angle = 6.283185307179586 * unit(rng);
-        const double distance = kNearFadeStart * unit(rng);
-        bool ok = false;
-        const double drawn = near_drawn_height(sample, kNearSpacing, kNearRadius, kNearFadeStart,
-                                               x + distance * std::cos(angle),
-                                               z + distance * std::sin(angle), x, z, ok);
-        const sim::GroundProbe probe = f.world.probe_ground(x, z);
-        if (!ok || !probe.hit) {
-            ++invalid;
-            continue;
-        }
-        const sim::StageReliefFrame frame = sim::stage_relief_frame(f.track, s, x, z);
-        const double relief = sim::stage_relief_height(frame, f.noise, frame.s, frame.t, x, z);
-        const double error = std::abs(drawn - (probe.y + relief));
-        sum += error;
-        if (error > worst) {
-            worst = error;
-            worst_s = s;
-            worst_t = t;
-            worst_relief = relief;
-        }
-        const StageHit mine = f.surface->query(x, z);
-        const double query_error = std::abs(drawn - (mine.y + relief));
-        sum_query += query_error;
-        worst_query = std::max(worst_query, query_error);
-    }
-    const int counted = kPoints - invalid;
-    CHECK(invalid == 0);
-    MESSAGE("altura dibujada frente a probe_ground + h de la rueda, ", counted, " puntos: media ",
-            1000.0 * sum / counted, " mm, máximo ", 1000.0 * worst, " mm en s = ", worst_s,
-            " m, t = ", worst_t, " m (h allí ", 1000.0 * worst_relief,
-            " mm); frente a StageSurface + h: media ", 1000.0 * sum_query / counted, " mm, máximo ",
-            1000.0 * worst_query, " mm");
-}
-
-TEST_CASE("stage_draw: the ring gives the same drawn height as the sampler and the vertex "
-          "height is texel plus faded relief") {
-    const Fixture& f = fixture();
-    const StageNearSampler sampler(f.track, *f.surface, f.noise);
-    NearRing ring(kNearRadius, kNearSpacing);
-    const sim::StagePose pose = f.track.pose(400.0);
-    const Vec3d eye{pose.x, pose.y + 1.1, pose.z};
-    const auto direct = [&](double x, double z) { return sampler.at(x, z); };
-    CHECK(ring.update(eye, direct) == ring.cells() * ring.cells());
-    const auto from_ring = [&](std::int64_t gx, std::int64_t gz) { return ring.texel(gx, gz); };
-    const auto from_sampler = [&](std::int64_t gx, std::int64_t gz) {
-        return sampler.cell(gx, gz, kNearSpacing);
-    };
-    sim::Pcg32 rng(0x99ull, 2);
-    int differences = 0;
-    double worst_vertex = 0.0;
-    for (int n = 0; n < 500; ++n) {
-        const double x = eye.x + 40.0 * (unit(rng) - 0.5);
-        const double z = eye.z + 40.0 * (unit(rng) - 0.5);
-        bool ok_a = false;
-        bool ok_b = false;
-        const double a = near_drawn_height(from_ring, kNearSpacing, kNearRadius, kNearFadeStart,
-                                           eye.x, eye.z, x, z, ok_a);
-        const double b = near_drawn_height(from_sampler, kNearSpacing, kNearRadius, kNearFadeStart,
-                                           eye.x, eye.z, x, z, ok_b);
-        if (ok_a != ok_b || (ok_a && a != b)) {
-            ++differences;
-        }
-        // En un vértice de la rejilla: texel + h × desvanecido.
-        const auto gx = static_cast<std::int64_t>(std::floor(x / kNearSpacing));
-        const auto gz = static_cast<std::int64_t>(std::floor(z / kNearSpacing));
-        const double vx = static_cast<double>(gx) * kNearSpacing;
-        const double vz = static_cast<double>(gz) * kNearSpacing;
-        const NearTexel texel = from_sampler(gx, gz);
-        bool ok_v = false;
-        const double at_vertex = near_drawn_height(from_ring, kNearSpacing, kNearRadius,
-                                                   kNearFadeStart, eye.x, eye.z, vx, vz, ok_v);
-        if (ok_v) {
-            const double fade =
-                near_fade(std::hypot(vx - eye.x, vz - eye.z), kNearFadeStart, kNearRadius);
-            worst_vertex = std::max(
-                worst_vertex, std::abs(at_vertex - (static_cast<double>(texel.height) +
-                                                    static_cast<double>(texel.micro) * fade)));
-        }
-    }
-    CHECK(differences == 0);
-    // Redondeo de la altura en float de la textura (las alturas de lazadas son de decenas de m).
-    CHECK(worst_vertex <= 1e-4 * 1e-2);
-}
-
-TEST_CASE("stage_draw: the step between the near grid and the far mesh at the edge of the radius "
-          "(measurement)") {
-    const Fixture& f = fixture();
-    const StageNearSampler sampler(f.track, *f.surface, f.noise);
-    const auto sample = [&](std::int64_t gx, std::int64_t gz) {
-        return sampler.cell(gx, gz, kNearSpacing);
-    };
-    sim::Pcg32 rng(0x51ab0de1ull, 3);
-    const double length = f.track.axis().length();
-    double worst = 0.0;
-    double worst_x = 0.0;
-    double worst_z = 0.0;
-    double sum = 0.0;
-    int counted = 0;
-    constexpr int kEyes = 120;
-    constexpr int kAngles = 72;
-    for (int n = 0; n < kEyes; ++n) {
-        const sim::StagePose pose = f.track.pose(length * unit(rng));
-        for (int a = 0; a < kAngles; ++a) {
-            const double angle = 6.283185307179586 * a / kAngles;
-            const double x = pose.x + kNearRadius * std::cos(angle);
-            const double z = pose.z + kNearRadius * std::sin(angle);
-            bool ok = false;
-            const double near_y = near_drawn_height(sample, kNearSpacing, kNearRadius,
-                                                    kNearFadeStart, pose.x, pose.z, x, z, ok);
-            const StageHit far_hit = f.surface->query(x, z);
-            if (!ok || !far_hit.valid) {
-                continue;
-            }
-            const double step = std::abs(near_y - far_hit.y);
-            sum += step;
-            ++counted;
-            if (step > worst) {
-                worst = step;
-                worst_x = x;
-                worst_z = z;
-            }
-        }
-    }
-    REQUIRE(counted > 1000);
-    MESSAGE("salto entre lo cercano y lo lejano a ", kNearRadius, " m, ", counted,
-            " puntos: media ", 1000.0 * sum / counted, " mm, máximo ", 1000.0 * worst, " mm en (",
-            worst_x, ", ", worst_z, ")");
-}
-
-TEST_CASE("stage_draw: choosing chunks and moving the ring do not allocate") {
+TEST_CASE("stage_draw: choosing chunks does not allocate") {
     const Fixture& f = fixture();
     const StageChunks chunks = StageChunks::build(f.ground);
     std::vector<int> core;
     std::vector<int> tiles;
     chunks.reserve_selection(core, tiles);
-    const StageNearSampler sampler(f.track, *f.surface, f.noise);
-    NearRing ring(kNearRadius, kNearSpacing);
-    const auto direct = [&](double x, double z) { return sampler.at(x, z); };
     const sim::StagePose pose = f.track.pose(300.0);
-    ring.update(Vec3d{pose.x, 0.0, pose.z}, direct); // primer llenado
     const std::uint64_t before = rally::tests::global_new_count();
-    int cells = 0;
     for (int n = 1; n <= 200; ++n) {
         const double x = pose.x + 0.37 * n;
         const double z = pose.z + 0.11 * n;
-        cells += ring.update(Vec3d{x, 0.0, z}, direct);
         chunks.select_core(x, z, kStageDrawDistance, core);
         chunks.select_tiles(x, z, kStageDrawDistance, tiles);
     }
     const std::uint64_t after = rally::tests::global_new_count();
     CHECK(after == before);
-    CHECK(cells > 0);
     CHECK_FALSE(core.empty());
     CHECK_FALSE(tiles.empty());
-}
-
-TEST_CASE("stage_draw: the relief with the nearest s against the relief of the wheel "
-          "(measurement)") {
-    const Fixture& f = fixture();
-    // El dibujo usa TestZone{} con los argumentos por defecto, como SimWorld::build.
-    const sim::TestZone noise{};
-    const StageNearSampler sampler(f.track, *f.surface, noise);
-    sim::Pcg32 rng(0x2468aceull, 7);
-    const double length = f.track.axis().length();
-    int different = 0;
-    double worst = 0.0;
-    double worst_s = 0.0;
-    double sum_sq = 0.0;
-    constexpr int kPoints = 1000;
-    for (int n = 0; n < kPoints; ++n) {
-        // La mitad de los puntos en las dos horquillas (730–860 m), donde hay dos pasadas cerca.
-        const double s = n % 2 == 0 ? 730.0 + 130.0 * unit(rng) : length * unit(rng);
-        const sim::StagePose pose = f.track.pose(s);
-        const double t = -(pose.half_width_left + 1.5) +
-                         (pose.half_width_left + pose.half_width_right + 3.0) * unit(rng);
-        const double x = pose.x + t * std::cos(pose.heading);
-        const double z = pose.z + t * std::sin(pose.heading);
-        const double wheel = sampler.relief(x, z, s);
-        const double drawn = sampler.relief(x, z, f.track.acquire(x, z).s);
-        sum_sq += wheel * wheel;
-        if (wheel != drawn) {
-            ++different;
-            if (std::abs(wheel - drawn) > worst) {
-                worst = std::abs(wheel - drawn);
-                worst_s = s;
-            }
-        }
-    }
-    MESSAGE("h con la s de la pasada del punto (la rueda) frente a la s más cercana (el dibujo): ",
-            different, " de ", kPoints, " distintos, diferencia máxima ", 1000.0 * worst,
-            " mm en s = ", worst_s, " m; rms de h ", 1000.0 * std::sqrt(sum_sq / kPoints), " mm");
-    CHECK(sum_sq > 0.0);
 }
 
 TEST_CASE("stage_draw: the lines go at the start, every split and the finish") {
@@ -713,112 +505,4 @@ TEST_CASE("stage_draw: the faces of the core never exceed 80 degrees and the roc
             shaded({198, 182, 142}, flat), ", tierra ", shaded({164, 124, 84}, flat),
             ", tierra de cuneta ", shaded({darken(164), darken(124), darken(84)}, flat));
     CHECK(worst_cos > 0.1736f - 1e-3f);
-}
-
-TEST_CASE("stage_draw: the near grid color index is the look of the top triangle") {
-    const Fixture& f = fixture();
-    const StageNearSampler sampler(f.track, *f.surface, f.noise);
-    sim::Pcg32 rng(0x6c0ffee1ull, 9);
-    const double length = f.track.axis().length();
-    int compared = 0;
-    int different = 0;
-    int rock = 0;
-    int ditch = 0;
-    for (int n = 0; n < 600; ++n) {
-        // La mitad entre los brazos de las lazadas (730–860 m), con la banda a ambos lados.
-        const double s = n % 2 == 0 ? 730.0 + 130.0 * unit(rng) : length * unit(rng);
-        const sim::StagePose pose = f.track.pose(s);
-        const double t = -(pose.half_width_left + 14.0) +
-                         (pose.half_width_left + pose.half_width_right + 28.0) * unit(rng);
-        const double x = pose.x + t * std::cos(pose.heading);
-        const double z = pose.z + t * std::sin(pose.heading);
-        // El triángulo de arriba sin el índice de StageSurface: todos, por caja y baricéntricas.
-        const double lx = x - f.ground.origin_x();
-        const double lz = z - f.ground.origin_z();
-        bool found = false;
-        double top = 0.0;
-        sim::StageTriangle top_triangle;
-        for (const sim::StageTriangle& tri : f.ground.triangles()) {
-            const sim::StageVertex& a = f.ground.vertices()[tri.a];
-            const sim::StageVertex& b = f.ground.vertices()[tri.b];
-            const sim::StageVertex& c = f.ground.vertices()[tri.c];
-            if (lx < std::min({a.x, b.x, c.x}) - 1e-6 || lx > std::max({a.x, b.x, c.x}) + 1e-6 ||
-                lz < std::min({a.z, b.z, c.z}) - 1e-6 || lz > std::max({a.z, b.z, c.z}) + 1e-6) {
-                continue;
-            }
-            const double d = (static_cast<double>(b.z) - c.z) * (static_cast<double>(a.x) - c.x) +
-                             (static_cast<double>(c.x) - b.x) * (static_cast<double>(a.z) - c.z);
-            if (d == 0.0) {
-                continue;
-            }
-            const double w0 = ((static_cast<double>(b.z) - c.z) * (lx - c.x) +
-                               (static_cast<double>(c.x) - b.x) * (lz - c.z)) /
-                              d;
-            const double w1 = ((static_cast<double>(c.z) - a.z) * (lx - c.x) +
-                               (static_cast<double>(a.x) - c.x) * (lz - c.z)) /
-                              d;
-            const double w2 = 1.0 - w0 - w1;
-            if (w0 < -1e-9 || w1 < -1e-9 || w2 < -1e-9) {
-                continue;
-            }
-            const double h = w0 * a.y + w1 * b.y + w2 * c.y;
-            if (!found || h > top) {
-                top = h;
-                top_triangle = tri;
-                found = true;
-            }
-        }
-        const StageHit hit = f.surface->query(x, z);
-        if (!found || !hit.core) {
-            continue; // fuera del núcleo, o el terreno queda más alto
-        }
-        const NearTexel texel = sampler.at(x, z);
-        ++compared;
-        const int want = stage_color_index(top_triangle.surface, top_triangle.look);
-        if (static_cast<int>(texel.surface) != want) {
-            ++different;
-        }
-        rock += static_cast<int>(texel.surface) == kStageColorRock ? 1 : 0;
-        ditch += static_cast<int>(texel.surface) == kStageColorDitch ? 1 : 0;
-        // Roca si y solo si es muro.
-        CHECK((static_cast<int>(texel.surface) == kStageColorRock) ==
-              (top_triangle.look == sim::StageLook::Wall));
-    }
-    CHECK(different == 0);
-    CHECK(compared > 200);
-    CHECK(rock > 0);
-    MESSAGE(compared, " puntos del núcleo; roca ", rock, ", tierra de cuneta o talud ", ditch);
-}
-
-TEST_CASE("stage_draw: rock texels in the near ring beside the road at s 633 747 841 946 "
-          "(measurement)") {
-    const Fixture& f = fixture();
-    const StageNearSampler sampler(f.track, *f.surface, f.noise);
-    for (const double s : {633.0, 747.0, 841.0, 946.0}) {
-        NearRing ring(kNearRadius, kNearSpacing);
-        const sim::StagePose pose = f.track.pose(s);
-        const auto direct = [&](double x, double z) { return sampler.at(x, z); };
-        ring.update(Vec3d{pose.x, pose.y + 1.1, pose.z}, direct);
-        int rock = 0;
-        int ditch = 0;
-        int total = 0;
-        const auto cx = static_cast<std::int64_t>(std::floor(pose.x / kNearSpacing));
-        const auto cz = static_cast<std::int64_t>(std::floor(pose.z / kNearSpacing));
-        const auto reach = static_cast<std::int64_t>(kNearFadeStart / kNearSpacing);
-        for (std::int64_t gz = cz - reach; gz <= cz + reach; ++gz) {
-            for (std::int64_t gx = cx - reach; gx <= cx + reach; ++gx) {
-                const double dx = static_cast<double>(gx - cx) * kNearSpacing;
-                const double dz = static_cast<double>(gz - cz) * kNearSpacing;
-                if (dx * dx + dz * dz > kNearFadeStart * kNearFadeStart) {
-                    continue;
-                }
-                const NearTexel texel = ring.texel(gx, gz);
-                ++total;
-                rock += static_cast<int>(texel.surface) == kStageColorRock ? 1 : 0;
-                ditch += static_cast<int>(texel.surface) == kStageColorDitch ? 1 : 0;
-            }
-        }
-        MESSAGE("s ", s, ": de ", total, " texels a menos de ", kNearFadeStart, " m, roca ", rock,
-                ", cuneta o talud ", ditch);
-    }
 }
