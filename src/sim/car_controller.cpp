@@ -248,7 +248,7 @@ void CarController::PreCollide(float, JPH::PhysicsSystem&) {
     gearbox.shift_up = controls_.shift_up;
     gearbox.shift_down = controls_.shift_down;
     gearbox.throttle = controls_.throttle;
-    gearbox.stopped = velocity.Length() < kGearStopSpeed;
+    gearbox.body_speed = velocity.Length();
     gearbox.drifting = magnitude(v_forward, v_right) > kDriftMinSpeed &&
                        rmath::abs(rmath::atan2(v_right, v_forward)) > car_.drift_angle;
     for (int i = 0; i < kWheelCount; ++i) {
