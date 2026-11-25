@@ -14,7 +14,7 @@ El test `keys: docs/teclas.md matches the generated table` comprueba que coincid
 | S o Abajo · gatillo izquierdo | Freno |
 | A/D o Izquierda/Derecha · stick izquierdo | Girar |
 | Espacio · botón de abajo de la cara derecha (A Xbox, Cruz PlayStation, B Nintendo) | Freno de mano: ruedas traseras; mientras se tira, sin par motor |
-| Q · hombro izquierdo (LB, L1, L) | Bajar marcha: caja R, N, 1 a 5: de 1 a N (en automático, solo parado) y de N a R parado (menos de 2 km/h); en secuencial, una marcha (no si pasaría del limitador) |
+| Q · hombro izquierdo (LB, L1, L) | Bajar marcha: caja R, N, 1 a 5: de 1 a N (en automático, solo muy despacio: menos de 6 km/h) y de N a R por debajo de 6 km/h, hacia delante o hacia atrás; en secuencial, una marcha (no si pasaría del limitador) |
 | E · hombro derecho (RB, R1, R) | Subir marcha: de R a N y de N a 1 (no si pasaría del limitador); en secuencial, una marcha; en automático, desde 1 cambia solo |
 | R · botón de arriba de la cara derecha (Y Xbox, Triángulo PlayStation, X Nintendo) | Recolocar (mantener 0,4 s): mantenida 0,4 s, con un anillo de progreso (soltar antes no hace nada; en pausa no cuenta); en la zona, al punto de recolocación más cercano, parado y con su orientación; en el recinto, a la salida mirando al frente |
 | X | Recentrar volante (ratón): también el botón central del ratón; solo con la dirección con ratón |
