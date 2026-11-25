@@ -224,16 +224,20 @@ TEST_CASE("bot host: switched on mid-pass drops the rest of a half-sung note and
     });
     CHECK(count_kind(got, game::NoteOrderKind::ClearAll) == 1);
     check_none_behind(got);
-    // Del resto de la primera nota no sale nada: la primera curva cantada es la de la segunda.
-    int corners_first = 0;
+    // Lo que se canta es exactamente lo que el bot saca desde la segunda nota: las órdenes que
+    // quedaban de la primera (orders[1..]) se tiran, comparadas enteras y en su sitio.
+    const std::size_t first_count = static_cast<std::size_t>(plan_bot.plan()[0].count);
+    std::vector<BotApplied> sung;
     for (const BotApplied& a : got) {
-        corners_first += (a.order.kind == game::NoteOrderKind::Corner ||
-                          a.order.kind == game::NoteOrderKind::Hazard) &&
-                                 a.order.s == plan_bot.plan()[0].orders[0].s
-                             ? 1
-                             : 0;
+        if (a.order.kind != game::NoteOrderKind::ClearAll) {
+            sung.push_back(a);
+        }
     }
-    CHECK(corners_first == 0);
+    REQUIRE(sung.size() == all.size() - first_count);
+    for (std::size_t k = 0; k < sung.size(); ++k) {
+        CHECK(sung[k].step == all[first_count + k].step);
+        CHECK(sung[k].order == all[first_count + k].order);
+    }
     CHECK(count_kind(got, game::NoteOrderKind::Corner) > 0);
 }
 
@@ -271,6 +275,7 @@ TEST_CASE("bot host: relocating keeps the queue and the bot; a new world empties
     // Mundo nuevo: cola vacía y el bot canta otra vez lo mismo desde el principio.
     f.start(session);
     CHECK(session.queue().size() == 0);
+    CHECK(session.bot_started() == 0); // el espejo también empieza de cero
     got.clear();
     session.flush_bot(kStep0, script_s(0));
     const std::vector<BotApplied> want = reference_orders(f);
@@ -279,6 +284,50 @@ TEST_CASE("bot host: relocating keeps the queue and the bot; a new world empties
     for (std::size_t k = 0; k < want.size(); ++k) {
         CHECK(got[k].step == want[k].step);
         CHECK(got[k].order == want[k].order);
+    }
+}
+
+TEST_CASE("bot host: a new world while the old one was mid-note starts the mirror from zero") {
+    Fixture f;
+    const std::vector<BotApplied> all = reference_orders(f);
+    const sim::ReferenceSpeedProfile profile = f.profile();
+    const game::CopilotBot plan_bot(f.track.axis(), f.changes, profile);
+    const std::size_t first_count = static_cast<std::size_t>(plan_bot.plan()[0].count);
+    REQUIRE(first_count > 1);
+    REQUIRE(all.size() > first_count);
+    NotesSession session;
+    std::vector<BotApplied> got;
+    session.set_bot_trace(&got);
+    f.start(session);
+    session.set_bot_enabled(true);
+    session.flush_bot(kStep0, script_s(0));
+    // Mundo viejo: se corre hasta mitad de la segunda nota.
+    const std::uint64_t until = all[first_count].step - kStep0 + 1;
+    for (std::uint64_t i = 0; i < until; ++i) {
+        session.bot_step(kStep0 + i, script_s(i), kSpeed);
+        session.flush_bot(kStep0 + i, script_s(i));
+    }
+    REQUIRE(session.bot_started() == 2);
+    // Mundo nuevo: el bot y su espejo empiezan de cero; se enciende a media nota.
+    session.set_bot_enabled(false);
+    f.start(session);
+    CHECK(session.bot_started() == 0);
+    got.clear();
+    const std::uint64_t on_at = all[0].step - kStep0 + 1;
+    run_session(session, f, 4, [&](std::uint64_t i) {
+        if (i == on_at) {
+            session.set_bot_enabled(true);
+        }
+    });
+    std::vector<BotApplied> sung;
+    for (const BotApplied& a : got) {
+        if (a.order.kind != game::NoteOrderKind::ClearAll) {
+            sung.push_back(a);
+        }
+    }
+    REQUIRE(sung.size() == all.size() - first_count);
+    for (std::size_t k = 0; k < sung.size(); ++k) {
+        CHECK(sung[k].order == all[first_count + k].order);
     }
 }
 
