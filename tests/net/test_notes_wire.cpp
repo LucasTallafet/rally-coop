@@ -198,19 +198,6 @@ TEST_CASE("net_notes_wire: a lone hazard stays in the anchors, quantized to the 
     CHECK(back.anchors[0] == s.anchors[0]);
 }
 
-// compat lote 8: diales-2 deja de usarlo; lo borra un arreglo de juego.
-TEST_CASE("net_notes_wire compat: the wheel form still travels") {
-    for (int i = 0; i < 8; ++i) {
-        const NoteOrder o = distance_order(wheel_distance(i));
-        const std::string msg = encode_note_order(o, 2);
-        NoteOrder back;
-        std::uint8_t generation = 0;
-        REQUIRE(decode_note_order(bytes_of(msg), back, generation));
-        CHECK(back == o);
-        CHECK(back.distance.source == DistanceSource::Wheel);
-    }
-}
-
 TEST_CASE("net_notes_wire: malformed orders are rejected") {
     const std::string good =
         encode_note_order(corner_order(10.0, NoteGrade::G3, NoteSide::Left), 1);

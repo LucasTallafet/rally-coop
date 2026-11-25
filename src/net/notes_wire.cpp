@@ -44,7 +44,7 @@ bool read_raw(In& r, RawNote& n) {
 
 bool raw_distance(const RawNote& n, game::NoteDistance& d) {
     if (n.kind > static_cast<std::uint8_t>(DistanceKind::Metres) ||
-        n.source > static_cast<std::uint8_t>(DistanceSource::Wheel)) {
+        n.source > static_cast<std::uint8_t>(DistanceSource::Counter)) {
         return false;
     }
     d.kind = static_cast<DistanceKind>(n.kind);

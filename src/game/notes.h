@@ -54,12 +54,10 @@ constexpr std::uint16_t mark_bit(NoteMark mark) {
 enum class DistanceKind : std::uint8_t {
     None = 0,
     Metres = 1,
-    // compat lote 8: diales-2 deja de usarlo; lo borra un arreglo de juego
-    Link = Metres,
-    Over300 = Metres,
 };
-// La forma de elegirla: el contador, o la rueda (compat lote 8; el valor 2 ya no se manda).
-enum class DistanceSource : std::uint8_t { None = 0, Counter = 1, Wheel = 2 };
+// La forma de elegirla. Hoy solo el contador; el byte se queda en la red y en el registro.
+// Un valor mayor que Counter (el 2 era la rueda del lote 7) se rechaza.
+enum class DistanceSource : std::uint8_t { None = 0, Counter = 1 };
 
 struct NoteDistance {
     DistanceKind kind = DistanceKind::None;
@@ -71,10 +69,6 @@ struct NoteDistance {
 // Contador: metros de 0 a 990. Acota al rango pero NO redondea a múltiplos de 10: el juego no
 // elige por el copiloto (docs/01 §5.4); un valor que no sea múltiplo de 10 la cola lo rechaza.
 NoteDistance counter_distance(int metres);
-
-// compat lote 8: diales-2 deja de usarlo; lo borra un arreglo de juego.
-// Rueda: índice 0 = «y» (0 m), 1..6 = 30, 50, 80, 100, 150, 200 m, 7 = 300 m (ya no hay «300+»).
-NoteDistance wheel_distance(int index);
 
 struct Note {
     std::uint32_t id = 0; // desde 1, creciente; vuelve a empezar con reset()
@@ -112,8 +106,6 @@ NoteOrder mark_order(NoteMark mark);
 NoteOrder distance_order(const NoteDistance& distance);
 NoteOrder erase_last_order();
 NoteOrder clear_all_order();
-// compat lote 8: diales-2 deja de usarlo; lo borra un arreglo de juego.
-inline NoteOrder clear_pending_order() { return clear_all_order(); }
 
 // Rangos válidos. Una orden que no lo es, la cola la rechaza (Invalid) y la red no la manda ni
 // la acepta. La forma de la distancia es None si y solo si la clase es None; los metros valen 0

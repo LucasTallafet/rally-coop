@@ -7,23 +7,9 @@ namespace rally::game {
 
 namespace {
 
-// compat lote 8: diales-2 deja de usarlo; lo borra un arreglo de juego
-constexpr std::uint16_t kWheelMetres[] = {30, 50, 80, 100, 150, 200, 300};
-
 bool finite(double v) { return (v - v) == 0.0; } // falso con NaN e infinitos
 
 } // namespace
-
-// compat lote 8: diales-2 deja de usarlo; lo borra un arreglo de juego
-NoteDistance wheel_distance(int index) {
-    NoteDistance d;
-    d.source = DistanceSource::Wheel;
-    d.kind = DistanceKind::Metres;
-    if (index >= 1) {
-        d.metres = kWheelMetres[index > 7 ? 6 : index - 1];
-    }
-    return d;
-}
 
 NoteDistance counter_distance(int metres) {
     NoteDistance d;
@@ -79,7 +65,7 @@ NoteOrder clear_all_order() {
 
 bool valid(const NoteDistance& d) {
     if (static_cast<unsigned>(d.kind) > static_cast<unsigned>(DistanceKind::Metres) ||
-        static_cast<unsigned>(d.source) > static_cast<unsigned>(DistanceSource::Wheel)) {
+        static_cast<unsigned>(d.source) > static_cast<unsigned>(DistanceSource::Counter)) {
         return false;
     }
     if ((d.kind == DistanceKind::None) != (d.source == DistanceSource::None)) {
