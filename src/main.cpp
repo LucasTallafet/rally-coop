@@ -162,6 +162,13 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "--stage-shot: argumentos\n");
                 return 2;
             }
+            // --tramo <archivo>: el tramo de la captura (por defecto lazadas), por la misma ruta
+            // que el resto de los datos.
+            for (int k = 1; k + 1 < argc; ++k) {
+                if (std::strcmp(argv[k], "--tramo") == 0) {
+                    demo.set_stage_bench_path(rally::platform::resolve_data_arg(argv[k + 1]));
+                }
+            }
             demo.start_stage_shot(shot);
         } else if (std::strcmp(argv[i], "--bench-speed") == 0 && i + 1 < argc) {
             // Velocidad del recorrido de --bench-stage en km/h (por defecto 60).
@@ -180,7 +187,8 @@ int main(int argc, char** argv) {
             // Con --bench-stage solo elige el tramo de la medida (ya leído arriba).
             bool bench_stage = false;
             for (int k = 1; k < argc; ++k) {
-                bench_stage = bench_stage || std::strcmp(argv[k], "--bench-stage") == 0;
+                bench_stage = bench_stage || std::strcmp(argv[k], "--bench-stage") == 0 ||
+                              std::strcmp(argv[k], "--stage-shot") == 0;
             }
             if (bench_stage) {
                 ++i;

@@ -191,6 +191,11 @@ void DemoMeasure::advance_stage_bench(DemoContext& ctx, const DemoFrame& frame) 
                             -std::cos(heading) * std::cos(pitch)};
         ctx.camera_override = std::pair{stage_shot_->eye, forward};
         ++stage_shot_frames_;
+        if (stage_shot_frames_ == 1) {
+            // La malla cercana de la parte B se construye entera antes de capturar (en el juego va
+            // por presupuesto por fotograma).
+            stage_draw_->fill_near(stage_shot_->eye);
+        }
         if (stage_shot_frames_ == 8) {
             capture_requested_ = true;
         } else if (stage_shot_frames_ > 8) {
@@ -515,6 +520,20 @@ void DemoMeasure::write_stage_bench_report(const DemoContext& ctx) const {
                  stage_build_ms_, stage_draw_->chunk_count(),
                  static_cast<long long>(stage_draw_->triangle_total()),
                  mb_of(stage_draw_->gpu_bytes()));
+    if (stage_draw_->near_active()) {
+        std::fprintf(file,
+                     "- Malla cercana (parte B): %d trozos listos como mucho a la vez, %lld "
+                     "intervalos construidos (%.0f ms dentro del dibujo, calentamiento "
+                     "incluido), %lld fotogramas con la malla de menos de %.0f m sin terminar, "
+                     "%.1f MB de la malla cercana al final\n",
+                     stage_draw_->near_ready_peak(),
+                     static_cast<long long>(stage_draw_->near_intervals_built()),
+                     stage_draw_->near_build_ms(),
+                     static_cast<long long>(stage_draw_->near_late_frames()), kNearRadius,
+                     mb_of(stage_draw_->near_bytes()));
+    } else {
+        std::fprintf(file, "- Sin parte B en el tramo: sin malla cercana\n");
+    }
     std::fprintf(file, "\n");
     struct Row {
         const char* name;

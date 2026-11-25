@@ -18,6 +18,8 @@ add_library(rally_loop STATIC
     stage_checked.cpp
     stage_chunks.cpp
     stage_mesh.cpp
+    stage_near_mesh.cpp
+    stage_near_lines.cpp
     stage_surface.cpp
     camera_space.cpp
     car_feedback.cpp
@@ -93,6 +95,7 @@ add_library(rally_platform STATIC
     cockpit_draw.cpp
     near_grid.cpp
     stage_draw.cpp
+    stage_near_draw.cpp
     stage_scene.cpp
     copilot_app.cpp
     demo_camera.cpp

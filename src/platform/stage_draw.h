@@ -5,6 +5,8 @@
 #include "platform/near_grid.h"
 #include "platform/stage_chunks.h"
 #include "platform/stage_mesh.h"
+#include "platform/stage_near_draw.h"
+#include "platform/stage_near_mesh.h"
 #include "platform/stage_surface.h"
 #include "sim/stage_ground.h"
 #include "sim/stage_track.h"
@@ -32,6 +34,11 @@ namespace rally::platform {
 //   un color por celda de 0,25 m, y los bordes salían en dientes. Sin ella, el microrrelieve h de
 //   la rueda (mm) ya no se ve en el tramo (docs/02 §6.6).
 // - Líneas de salida, de cada parcial y de meta sobre el núcleo.
+// - Parte B de la capa de irregularidad (irregularidad-b-dibujo, lote 8; stage_near_mesh.h): si el
+//   tramo la tiene, las tiras del núcleo de la zona (calzada, arcenes y 0,3 m de cuneta) van en una
+//   malla aparte por trozo; hasta kNearRadius del ojo las sustituye la malla cercana (baches,
+//   roderas y banda media con la función de la rueda) y más lejos se dibujan como siempre. Sin
+//   parte B (o con U), nada de esto existe y el dibujo es el de antes.
 // El paisaje más allá de la franja del terreno es de la fase 6.
 class StageDraw {
 public:
@@ -50,9 +57,14 @@ public:
     bool built() const { return built_; }
 
     // Dentro de BeginMode3D, relativo a `origin`, como ZoneDraw::draw; `eye` es el ojo en el
-    // mundo. No reserva memoria salvo la rejilla cercana la primera vez. `distance`: hasta dónde
-    // se dibujan los trozos (en planta, desde el ojo); la vista de todo el tramo pasa la suya.
+    // mundo. `distance`: hasta dónde se dibujan los trozos (en planta, desde el ojo); la vista de
+    // todo el tramo pasa la suya y no pide la malla cercana. La malla cercana se construye por
+    // intervalos con un presupuesto de CPU por fotograma (kNearBudgetMs).
     void draw(const Vec3d& eye, const Vec3d& origin, double distance = kStageDrawDistance);
+
+    // Construye ya todos los trozos cercanos que pide `eye`, sin presupuesto (las capturas de
+    // --stage-shot y el calentamiento del banco).
+    void fill_near(const Vec3d& eye);
 
     // Diagnóstico (--stage-shot --stage-layers): qué capas se dibujan. Quitando una se ve quién
     // dibuja cada píxel.
@@ -75,16 +87,33 @@ public:
     // Totales de la construcción.
     int chunk_count() const { return static_cast<int>(core_meshes_.size() + tile_meshes_.size()); }
     std::int64_t triangle_total() const { return triangle_total_; }
-    std::size_t gpu_bytes() const { return gpu_bytes_; }
+    std::size_t gpu_bytes() const { return gpu_bytes_ + near_bytes(); }
 
     const StageSurface* surface() const { return surface_.get(); }
+
+    // Parte B de la capa (irregularidad-b-dibujo). Sin ella, near_active() es false.
+    bool near_active() const { return near_ != nullptr && near_->zone().active; }
+    // Trozos cercanos listos, el máximo que llegó a haber a la vez, sus triángulos y su memoria.
+    int near_ready() const { return cache_.ready_count(); }
+    int near_ready_peak() const { return near_ready_peak_; }
+    std::int64_t near_triangles() const;
+    std::size_t near_bytes() const;
+    // Intervalos construidos desde build() y ms que costaron dentro de draw().
+    std::int64_t near_intervals_built() const { return cache_.intervals_built(); }
+    double near_build_ms() const { return near_build_ms_; }
+    // Fotogramas de draw() con la malla cercana a menos de kNearRadius sin terminar.
+    std::int64_t near_late_frames() const { return near_late_frames_; }
 
 private:
     void unload();
     Mesh upload(const StageMeshBuffers& buffers);
+    // Sube los trozos cercanos terminados y suelta los soltados.
+    void apply_near(StageNearCache::Update& update);
+    void update_near(const Vec3d& eye);
 
     ClipShader clip_;
     PolygonOffset offset_;
+    NearShader near_shader_;
     const sim::StageTrack* track_ = nullptr;
     sim::TestZone noise_;
     sim::StageGround ground_;
@@ -93,6 +122,18 @@ private:
     std::vector<Mesh> core_meshes_; // en el orden de chunks_.core()
     std::vector<Mesh> tile_meshes_; // en el orden de chunks_.tiles(); vacía sin celdas
     Mesh lines_{};
+    // Parte B: la zona de cada trozo del núcleo (con recorte), la malla cercana de cada uno, las
+    // líneas con subida y las tiras de las roderas lejanas.
+    std::unique_ptr<StageNear> near_;
+    StageNearCache cache_;
+    std::vector<Mesh> zone_meshes_;
+    std::vector<Mesh> near_meshes_;
+    Mesh near_lines_{};
+    Mesh rut_strips_{};
+    StageNearCache::Update update_;
+    int near_ready_peak_ = 0;
+    double near_build_ms_ = 0.0;
+    std::int64_t near_late_frames_ = 0;
     std::vector<int> core_selected_;
     std::vector<int> tiles_selected_;
     bool built_ = false;
