@@ -197,6 +197,9 @@ int main(int argc, char** argv) {
             }
         } else if (std::strcmp(argv[i], "--car") == 0 && i + 1 < argc) {
             ++i; // ya leído
+        } else if (std::strcmp(argv[i], "--bot-copiloto") == 0) {
+            // El copiloto bot canta las notas del tramo (la tecla F lo cambia en marcha).
+            demo.set_bot_copilot(true);
         } else if (std::strcmp(argv[i], "--hide-config") == 0) {
             // La configuración del coche no se dice en pantalla (bloque C de la 2.10).
             demo.set_hide_config(true);

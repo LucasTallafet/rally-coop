@@ -130,6 +130,20 @@ constexpr KeyBinding kRows[] = {
      "Reiniciar el mundo",
      "cierra la grabación y empieza otra",
      true},
+    {a(WorldAction::BotCopilot),
+     {chord(Key::F), {}},
+     kNoAction,
+     {},
+     PadControl::None,
+     kContextStage,
+     KeyBlock::Debug,
+     230,
+     "Copiloto bot de las notas: sí / no",
+     "solo en el modo tramo: canta las notas del tramo a partir de su geometría, por el mismo "
+     "camino que un copiloto (rally.exe --bot-copiloto lo enciende al arrancar); al encenderlo "
+     "se vacía la cola; con un copiloto conectado no canta y la pantalla lo dice; las notas "
+     "quedan en la carpeta grabaciones, con el nombre de la partida y -notas-bot.csv; no se guarda "
+     "en ajustes.txt"},
 };
 
 } // namespace

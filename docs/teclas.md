@@ -75,6 +75,7 @@ El test `keys: docs/teclas.md matches the generated table` comprueba que coincid
 | 7 | Copiloto: guardar la tablet: hace de copiloto (no hay tablet hasta la fase 3): acción de 0,8 s con anillo de progreso; solo con la tablet fuera; se graba en la grabación |
 | 8 | Copiloto: sacar la tablet: solo con la tablet guardada; el motivo de un rechazo sale en los mensajes |
 | 9 | Copiloto: cancelar la acción: al preparar no cuesta nada; al ejecutar se pierde lo avanzado |
+| F | Copiloto bot de las notas: sí / no: solo en el modo tramo: canta las notas del tramo a partir de su geometría, por el mismo camino que un copiloto (rally.exe --bot-copiloto lo enciende al arrancar); al encenderlo se vacía la cola; con un copiloto conectado no canta y la pantalla lo dice; las notas quedan en la carpeta grabaciones, con el nombre de la partida y -notas-bot.csv; no se guarda en ajustes.txt |
 
 **General**
 

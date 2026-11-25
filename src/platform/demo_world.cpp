@@ -269,6 +269,11 @@ void DemoWorld::reset(DemoContext& ctx) {
                            game::direction_changes(ctx.world->stage()->axis()), ctx.stage.name,
                            std::string(GetApplicationDirectory()) + "grabaciones/" +
                                (stem.empty() ? std::string("partida") : stem) + "-notas.csv");
+        // El copiloto bot: uno por mundo de tramo (el plan se calcula aquí, una vez); siempre
+        // corre y solo su salida se condiciona (docs/02 §10). Sin bot con --golden.
+        if (ctx.golden == nullptr) {
+            notes_.attach_bot(ctx.world->stage()->axis());
+        }
     } else {
         notes_.start_without_stage();
     }
@@ -333,6 +338,13 @@ void DemoWorld::step(DemoContext& ctx, const sim::SimInput& input) {
     if (ctx.golden == nullptr) {
         recording_.record(input);
         actions_.advance(*ctx.world);
+        // El bot de las notas, una vez por paso y con los datos de ese paso (el paso, la `s` y la
+        // velocidad de la simulación; nunca el fotograma ni la `s` interpolada).
+        if (const sim::StageRunState* run = ctx.world->stage_run(); run != nullptr) {
+            const sim::CarTelemetry& t = ctx.world->telemetry();
+            notes_.bot_step(static_cast<std::uint64_t>(t.step), run->s,
+                            static_cast<double>(t.speed));
+        }
     }
     const std::uint16_t pressed = ctx.world->controls().pressed;
     ctx.shift_up_presses += (pressed & sim::kButtonShiftUp) != 0 ? 1 : 0;
@@ -406,6 +418,13 @@ void DemoWorld::handle_keys(DemoContext& ctx, FramePacer& /*pacer*/, PerfCounter
     }
     handle_aid_keys(ctx, context);
     handle_action_keys(ctx, context);
+    if (action_pressed(action(WorldAction::BotCopilot), context)) {
+        notes_.set_bot_enabled(!notes_.bot_enabled());
+        ctx.overlay.set_message(Overlay::Message::Action,
+                                notes_.bot_enabled() ? "F: copiloto bot encendido (cola vaciada)"
+                                                     : "F: copiloto bot apagado",
+                                kText, kShortMessageNs);
+    }
     // Guardado diferido de los ajustes: no en cada repetición de una tecla mantenida.
     if (ctx.settings_saver.due(now_ns())) {
         save_settings(ctx);
@@ -562,11 +581,38 @@ void DemoWorld::update_network(DemoContext& ctx) {
     }
 }
 
+void DemoWorld::update_bot_message(DemoContext& ctx) {
+    // Fijo mientras el bot esté encendido en un mundo de tramo; se cambia solo al cambiar el
+    // estado.
+    BotShown now = BotShown::Off;
+    if (ctx.mode.stage && notes_.bot_present() && notes_.bot_enabled()) {
+        now = notes_.copilot_present() ? BotShown::Waiting : BotShown::Active;
+    }
+    if (now == bot_shown_) {
+        return;
+    }
+    bot_shown_ = now;
+    if (now == BotShown::Off) {
+        ctx.overlay.clear_message(Overlay::Message::Bot);
+    } else {
+        ctx.overlay.set_message(Overlay::Message::Bot,
+                                now == BotShown::Active
+                                    ? "notas: bot activo (F lo apaga)"
+                                    : "notas: bot en espera, hay un copiloto conectado",
+                                now == BotShown::Active ? kStrong : kDim);
+    }
+}
+
 void DemoWorld::after_steps(DemoContext& ctx, Gamepads& /*pads*/, float /*frame_impact*/,
                             std::int64_t /*frame_ns*/) {
     if (host_) {
         update_network(ctx);
+    } else if (ctx.golden == nullptr && ctx.world->stage_run() != nullptr) {
+        // Sin red (puerto ocupado): el bot funciona igual; la cola y el panel son locales.
+        notes_.flush_bot(static_cast<std::uint64_t>(ctx.world->telemetry().step),
+                         ctx.world->stage_run()->s);
     }
+    update_bot_message(ctx);
     // Tramo: los sucesos de la pasada desde el fotograma anterior (contadores, no estados).
     if (ctx.mode.stage && ctx.golden == nullptr && ctx.world->stage_run() != nullptr) {
         const StageMessages messages = stage_events_.observe(*ctx.world->stage_run());
