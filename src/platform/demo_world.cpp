@@ -3,7 +3,6 @@
 #include "game/direction_changes.h"
 #include "net/protocol.h"
 #include "platform/camera_space.h"
-#include "platform/demo_actions_keys.h"
 #include "platform/demo_common.h"
 #include "platform/demo_world_keys.h"
 #include "platform/fixed_step_clock.h"
@@ -119,7 +118,7 @@ DemoWorld::DemoWorld(DemoContext& ctx, std::string car_path) : ctx_(ctx) {
     ctx.car = sim::load_car_or_abort(car_text_, ctx.car_path, sim::CarKeys::Full);
     load_settings(ctx);
     // Acciones del copiloto (tarea 2.9): data/game/actions.txt, buscado como el coche. Si no está,
-    // el juego sigue sin acciones (las teclas 7, 8 y 9 lo dicen); si tiene un error, aborta con su
+    // el juego sigue sin acciones (la orden de la tablet lo dice); si tiene un error, aborta con su
     // línea.
     const std::string actions_path = find_data_file("data/game/actions.txt");
     std::string actions_text;
@@ -417,7 +416,6 @@ void DemoWorld::handle_keys(DemoContext& ctx, FramePacer& /*pacer*/, PerfCounter
                                 kText, kShortMessageNs);
     }
     handle_aid_keys(ctx, context);
-    handle_action_keys(ctx, context);
     if (action_pressed(action(WorldAction::BotCopilot), context)) {
         notes_.set_bot_enabled(!notes_.bot_enabled());
         ctx.overlay.set_message(Overlay::Message::Action,
@@ -454,57 +452,26 @@ void DemoWorld::handle_aid_keys(DemoContext& ctx, std::uint8_t context) {
     }
 }
 
-void DemoWorld::request_action(DemoContext& ctx, const char* key, std::string_view name) {
-    const std::string prefix = std::string(key) + ": ";
-    const int index = actions_.table().find(name);
-    if (!actions_.enabled() || index < 0) {
+void DemoWorld::show_tablet_order(DemoContext& ctx, const TabletApplied& applied) {
+    if (!applied.valid) {
         ctx.overlay.set_message(Overlay::Message::Action,
-                                prefix + "sin acciones (data/game/actions.txt)", kError,
+                                "copiloto: sin acciones (data/game/actions.txt)", kError,
                                 kShortMessageNs);
         return;
     }
-    const game::ApplyResult result = actions_.submit(
-        ctx.golden == nullptr ? recording_.recorder() : nullptr, game::Player::Copilot,
-        game::EventKind::Request, static_cast<std::uint8_t>(index));
-    const game::ActionDef& def = actions_.table().actions[static_cast<std::size_t>(index)];
-    if (result.ok()) {
+    const game::ActionDef& def = actions_.table().actions[applied.action];
+    if (!applied.result.ok()) {
         ctx.overlay.set_message(Overlay::Message::Action,
-                                prefix + def.name + ", " + duration_text(result.end - result.start),
+                                "copiloto: " + def.name + ": " +
+                                    reject_text(applied.result.reject, &def),
+                                kError, kShortMessageNs);
+    } else if (applied.kind == game::EventKind::Request) {
+        ctx.overlay.set_message(Overlay::Message::Action,
+                                "copiloto: " + def.name + ", " +
+                                    duration_text(applied.result.end - applied.result.start),
                                 kText, kShortMessageNs);
-    } else {
-        ctx.overlay.set_message(Overlay::Message::Action,
-                                prefix + def.name + ": " + reject_text(result.reject, &def), kError,
-                                kShortMessageNs);
     }
-}
-
-void DemoWorld::handle_action_keys(DemoContext& ctx, std::uint8_t context) {
-    // Teclas de depuración que hacen de copiloto hasta que haya tablet (fase 3).
-    if (action_pressed(action(ActionsAction::StowTablet), context)) {
-        request_action(ctx, "7", "guardar_tablet");
-    }
-    if (action_pressed(action(ActionsAction::TakeTablet), context)) {
-        request_action(ctx, "8", "sacar_tablet");
-    }
-    if (action_pressed(action(ActionsAction::CancelAction), context)) {
-        const game::ActionProgress progress = actions_.copilot_progress();
-        if (!progress.active) {
-            ctx.overlay.set_message(Overlay::Message::Action,
-                                    "9: no hay ninguna acción que cancelar", kText,
-                                    kShortMessageNs);
-        } else {
-            // Si la cancelación se rechazara, la dice; si se acepta, el aviso llega con la
-            // transición (after_steps).
-            const game::ApplyResult result =
-                actions_.submit(ctx.golden == nullptr ? recording_.recorder() : nullptr,
-                                game::Player::Copilot, game::EventKind::Cancel, progress.action);
-            if (!result.ok()) {
-                ctx.overlay.set_message(Overlay::Message::Action,
-                                        "9: " + reject_text(result.reject, nullptr), kError,
-                                        kShortMessageNs);
-            }
-        }
-    }
+    // Una cancelación aceptada se dice con la transición (after_steps).
 }
 
 void DemoWorld::start_host(DemoContext& ctx) {
@@ -542,6 +509,13 @@ void DemoWorld::update_network(DemoContext& ctx) {
         const sim::StageRunState* run = ctx.world->stage_run();
         notes_.pump(*host_, static_cast<std::uint64_t>(ctx.world->telemetry().step),
                     run != nullptr ? run->s : 0.0);
+        // La tablet del copiloto: sus órdenes, una tras otra, como Copilot de la máquina de
+        // acciones; no se reinicia con el mundo (el contador solo sube).
+        const TabletApplied tablet = apply_tablet_orders(
+            *host_, actions_, ctx.golden == nullptr ? recording_.recorder() : nullptr, tablet_);
+        if (tablet.count > 0) {
+            show_tablet_order(ctx, tablet);
+        }
         const std::string error = notes_.take_error();
         if (!error.empty()) {
             ctx.overlay.set_message(Overlay::Message::Network, error, kError, kSettingsMessageNs);

@@ -3,6 +3,7 @@
 #include "game/direction_changes.h"
 #include "io/recording.h"
 #include "net/copilot.h"
+#include "platform/action_driver.h"
 #include "platform/camera_space.h"
 #include "platform/cockpit_draw.h"
 #include "platform/copilot_dial_input.h"
@@ -33,7 +34,9 @@
 #include "platform/tablet_cursor.h"
 #include "platform/tablet_draw.h"
 #include "platform/tablet_geometry.h"
+#include "platform/tablet_ring.h"
 #include "platform/tablet_view.h"
+#include "platform/ui_text.h"
 #include "platform/wheel_spin.h"
 #include "platform/window.h"
 #include "platform/zone_draw.h"
@@ -114,6 +117,14 @@ public:
             ctx_.overlay.set_message(Overlay::Message::Network, "red: " + status, kText,
                                      kShortMessageNs);
         }
+        // Una orden de la tablet rechazada por el host: no se ve de otro modo.
+        const TabletNotice notice = tablet_notice(tablet_seen_, net_.tablet());
+        tablet_seen_ = net_.tablet();
+        if (notice.news && notice.result != game::Reject::Ok) {
+            ctx_.overlay.set_message(Overlay::Message::Action,
+                                     "tablet: " + reject_text(notice.result, nullptr), kError,
+                                     kShortMessageNs);
+        }
         update_car(now_s);
         draw(now_s, perf, pacer, clock);
         return true;
@@ -164,9 +175,11 @@ private:
         pad_dpad_down_ = pad.dpad_down;
         // El puntero (Espacio mantenido): el ratón sale de la captura y la cabeza se congela; al
         // soltar, el ratón vuelve a mirar desde donde estaba.
-        pointer_ = pointer_frame(
-            focused && action_down(action(CopilotAction::Pointer), kCopilotKeyContext),
-            mouse_use(false, true, focused) != MouseUse::None);
+        // Con la tablet guardada no hay mapa donde pulsar: Espacio no hace nada.
+        pointer_ =
+            pointer_frame(focused && !tablet_hidden(net_.tablet()) &&
+                              action_down(action(CopilotAction::Pointer), kCopilotKeyContext),
+                          mouse_use(false, true, focused) != MouseUse::None);
         // Los diales (lote 7); con uno abierto la cabeza se congela, como con el puntero.
         update_dials(now_s, focused, pad);
         ctx_.head_look.set_frozen(pointer_.frozen || dials_.open());
@@ -192,8 +205,9 @@ private:
     void update_dials(double now_s, bool focused, const PadState& pad) {
         const double dt = std::max(0.0, now_s - last_dials_s_);
         last_dials_s_ = now_s;
-        if (help_page_ >= 0 || !stage_present_) {
-            // Con la ayuda abierta los diales no se ven ni se abren; sin tramo no hay a qué cantar.
+        if (help_page_ >= 0 || !stage_present_ || tablet_hidden(net_.tablet())) {
+            // Con la ayuda abierta o la tablet guardada los diales no se ven ni se abren; sin tramo
+            // no hay a qué cantar.
             dials_.cancel();
             KeyDialReading blocked;
             blocked.left =
@@ -263,6 +277,17 @@ private:
     // La orientación del mapa (O), el cursor (↑ y ↓ o la cruceta) y el clic del puntero.
     void update_tablet_keys() {
         const bool focused_now = IsWindowFocused();
+        // T o Norte: guardar o sacar la tablet; otra pulsación durante la acción la cancela. El
+        // host decide qué orden es y en qué paso; aquí solo se manda.
+        if (action_pressed(action(CopilotAction::TabletToggle), kCopilotKeyContext) ||
+            pad_pressed(action(CopilotAction::TabletToggle), kCopilotKeyContext, pad_pressed_)) {
+            if (!net_.send_tablet_order()) {
+                ctx_.overlay.set_message(Overlay::Message::Action,
+                                         "la orden de la tablet no se ha enviado (sin conexión o "
+                                         "sin mundo)",
+                                         kError, kShortMessageNs);
+            }
+        }
         if (action_pressed(action(CopilotAction::MapOrientation), kCopilotKeyContext) ||
             pad_pressed(action(CopilotAction::MapOrientation), kCopilotKeyContext, pad_pressed_)) {
             orientation_ =
@@ -274,7 +299,9 @@ private:
                     : "O: mapa orientado hacia el punto del eje 40 m por delante",
                 kText, kShortMessageNs);
         }
-        const bool focused = focused_now;
+        // Con la tablet guardada o en movimiento, el cursor y el puntero no actúan sobre un mapa
+        // que no se ve (el cursor sigue actualizándose, para estar en su sitio al sacarla).
+        const bool focused = focused_now && !tablet_hidden(net_.tablet());
         // Inicio o L3: el cursor vuelve al valor por defecto; con un dial abierto, nada.
         if (focused &&
             cursor_default_requested(
@@ -494,7 +521,11 @@ private:
             draw_help();
         } else {
             // La tablet va debajo de F3 y de F1 (que se dibujan encima, con su fondo).
-            if (tablet_visible_ && stage_present_ && have_sample_ && tablet_view_.initialized() &&
+            const bool tablet_away = tablet_hidden(net_.tablet());
+            if (tablet_away) {
+                draw_tablet_ring(now_s);
+            }
+            if (!tablet_away && stage_present_ && have_sample_ && tablet_view_.initialized() &&
                 ctx_.stage_track != nullptr) {
                 tablet_draw_.draw(overlay, *ctx_.stage_track, tablet_view_, tablet_cursor_,
                                   changes_, orientation_);
@@ -507,7 +538,7 @@ private:
                     last_tablet_publish_ns_ = now;
                 }
             }
-            if (stage_present_ && have_sample_ && tablet_view_.initialized()) {
+            if (!tablet_away && stage_present_ && have_sample_ && tablet_view_.initialized()) {
                 // Los diales, junto a la tablet; su coste entra en «CPU tablet».
                 dials_draw_.draw(overlay, dials_geometry_, dials_.view(), net_.notes(), extra_.s);
                 const std::int64_t now = now_ns();
@@ -523,6 +554,31 @@ private:
         perf.end_render();
         EndDrawing();
         perf.end_present();
+    }
+
+    // Con la tablet guardada (o en movimiento): sin mapa, perfil ni diales, solo el anillo de la
+    // acción en el sitio de la tablet, con el paso estimado del host contra el inicio y el fin
+    // que manda.
+    void draw_tablet_ring(double now_s) {
+        Overlay& overlay = ctx_.overlay;
+        const UiRect& r = overlay.rect(Layer::Tablet);
+        const net::TabletState& tablet = net_.tablet();
+        const TabletRing ring =
+            tablet_ring(tablet, tablet_ring_step(net_.buffer().stats(now_s).host_step,
+                                                 net_.buffer().newest_step()));
+        const float outer = 0.5f * static_cast<float>(std::min(r.w, r.h)) * 0.4f;
+        const float inner = outer * 0.8f;
+        const Vector2 center{static_cast<float>(r.x) + 0.5f * static_cast<float>(r.w),
+                             static_cast<float>(r.y) + 0.5f * static_cast<float>(r.h)};
+        if (ring.visible) {
+            DrawRing(center, inner, outer, 0.0f, 360.0f, 48, Color{60, 64, 72, 215});
+            DrawRing(center, inner, outer, -90.0f, -90.0f + 360.0f * ring.fraction, 48, kStrong);
+        }
+        const std::string label = tablet_ring_label(tablet);
+        const int width = text_width(label, overlay.metrics().font);
+        const int x = width <= r.w ? r.x + (r.w - width) / 2 : r.x;
+        const int y = static_cast<int>(center.y + outer) + overlay.metrics().line;
+        overlay.text_fit(Layer::Tablet, x, y, label, kText);
     }
 
     void draw_help() {
@@ -611,9 +667,7 @@ private:
     DebugPanel debug_;
     int help_page_ = -1;
     SimulatedNet level_ = SimulatedNet::Off;
-    // La tablet (lote 6). «A la vista» vale siempre en este lote: guardarla y sacarla necesitan
-    // los mensajes de acción por la red, que no existen todavía.
-    bool tablet_visible_ = true;
+    // La tablet (lote 6). Guardada o en movimiento la dice el host (net_.tablet()).
     bool have_sample_ = false;  // ya llegó un estado del mundo actual
     bool tablet_drawn_ = false; // la tablet se dibujó en el último fotograma (vale el clic)
     TabletView tablet_view_;
@@ -636,6 +690,7 @@ private:
     std::uint32_t pad_pressed_ = 0; // los botones pulsados en la última lectura, con el foco
     bool pad_dpad_up_ = false;
     bool pad_dpad_down_ = false;
+    net::TabletState tablet_seen_; // el estado de la tablet del fotograma anterior
     int held_dir_ = 0;
     bool pointer_click_ = false;
     double pointer_x_ = 0.0;

@@ -60,7 +60,7 @@ enum class Layer : std::uint8_t {
     Debug,      // F3
     Perf,       // F1
     Graphs,     // T
-    ActionRing, // anillo de progreso de la acción en curso (teclas 7, 8 y 9), sin fondo
+    ActionRing, // anillo de progreso de la acción en curso (la tablet del copiloto), sin fondo
     Tablet,     // la tablet del copiloto (lote 6): solo en ScreenKind::Copilot, abajo y centrada
     DialsLeft, // los diales del copiloto (lote 7): a la izquierda de la tablet (principal y borrar)
     DialsRight, // y a su derecha (secundario y distancia); solo en ScreenKind::Copilot

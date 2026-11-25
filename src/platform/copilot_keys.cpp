@@ -70,6 +70,18 @@ constexpr KeyBinding kRows[] = {
      "Cursor: al valor por defecto",
      "solo en la ventana del copiloto: el cursor vuelve al siguiente cambio de dirección sin nota "
      "por delante del coche; con un dial abierto no hace nada"},
+    {a(CopilotAction::TabletToggle),
+     {chord(Key::T), {}},
+     kNoAction,
+     {},
+     PadControl::FaceNorth,
+     kContextCopilot,
+     KeyBlock::Tablet,
+     25,
+     "Tablet: guardar / sacar",
+     "solo en la ventana del copiloto: guarda la tablet (0,8 s) o la saca si está guardada; otra "
+     "pulsación durante la acción la cancela. Con la tablet guardada no hay mapa ni diales: solo "
+     "el anillo de la acción"},
     {a(CopilotAction::Pointer),
      {chord(Key::Space), {}},
      kNoAction,
@@ -212,6 +224,7 @@ std::vector<KeyBinding> make_help_table() {
                                 action(CopilotAction::MapOrientation),
                                 action(CopilotAction::CursorNext),
                                 action(CopilotAction::CursorDefault),
+                                action(CopilotAction::TabletToggle),
                                 action(CopilotAction::Pointer),
                                 action(CopilotAction::DialLeft),
                                 action(CopilotAction::DialSecondary),
