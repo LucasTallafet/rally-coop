@@ -174,6 +174,55 @@ TEST_CASE("tablet host: the copilot key sends a request, and a second press duri
     CHECK(replayed.actions_hash == live_hash);
 }
 
+TEST_CASE("tablet host: a real rejection of the host reaches the copilot with its reason") {
+    const sim::JoltRuntime runtime;
+    // Como kText, pero guardar_tablet pide el coche parado (el motivo del rechazo es CarMoving).
+    std::string text = kText;
+    const std::string from = "car = any";
+    const std::size_t at = text.find(from);
+    REQUIRE(at != std::string::npos);
+    text.replace(at, from.size(), "car = stopped");
+    Rig rig(text);
+    rig.input.throttle = sim::kAxisMax;
+    rig.step(600); // el coche ya va a más de 2 km/h
+    REQUIRE(rig.world.car_velocity().vz != 0.0f);
+    net::Host host;
+    std::string error;
+    REQUIRE_MESSAGE(host.start(0, error), error);
+    net::Copilot copilot;
+    REQUIRE_MESSAGE(copilot.connect("127.0.0.1", host.port(), error), error);
+    host.set_world("mundo", "coche", 1);
+    std::optional<net::WorldInfo> info;
+    REQUIRE(pump_until(host, copilot, [&] {
+        if (!info) {
+            info = copilot.take_world();
+        }
+        return info.has_value();
+    }));
+    REQUIRE(copilot.send_tablet_order());
+    platform::TabletApplied applied;
+    REQUIRE(pump_until(host, copilot, [&] {
+        applied = platform::apply_tablet_orders(host, rig.driver, &rig.recorder, rig.tablet);
+        return applied.count > 0;
+    }));
+    CHECK(applied.valid);
+    CHECK(applied.kind == EventKind::Request);
+    CHECK_FALSE(applied.result.ok());
+    CHECK(applied.result.reject == Reject::CarMoving);
+    CHECK(rig.tablet.last_kind == EventKind::Request);
+    CHECK(rig.tablet.last_result == Reject::CarMoving);
+    CHECK_FALSE(rig.driver.copilot_progress().active);
+    REQUIRE(pump_until(host, copilot, [&] { return copilot.tablet().orders == 1; }));
+    CHECK(copilot.tablet().last_kind == EventKind::Request);
+    CHECK(copilot.tablet().last_result == Reject::CarMoving);
+    // El copiloto lo avisa: un estado de la misma generación con una orden más y su motivo.
+    net::TabletState before = copilot.tablet();
+    before.orders = 0;
+    const platform::TabletNotice notice = platform::tablet_notice(before, copilot.tablet());
+    CHECK(notice.news);
+    CHECK(notice.result == Reject::CarMoving);
+}
+
 TEST_CASE("tablet host: several orders in one frame are each evaluated after the previous one") {
     const sim::JoltRuntime runtime;
     Rig rig(kText);

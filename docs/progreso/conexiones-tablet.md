@@ -13,6 +13,8 @@ Fragmento de `conexiones-tablet` (lote 8, carril plataforma; parte 2 de `conexio
 | 2026-11-25 | Lote 8, `conexiones-tablet`, ayuda abierta en el copiloto | La ayuda ocupa la capa Tablet, donde sale el anillo | El anillo no se dibuja con la ayuda abierta (decisión del carril) |
 | 2026-11-25 | Lote 8, `conexiones-tablet`, sin host | Con el puerto ocupado ya no hay forma de guardar la tablet (sin teclas 7, 8 y 9) | Aceptable: sin host no hay copiloto |
 | 2026-11-25 | Lote 8, carril juego | `src/game/actions.h:201` y `tests/game/test_tablet_toggle.cpp:2,162` aún dicen que la lógica «hoy tienen las teclas 7, 8 y 9» | Comentarios del carril juego; no se tocan aquí |
+| 2026-11-25 | Lote 8, `conexiones-tablet`, bloqueo con la tablet guardada | El test mide la decisión (`tablet_hidden`: guardada o en movimiento) pero no que `copilot_app.cpp` la aplique a los diales, al cursor y al puntero: eso (código con raylib) solo se prueba a mano | Va en la lista de prueba de Lucas |
+
 
 ## Ediciones propuestas
 
