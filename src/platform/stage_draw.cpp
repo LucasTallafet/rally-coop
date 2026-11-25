@@ -6,6 +6,7 @@
 
 #include <rlgl.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <utility>
@@ -30,7 +31,7 @@ StageDraw::StageDraw() = default;
 StageDraw::~StageDraw() { unload(); }
 
 void StageDraw::unload() {
-    for (std::vector<Mesh>* meshes : {&core_meshes_, &tile_meshes_}) {
+    for (std::vector<Mesh>* meshes : {&core_meshes_, &tile_meshes_, &zone_meshes_, &near_meshes_}) {
         for (Mesh& mesh : *meshes) {
             if (mesh.vertexCount > 0) {
                 UnloadMesh(mesh);
@@ -38,10 +39,17 @@ void StageDraw::unload() {
         }
         meshes->clear();
     }
-    if (lines_.vertexCount > 0) {
-        UnloadMesh(lines_);
+    for (Mesh* mesh : {&lines_, &near_lines_, &rut_strips_}) {
+        if (mesh->vertexCount > 0) {
+            UnloadMesh(*mesh);
+        }
+        *mesh = Mesh{};
     }
-    lines_ = Mesh{};
+    near_.reset();
+    cache_ = StageNearCache{};
+    near_ready_peak_ = 0;
+    near_build_ms_ = 0.0;
+    near_late_frames_ = 0;
     surface_.reset();
     built_ = false;
     triangle_total_ = 0;
@@ -83,10 +91,25 @@ bool StageDraw::build(const sim::StageTrack& track, std::uint64_t expected_groun
     chunks_ = StageChunks::build(ground_);
     const StagePalette colors = palette();
     StageMeshBuffers buffers;
+    near_ = std::make_unique<StageNear>(track, ground_, colors);
+    std::vector<std::vector<std::uint32_t>> zone_lists;
     for (const StageChunk& chunk : chunks_.core()) {
-        build_core_mesh(ground_, chunks_.core_triangles().data() + chunk.first, chunk.count, colors,
-                        buffers);
-        core_meshes_.push_back(upload(buffers));
+        const std::uint32_t* list = chunks_.core_triangles().data() + chunk.first;
+        if (near_->zone().active) {
+            // Con parte B, las tiras de la zona salen del núcleo: la malla cercana las sustituye
+            // dentro del radio y, fuera, se dibujan como siempre (en su propia malla, con recorte).
+            std::vector<std::uint32_t> rest;
+            std::vector<std::uint32_t> in_zone;
+            split_zone_triangles(ground_, near_->zone(), list, chunk.count, rest, in_zone);
+            build_core_mesh(ground_, rest.data(), rest.size(), colors, buffers);
+            core_meshes_.push_back(upload(buffers));
+            build_core_mesh(ground_, in_zone.data(), in_zone.size(), colors, buffers);
+            zone_meshes_.push_back(upload(buffers));
+            zone_lists.push_back(std::move(in_zone));
+        } else {
+            build_core_mesh(ground_, list, chunk.count, colors, buffers);
+            core_meshes_.push_back(upload(buffers));
+        }
     }
     for (std::size_t i = 0; i < chunks_.tiles().size(); ++i) {
         build_tile_mesh(*surface_, i, colors, buffers);
@@ -94,6 +117,16 @@ bool StageDraw::build(const sim::StageTrack& track, std::uint64_t expected_groun
     }
     build_stage_lines(track, *surface_, noise_, buffers);
     lines_ = upload(buffers);
+    if (near_->zone().active) {
+        near_meshes_.assign(zone_lists.size(), Mesh{});
+        cache_.reset(near_.get(), &chunks_, zone_lists);
+        StageNearBuffers lines;
+        build_near_lines(track, *surface_, noise_, lines);
+        std::size_t bytes = 0;
+        near_lines_ = upload_near_mesh(lines, bytes);
+        build_rut_strips(track, *surface_, colors, StageLookStyle{}, buffers);
+        rut_strips_ = upload(buffers);
+    }
     chunks_.reserve_selection(core_selected_, tiles_selected_);
     built_ = true;
     return true;
@@ -108,6 +141,65 @@ bool StageDraw::ground_height(double x, double z, double& y) const {
     return hit.valid;
 }
 
+std::int64_t StageDraw::near_triangles() const {
+    std::int64_t triangles = 0;
+    for (const Mesh& mesh : near_meshes_) {
+        triangles += mesh.triangleCount;
+    }
+    return triangles;
+}
+
+std::size_t StageDraw::near_bytes() const {
+    std::size_t bytes = 0;
+    for (const Mesh& mesh : near_meshes_) {
+        bytes += static_cast<std::size_t>(mesh.vertexCount) * 24;
+    }
+    return bytes;
+}
+
+void StageDraw::apply_near(StageNearCache::Update& update) {
+    for (const int i : update.released) {
+        Mesh& mesh = near_meshes_[static_cast<std::size_t>(i)];
+        if (mesh.vertexCount > 0) {
+            UnloadMesh(mesh);
+        }
+        mesh = Mesh{};
+    }
+    for (const int i : update.completed) {
+        std::size_t bytes = 0;
+        near_meshes_[static_cast<std::size_t>(i)] = upload_near_mesh(cache_.buffers(i), bytes);
+        cache_.finish(i);
+    }
+    near_ready_peak_ = std::max(near_ready_peak_, cache_.ready_count());
+    update.clear();
+}
+
+void StageDraw::fill_near(const Vec3d& eye) {
+    if (!near_active()) {
+        return;
+    }
+    update_.clear();
+    cache_.build_all(eye.x, eye.z, update_);
+    apply_near(update_);
+}
+
+void StageDraw::update_near(const Vec3d& eye) {
+    using Clock = std::chrono::steady_clock;
+    const Clock::time_point start = Clock::now();
+    update_.clear();
+    cache_.begin(eye.x, eye.z, update_);
+    // Un intervalo cada vez hasta gastar el presupuesto; los terminados se suben al final.
+    while (cache_.step(update_)) {
+        const double spent =
+            std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+        if (spent >= kNearBudgetMs) {
+            break;
+        }
+    }
+    apply_near(update_);
+    near_build_ms_ += std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+}
+
 void StageDraw::draw(const Vec3d& eye, const Vec3d& origin, double distance) {
     using Clock = std::chrono::steady_clock;
     const Clock::time_point start = Clock::now();
@@ -115,6 +207,11 @@ void StageDraw::draw(const Vec3d& eye, const Vec3d& origin, double distance) {
         return;
     }
     rlDrawRenderBatchActive();
+    // La vista de todo el tramo (distance mayor) no pide la malla cercana.
+    const bool follow = near_active() && distance <= kStageDrawDistance;
+    if (follow) {
+        update_near(eye);
+    }
     chunks_.select_tiles(eye.x, eye.z, distance, tiles_selected_);
     chunks_.select_core(eye.x, eye.z, distance, core_selected_);
     const Vec3d ground_origin{ground_.origin_x(), ground_.origin_y(), ground_.origin_z()};
@@ -127,6 +224,7 @@ void StageDraw::draw(const Vec3d& eye, const Vec3d& origin, double distance) {
     triangles_drawn_ = 0;
     chunks_drawn_ = 0;
     constexpr auto far_radius = static_cast<float>(kStageNearClipRadius);
+    constexpr auto near_radius = static_cast<float>(kNearRadius);
     for (const int i : tiles_selected_) {
         const Mesh& mesh = tile_meshes_[static_cast<std::size_t>(i)];
         if (mesh.vertexCount > 0 && (layers_ & kLayerTiles) != 0) {
@@ -137,6 +235,7 @@ void StageDraw::draw(const Vec3d& eye, const Vec3d& origin, double distance) {
     }
     // El núcleo gana al terreno, que queda 5 mm bajo su borde.
     offset_.set(-1.0f, -1.0f);
+    bool late = false;
     for (const int i : core_selected_) {
         const Mesh& mesh = core_meshes_[static_cast<std::size_t>(i)];
         if (mesh.vertexCount > 0 && (layers_ & kLayerCore) != 0) {
@@ -144,13 +243,52 @@ void StageDraw::draw(const Vec3d& eye, const Vec3d& origin, double distance) {
             triangles_drawn_ += mesh.triangleCount;
             ++chunks_drawn_;
         }
+        if (!zone_meshes_.empty() && (layers_ & kLayerCore) != 0) {
+            // La zona con parte B: lejos, la del núcleo; dentro del radio, la malla cercana si
+            // está lista y, si no, la del núcleo entera (nunca un hueco).
+            const Mesh& zone = zone_meshes_[static_cast<std::size_t>(i)];
+            const Mesh& near_mesh = near_meshes_[static_cast<std::size_t>(i)];
+            const bool near_ready = follow && near_mesh.vertexCount > 0;
+            if (follow && cache_.has(i) && !near_ready &&
+                StageChunks::distance(chunks_.core()[static_cast<std::size_t>(i)], eye.x, eye.z) <
+                    kNearRadius) {
+                late = true;
+            }
+            if (zone.vertexCount > 0) {
+                clip_.draw(zone, shifted_origin, near_ready ? near_radius : far_radius, 1.0f,
+                           shifted_eye);
+                triangles_drawn_ += zone.triangleCount;
+                ++chunks_drawn_;
+            }
+            if (near_ready) {
+                near_shader_.draw(near_mesh, shifted_origin, shifted_eye);
+                triangles_drawn_ += near_mesh.triangleCount;
+                ++chunks_drawn_;
+            }
+        }
     }
     offset_.off();
-    if (lines_.vertexCount > 0 && (layers_ & kLayerLines) != 0) {
+    near_late_frames_ += late ? 1 : 0;
+    if ((layers_ & kLayerLines) != 0 && (lines_.vertexCount > 0 || near_lines_.vertexCount > 0)) {
         offset_.set(-2.0f, -2.0f);
-        clip_.draw(lines_, shifted_origin, 0.0f, 1.0f, shifted_eye);
+        // Con parte B las líneas de la malla cercana (con la subida) valen dentro del radio y las
+        // de siempre, más allá.
+        if (lines_.vertexCount > 0) {
+            clip_.draw(lines_, shifted_origin, follow ? near_radius : 0.0f, 1.0f, shifted_eye);
+            triangles_drawn_ += lines_.triangleCount;
+        }
+        if (follow && near_lines_.vertexCount > 0) {
+            near_shader_.draw(near_lines_, shifted_origin, shifted_eye);
+            triangles_drawn_ += near_lines_.triangleCount;
+        }
         offset_.off();
-        triangles_drawn_ += lines_.triangleCount;
+    }
+    if (rut_strips_.vertexCount > 0 && (layers_ & kLayerCore) != 0) {
+        offset_.set(-2.0f, -2.0f);
+        clip_.draw(rut_strips_, shifted_origin, follow ? near_radius : far_radius, 1.0f,
+                   shifted_eye);
+        triangles_drawn_ += rut_strips_.triangleCount;
+        offset_.off();
     }
     rlDrawRenderBatchActive();
     stats_.record(std::chrono::duration<double, std::milli>(Clock::now() - start).count());

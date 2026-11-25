@@ -40,6 +40,7 @@ rally_add_test_executable(rally_tests_platform
     test_stage_edges.cpp
     test_stage_flat.cpp
     test_stage_mode.cpp
+    test_stage_near_mesh.cpp
     test_seat.cpp
     test_surface_feel.cpp
     test_tablet.cpp
