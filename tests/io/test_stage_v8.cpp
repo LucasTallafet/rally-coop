@@ -498,7 +498,7 @@ TEST_CASE("stage_v8: the recordings of formats 1 to 7 give what they gave before
             CHECK_FALSE(other.warning.empty());
             MESSAGE("aviso (" << e.path << ", simulado): " << other.warning);
         }
-        CHECK(replayed.zone_mismatch == !want_ok);
+        CHECK(replayed.zone_mismatch == !e.hash_ok);
         CHECK_FALSE(replayed.stage_mismatch);
         CHECK(replayed.stage == StageResult{});
         CHECK(replayed.timed_steps == e.timed_steps);
