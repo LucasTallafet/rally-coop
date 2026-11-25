@@ -96,6 +96,8 @@ public:
     // El juego hace de host de la red (lote 3): escucha en 127.0.0.1. El juego normal lo llama al
     // arrancar; --golden y --bench-* no.
     void start_host() { world_.start_host(ctx_); }
+    // --bot-copiloto: el copiloto bot de las notas empieza encendido en el modo tramo.
+    void set_bot_copilot(bool on) { world_.set_bot_enabled(on); }
 
     // --bench-zone y --bench-road (demo_measure).
     void start_zone_bench(bool road = false);

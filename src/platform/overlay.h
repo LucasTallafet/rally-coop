@@ -31,6 +31,7 @@ public:
         Settings,
         Action,  // acciones del copiloto (teclas 7, 8 y 9)
         Network, // red: copiloto conectado o desconectado, puerto ocupado (lote 3)
+        Bot,     // el copiloto bot de las notas: activo o en espera (fijo mientras dure; lote 8)
         Count,
     };
 

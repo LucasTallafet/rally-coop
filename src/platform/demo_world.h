@@ -61,6 +61,9 @@ public:
     // solo lee la simulación. Si el puerto está ocupado, lo dice y el juego sigue sin copiloto.
     void start_host(DemoContext& ctx);
 
+    // --bot-copiloto: el copiloto bot de las notas empieza encendido (la tecla F lo cambia).
+    void set_bot_enabled(bool enabled) { notes_.set_bot_enabled(enabled); }
+
     void handle_keys(DemoContext& ctx, FramePacer& pacer, PerfCounter& perf) override;
     void after_steps(DemoContext& ctx, Gamepads& pads, float frame_impact,
                      std::int64_t frame_ns) override;
@@ -80,6 +83,7 @@ private:
     void prepare_stage(DemoContext& ctx);
     void publish_world(DemoContext& ctx);
     void update_network(DemoContext& ctx);
+    void update_bot_message(DemoContext& ctx);
 
     DemoContext& ctx_;
     std::string car_text_;      // va a la cabecera de las grabaciones
@@ -92,6 +96,8 @@ private:
     std::unique_ptr<net::Host> host_; // null sin red (--golden, --bench-*, puerto ocupado)
     NotesSession notes_;              // la cola de notas del copiloto y su registro (lote 7)
     bool copilot_connected_ = false;
+    enum class BotShown : std::uint8_t { Off, Active, Waiting };
+    BotShown bot_shown_ = BotShown::Off; // el mensaje fijo que se ve del bot
     int reset_presses_seen_ = 0;
     std::int64_t net_published_ns_ = 0;
 };
