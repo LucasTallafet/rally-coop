@@ -25,6 +25,10 @@ std::string default_car_path();
 // Un archivo de datos del repositorio (`relative` desde la raíz, por ejemplo
 // "data/game/actions.txt"), buscado desde la carpeta del exe hacia arriba. Vacío si no está.
 std::string find_data_file(const std::string& relative);
+// Un archivo que da el jugador por la línea de órdenes (--tramo): tal cual si existe (directorio
+// actual o ruta absoluta); si no, buscado desde la carpeta del exe hacia arriba; si tampoco, tal
+// cual (el error dice lo que se escribió).
+std::string resolve_data_arg(const std::string& arg);
 
 // Mundo y grabación de la demo: la descripción según el modo (zona o recinto), la construcción y
 // el reinicio (cada mundo nuevo cierra la grabación de la partida y empieza otra,

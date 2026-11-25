@@ -61,13 +61,12 @@ struct NearStats {
     int uploads = 0;        // subidas a la textura
 };
 
-// Rejilla cercana en anillo (la de ZoneDraw, extraída en la tarea tramo-dibujo para que la use
-// también StageDraw): una malla fija de cells² vértices cada `spacing` m y una textura RGBA32F
-// con (altura, h, superficie, válido) de cada celda, que lleva NearRing (platform/near_ring: el
-// anillo y sus cuentas, sin ventana). Aquí solo se sube lo que entra y se dibuja. El shader de
-// vértices lee la altura, apaga h entre fade_start y radius y sombrea con la normal de los
-// vecinos; el de fragmentos descarta lo que pasa de `radius` y lo que no es válido. Necesita la
-// ventana abierta.
+// Rejilla cercana en anillo (la de ZoneDraw, extraída en la tarea tramo-dibujo): una malla fija de
+// cells² vértices cada `spacing` m y una textura RGBA32F con (altura, h, superficie, válido) de
+// cada celda, que lleva NearRing (platform/near_ring: el anillo y sus cuentas, sin ventana). Aquí
+// solo se sube lo que entra y se dibuja. El shader de vértices lee la altura, apaga h entre
+// fade_start y radius y sombrea con la normal de los vecinos; el de fragmentos descarta lo que pasa
+// de `radius` y lo que no es válido. Necesita la ventana abierta.
 class NearGrid {
 public:
     // `colors`: color de cada superficie (índice de sim::Surface). `extra_colors`: colores de los

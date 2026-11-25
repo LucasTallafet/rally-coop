@@ -8,7 +8,7 @@
 namespace rally::platform {
 
 // Color del aspecto (`StageTriangle::look`) del tramo (tarea tramo-dibujo-2, lote 6). Una sola
-// fuente para la malla lejana (stage_mesh) y la rejilla cercana (NearGrid con índices nuevos):
+// fuente para la malla del núcleo y las baldosas (stage_mesh):
 // el muro es de roca y la cuneta y el talud, de tierra algo más oscura. La calzada y el arcén
 // siguen con el color de su superficie.
 //
@@ -25,7 +25,7 @@ inline constexpr float kStageDitchDarken = 0.82f;
 // haber recorte cerca, fallan.
 inline constexpr double kStageNearClipRadius = 0.0;
 
-// Índices de color de la rejilla cercana: 0..4 son sim::Surface (como en ZoneDraw); los nuevos
+// Índices de color de la malla del núcleo: 0..4 son sim::Surface (como en ZoneDraw); los nuevos
 // empiezan en kSurfaceCount.
 inline constexpr int kStageColorRock = sim::kSurfaceCount;
 inline constexpr int kStageColorDitch = sim::kSurfaceCount + 1;
