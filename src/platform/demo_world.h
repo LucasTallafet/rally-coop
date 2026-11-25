@@ -8,6 +8,7 @@
 #include "platform/recording_session.h"
 #include "platform/stage_hud.h"
 #include "platform/stage_scene.h"
+#include "platform/tablet_host.h"
 #include "platform/zone_draw.h"
 
 #include <memory>
@@ -78,8 +79,7 @@ private:
     void save_settings(DemoContext& ctx);
     void read_poses(DemoContext& ctx);
     void handle_aid_keys(DemoContext& ctx, std::uint8_t context);
-    void handle_action_keys(DemoContext& ctx, std::uint8_t context);
-    void request_action(DemoContext& ctx, const char* key, std::string_view name);
+    void show_tablet_order(DemoContext& ctx, const TabletApplied& applied);
     void prepare_stage(DemoContext& ctx);
     void publish_world(DemoContext& ctx);
     void update_network(DemoContext& ctx);
@@ -92,8 +92,9 @@ private:
     StageScene stage_scene_;   // el tramo dibujado (modo tramo)
     StageEvents stage_events_; // contadores de la pasada vistos, para los mensajes
     RecordingSession recording_;
-    ActionDriver actions_;            // máquina de acciones (teclas 7, 8 y 9)
+    ActionDriver actions_;            // máquina de acciones (la tablet del copiloto)
     std::unique_ptr<net::Host> host_; // null sin red (--golden, --bench-*, puerto ocupado)
+    net::TabletState tablet_;         // lo que el copiloto ve de la tablet (no se reinicia)
     NotesSession notes_;              // la cola de notas del copiloto y su registro (lote 7)
     bool copilot_connected_ = false;
     enum class BotShown : std::uint8_t { Off, Active, Waiting };

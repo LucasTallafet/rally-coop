@@ -16,6 +16,8 @@ add_library(rally_loop STATIC
     data_path.cpp
     near_ring.cpp
     stage_checked.cpp
+    tablet_host.cpp
+    tablet_ring.cpp
     stage_chunks.cpp
     stage_mesh.cpp
     stage_near_mesh.cpp
@@ -34,7 +36,6 @@ add_library(rally_loop STATIC
     copilot_view.cpp
     copilot_world.cpp
     debug_lines.cpp
-    demo_actions_keys.cpp
     demo_camera_keys.cpp
     demo_driver_feel_keys.cpp
     demo_measure_keys.cpp

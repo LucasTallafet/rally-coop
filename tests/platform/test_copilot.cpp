@@ -182,7 +182,7 @@ TEST_CASE("copilot keys: Z is free in every context and only fires in the copilo
 TEST_CASE("copilot keys: the copilot help shows only its rows, with Look and no B") {
     const std::span<const KeyBinding> table = copilot_help_table();
     REQUIRE(table.size() ==
-            21); // las once de siempre, el cursor por defecto y las nueve de los diales
+            22); // las once de siempre, el cursor por defecto, la tablet y las nueve de los diales
     std::vector<Key> keys;
     for (const KeyBinding& b : table) {
         keys.push_back(b.keys[0].key);
