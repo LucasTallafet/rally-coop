@@ -21,7 +21,7 @@ PadState copilot_pad(const PadState& raw, std::span<const KeyBinding> table) {
     out.dial_secondary = shape_trigger(axis(pad_for(action(CopilotAction::DialSecondary), table)));
     out.dial_distance = shape_trigger(axis(pad_for(action(CopilotAction::DialDistance), table)));
     out.face_west = held(pad_buttons(pad_for(action(CopilotAction::Erase), table)));
-    out.back = held(pad_buttons(pad_for(action(CopilotAction::DistanceForm), table)));
+    out.dial_hazard = held(pad_buttons(pad_for(action(CopilotAction::DialHazard), table)));
     const PadPair cursor = pad_pair(pad_for(action(CopilotAction::CursorNext), table));
     out.dpad_up = held(cursor.first);
     out.dpad_down = held(cursor.second);
@@ -38,10 +38,9 @@ bool cursor_default_requested(bool key_pressed, bool pad_pressed, bool dial_open
     return (key_pressed || pad_pressed) && !dial_open;
 }
 
-DialsInput PadDialMapper::map(const PadState& pad, DistanceForm form) {
+DialsInput PadDialMapper::map(const PadState& pad) {
     DialsInput in;
     if (!pad.active) {
-        previous_back_ = false;
         secondary_ = distance_ = left_first_ = right_first_ = false;
         return in;
     }
@@ -65,37 +64,34 @@ DialsInput PadDialMapper::map(const PadState& pad, DistanceForm form) {
     distance_ = pad.dial_distance >= (distance_ ? kDialTriggerClose : kDialTriggerOpen);
     in.secondary = secondary_;
     in.distance = distance_;
+    in.hazard = pad.dial_hazard;
     in.analog = true;
     in.x = pad.pick_x;
     in.y = pad.pick_y;
-    if (form == DistanceForm::Counter) {
-        in.step_held = (pad.dpad_right ? 1 : 0) - (pad.dpad_left ? 1 : 0);
-    }
+    in.step_held = (pad.dpad_right ? 1 : 0) - (pad.dpad_left ? 1 : 0);
     in.erase_down = pad.face_west;
-    in.toggle_form = pad.back && !previous_back_;
-    previous_back_ = pad.back;
     return in;
 }
 
-DialsInput dials_from_keys(const KeyDialReading& keys, DistanceForm form) {
+DialsInput dials_from_keys(const KeyDialReading& keys) {
     DialsInput in;
     in.main_left = keys.left && !keys.right;
     in.main_right = keys.right && !keys.left;
     in.secondary = keys.secondary;
+    in.hazard = keys.hazard;
     in.distance = keys.distance;
     in.erase_down = keys.erase_down;
-    in.toggle_form = keys.form_pressed;
-    // Con D mantenida y el contador, las flechas son [−] y [+]; no abren el principal (la lógica
-    // da prioridad a la distancia, pero así tampoco cambian el lado).
-    if (keys.distance && form == DistanceForm::Counter) {
+    // Con D mantenida, las flechas son [−] y [+]; no abren el principal (la lógica da prioridad a
+    // la distancia, pero así tampoco cambian el lado).
+    if (keys.distance) {
         in.step_held = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
     }
     for (int i = 0; i < 8; ++i) {
         if (!keys.number_pressed[static_cast<std::size_t>(i)]) {
             continue;
         }
-        if (keys.distance || keys.secondary) {
-            in.direct = i; // 1..8 = posición 0..7
+        if (keys.hazard || keys.secondary) {
+            in.direct = i; // 1..8 = posición 0..7 (el secundario solo tiene 3)
         } else if (i < 6) {
             in.direct = 5 - i; // 1 → «1» (posición 5) … 6 → «6» (posición 0)
         } else if (i == 6) {
@@ -118,11 +114,11 @@ void KeyDialFilter::step(Arrow& a, bool down, bool other) {
 }
 
 KeyDialReading KeyDialFilter::apply(const KeyDialReading& keys, bool other_open) {
-    const bool other = keys.secondary || keys.distance || other_open;
+    const bool other = keys.secondary || keys.hazard || keys.distance || other_open;
     step(left_, keys.left, other);
     step(right_, keys.right, other);
     KeyDialReading out = keys;
-    if (!keys.secondary && !keys.distance) {
+    if (!keys.secondary && !keys.hazard && !keys.distance) {
         out.left = keys.left && !left_.taken;
         out.right = keys.right && !right_.taken;
     }
@@ -156,8 +152,7 @@ int next_help_page(int page, int pages, bool pressed, bool dial_open) {
     return page + 1 < pages ? page + 1 : -1;
 }
 
-DialsInput MouseDialMapper::map(const MouseDialReading& mouse, const DialsGeometry& g,
-                                DistanceForm form) {
+DialsInput MouseDialMapper::map(const MouseDialReading& mouse, const DialsGeometry& g) {
     DialsInput in;
     if (!mouse.enabled) {
         captured_ = DialKind::None;
@@ -166,22 +161,17 @@ DialsInput MouseDialMapper::map(const MouseDialReading& mouse, const DialsGeomet
         return in;
     }
     // El botón que sostiene lo capturado: al soltarlo, se acaba.
-    const bool held = captured_right_button_ ? mouse.right_down : mouse.left_down;
-    if (captured_ != DialKind::None && !held) {
+    if (captured_ != DialKind::None && !mouse.left_down) {
         captured_ = DialKind::None;
     }
     if (captured_ == DialKind::None) {
         if (mouse.left_pressed && inside(g.main, mouse.x, mouse.y)) {
             captured_ = DialKind::Main;
-            captured_right_button_ = false;
             side_ = mouse.x < g.main.cx ? game::NoteSide::Left : game::NoteSide::Right;
         } else if (mouse.left_pressed && inside(g.secondary, mouse.x, mouse.y)) {
             captured_ = DialKind::Secondary;
-            captured_right_button_ = false;
-        } else if (mouse.right_pressed && form == DistanceForm::Wheel &&
-                   inside(g.distance, mouse.x, mouse.y)) {
-            captured_ = DialKind::Distance;
-            captured_right_button_ = true;
+        } else if (mouse.left_pressed && inside(g.hazard, mouse.x, mouse.y)) {
+            captured_ = DialKind::Hazard;
         }
     }
     const DialCircle* circle = nullptr;
@@ -195,10 +185,11 @@ DialsInput MouseDialMapper::map(const MouseDialReading& mouse, const DialsGeomet
         in.secondary = true;
         circle = &g.secondary;
         break;
-    case DialKind::Distance:
-        in.distance = true;
-        circle = &g.distance;
+    case DialKind::Hazard:
+        in.hazard = true;
+        circle = &g.hazard;
         break;
+    case DialKind::Distance: // el contador no tiene rueda: nunca se captura
     case DialKind::None:
         break;
     }
@@ -211,23 +202,18 @@ DialsInput MouseDialMapper::map(const MouseDialReading& mouse, const DialsGeomet
         step_ = 0;
         erase_ = false;
     } else if (mouse.left_pressed && captured_ == DialKind::None) {
-        if (form == DistanceForm::Counter) {
-            if (inside(g.counter.minus, mouse.x, mouse.y)) {
-                step_ = -1;
-            } else if (inside(g.counter.plus, mouse.x, mouse.y)) {
-                step_ = 1;
-            } else if (inside(g.counter.sing, mouse.x, mouse.y)) {
-                in.sing_pressed = true;
-            }
+        if (inside(g.counter.minus, mouse.x, mouse.y)) {
+            step_ = -1;
+        } else if (inside(g.counter.plus, mouse.x, mouse.y)) {
+            step_ = 1;
+        } else if (inside(g.counter.sing, mouse.x, mouse.y)) {
+            in.sing_pressed = true;
         }
         if (inside(g.erase, mouse.x, mouse.y)) {
             erase_ = true;
         }
-        if (inside(g.form_button, mouse.x, mouse.y)) {
-            in.toggle_form = true;
-        }
     }
-    in.step_held = form == DistanceForm::Counter ? step_ : 0;
+    in.step_held = step_;
     in.erase_down = erase_;
     return in;
 }
@@ -241,6 +227,7 @@ DialsInput merge_dials(const DialsInput& a, const DialsInput& b) {
     o.main_left = a.main_left || b.main_left;
     o.main_right = a.main_right || b.main_right;
     o.secondary = a.secondary || b.secondary;
+    o.hazard = a.hazard || b.hazard;
     o.distance = a.distance || b.distance;
     const float ma = a.x * a.x + a.y * a.y;
     const float mb = b.x * b.x + b.y * b.y;
@@ -253,7 +240,6 @@ DialsInput merge_dials(const DialsInput& a, const DialsInput& b) {
     o.step_held = a.step_held != 0 ? a.step_held : b.step_held;
     o.sing_pressed = a.sing_pressed || b.sing_pressed;
     o.erase_down = a.erase_down || b.erase_down;
-    o.toggle_form = a.toggle_form || b.toggle_form;
     return o;
 }
 

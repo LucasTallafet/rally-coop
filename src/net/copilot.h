@@ -8,6 +8,7 @@
 #include "net/notes_wire.h"
 #include "net/protocol.h"
 #include "net/state_buffer.h"
+#include "net/tablet_wire.h"
 
 #include <cstdint>
 #include <memory>
@@ -41,6 +42,14 @@ public:
     // Lo que dice el host de las notas (anclas, última, revisión). Vacío tras cada mundo nuevo y
     // al desconectarse. No hay otra cuenta: el copiloto muestra lo que dice el host.
     const NotesState& notes() const;
+
+    // Manda «guardar o sacar la tablet» por el canal fiable (otra pulsación durante la acción la
+    // cancela: lo decide el host). Mismas guardas que send_note_order.
+    bool send_tablet_order();
+    // Lo que dice el host de la tablet. Vacío tras cada mundo nuevo y al desconectarse. El primer
+    // estado de cada mundo o conexión es la base: solo cuentan las diferencias entre estados de
+    // la misma generación (el contador `orders` no se reinicia y puede llegar con N > 0).
+    const TabletState& tablet() const;
 
     // Red simulada (PCG32 sembrado): solo afecta a los estados recibidos.
     void set_impairment(const Impairment& impairment, std::uint64_t seed);

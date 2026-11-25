@@ -5,25 +5,26 @@
 
 #include <array>
 #include <cstdint>
+#include <string>
 
 namespace rally::platform {
 
-// Los diales del copiloto (docs/01 §5.3, lote 7): dial principal (nota de curva), secundario
-// (peligros y modificadores), distancia (rueda de 8 valores o contador de metros) y borrar. Sin
-// raylib ni SDL: las tres entradas (mando, ratón y teclado; platform/copilot_dial_input) se reducen
-// a un DialsInput por fotograma y aquí vive la única lógica.
+// Los diales del copiloto (docs/01 §5.3, lotes 7 y 8): dial principal (nota de curva), secundario
+// (los tres modificadores), peligros (los ocho), distancia (solo el contador de metros) y borrar.
+// Sin raylib ni SDL: las tres entradas (mando, ratón y teclado; platform/copilot_dial_input) se
+// reducen a un DialsInput por fotograma y aquí vive la única lógica.
 //
 // Un dial se abre al mantener su control, se elige la posición y se confirma al soltar; con el
 // vector en el centro (o sin número, con el teclado) soltar cancela. Mientras hay un dial abierto,
 // los demás no se abren. El juego nunca rellena la distancia: la que sale es la que eligió el
 // copiloto, y DistanceCounter no recibe ni la `s` del coche ni los cambios de dirección.
 
-enum class DialKind : std::uint8_t { None, Main, Secondary, Distance };
-enum class DistanceForm : std::uint8_t { Wheel, Counter };
+enum class DialKind : std::uint8_t { None, Main, Secondary, Hazard, Distance };
 
-// Contador de metros (de 0 a 990, de 10 en 10, parte de 50). Mantenido, repite: la primera
-// pulsación cuenta al instante, tras kCounterFirstRepeatS repite kCounterSlowRate veces por segundo
-// y, pasado kCounterFastAfterS, kCounterFastRate. No lee nada del coche ni del tramo.
+// Contador de metros (de 0 a 990, de 10 en 10, parte de 50; 0 se ve y se canta como «y»).
+// Mantenido, repite: la primera pulsación cuenta al instante, tras kCounterFirstRepeatS repite
+// kCounterSlowRate veces por segundo y, pasado kCounterFastAfterS, kCounterFastRate. No lee nada
+// del coche ni del tramo.
 inline constexpr int kCounterStartM = 50;
 inline constexpr int kCounterStepM = 10;
 inline constexpr int kCounterMaxM = 990;
@@ -31,6 +32,9 @@ inline constexpr double kCounterFirstRepeatS = 0.4;
 inline constexpr double kCounterSlowRate = 8.0;   // pasos por segundo
 inline constexpr double kCounterFastAfterS = 1.5; // s mantenido tras empezar a repetir
 inline constexpr double kCounterFastRate = 20.0;
+
+// Lo que enseña el contador: «y» con 0 m, si no «N m».
+std::string distance_label(int metres);
 
 class DistanceCounter {
 public:
@@ -51,10 +55,10 @@ private:
     bool changed_ = false;
 };
 
-// Borrar (una pulsación borra la última; mantenido kEraseHoldS vacía las pendientes). Nunca las
+// Borrar (una pulsación borra la última; mantenido kEraseHoldS vacía todas las notas). Nunca las
 // dos.
 inline constexpr double kEraseHoldS = 1.0;
-enum class EraseEvent : std::uint8_t { None, EraseLast, ClearPending };
+enum class EraseEvent : std::uint8_t { None, EraseLast, ClearAll };
 class EraseButton {
 public:
     EraseEvent update(bool down, double dt_s);
@@ -75,6 +79,7 @@ struct DialsInput {
     bool main_left = false; // hombro izquierdo / flecha izquierda / media rueda izquierda
     bool main_right = false;
     bool secondary = false;
+    bool hazard = false;
     bool distance = false;
     // Elección analógica (stick o puntero relativo a la rueda): x a la derecha, y arriba.
     bool analog = false;
@@ -87,20 +92,18 @@ struct DialsInput {
     bool sing_pressed = false;
     // Borrar, mantenido.
     bool erase_down = false;
-    // Cambiar la forma de la distancia (pulsación).
-    bool toggle_form = false;
 };
 
 // Posiciones del dial principal: 0 = «6» … 5 = «1», 6 = H. Teclado: 1–6 y H.
 inline constexpr int kMainHairpinIndex = 6;
 game::NoteGrade main_dial_grade(int index);
-// Posiciones del secundario (docs/01 §5.3): cresta, salto, cuidado, se cierra, se abre, no cortes,
-// larga y «y» (la «y» es una distancia, no una marca).
-inline constexpr int kSecondaryCount = 8;
-inline constexpr int kSecondaryLinkIndex = 7;
-game::NoteMark secondary_mark(int index); // válida con index 0..6
-// Rueda de distancias: el índice es el de game::wheel_distance (0 = «y», 1..6 = 30…200 m, 7 =
-// «300+»).
+// Posiciones del secundario (docs/01 §5.3): se cierra, se abre y larga.
+inline constexpr int kSecondaryCount = 3;
+game::NoteMark secondary_mark(int index); // index 0..2
+// Posiciones del dial de peligros (docs/01 §5.3), en sentido horario desde arriba: cresta, salto,
+// cuidado, no cortes, baches, piedras, se estrecha y contraperalte.
+inline constexpr int kHazardCount = 8;
+game::NoteMark hazard_mark(int index); // index 0..7
 
 constexpr int kMaxDialOrders = 4;
 struct DialsOutput {
@@ -121,7 +124,6 @@ struct DialsView {
     DialKind open = DialKind::None;
     game::NoteSide side = game::NoteSide::None; // del principal
     int selected = -1;                          // posición elegida del dial abierto
-    DistanceForm form = DistanceForm::Wheel;
     int counter_m = kCounterStartM;
     double erase_progress = 0.0;
 };
@@ -131,7 +133,7 @@ public:
     // Una vez por fotograma. `anchor_s`/`anchor_valid`: dónde está el cursor (el ancla de la nota
     // de curva o del peligro solo); solo se mira al confirmar. `attach_to_last`: hay una última
     // nota y el copiloto no ha movido el cursor a mano desde que la envió: un peligro del dial
-    // secundario va entonces a esa nota (mark_order); si no, solo en el cursor (hazard_order). Los
+    // de peligros va entonces a esa nota (mark_order); si no, solo en el cursor (hazard_order). Los
     // modificadores van siempre a la última nota.
     DialsOutput update(const DialsInput& in, double dt_s, double anchor_s, bool anchor_valid,
                        bool attach_to_last);
@@ -140,7 +142,6 @@ public:
 
     DialsView view() const;
     bool open() const { return open_ != DialKind::None; }
-    DistanceForm form() const { return form_; }
     void reset() { *this = CopilotDials(); }
 
 private:
@@ -150,7 +151,6 @@ private:
     game::NoteSide side_ = game::NoteSide::None;
     int selected_ = -1;
     bool counter_stepped_ = false;
-    DistanceForm form_ = DistanceForm::Wheel;
     DistanceCounter counter_;
     EraseButton erase_;
 };

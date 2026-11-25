@@ -75,9 +75,9 @@ TEST_CASE("dial keys: 7 picks the hairpin with the main dial open and does nothi
         CopilotDials d;
         KeyDialReading k;
         k.number_pressed[6] = true;
-        DialsOutput out = d.update(dials_from_keys(k, d.form()), kDt, 123.0, true, false);
+        DialsOutput out = d.update(dials_from_keys(k), kDt, 123.0, true, false);
         CHECK(out.count == 0);
-        out = d.update(dials_from_keys(KeyDialReading{}, d.form()), kDt, 123.0, true, false);
+        out = d.update(dials_from_keys(KeyDialReading{}), kDt, 123.0, true, false);
         CHECK(out.count == 0);
         CHECK(d.view().open == DialKind::None);
     }
@@ -86,15 +86,22 @@ TEST_CASE("dial keys: 7 picks the hairpin with the main dial open and does nothi
     pad.main_right = true;
     KeyDialReading k;
     k.number_pressed[6] = true;
-    CHECK(merge_dials(pad, dials_from_keys(k, DistanceForm::Wheel)).direct == kMainHairpinIndex);
-    // El 8 no hace nada en el principal; con S es la opción 8; con S el 7 es la opción 7.
+    CHECK(merge_dials(pad, dials_from_keys(k)).direct == kMainHairpinIndex);
+    // El 8 no hace nada en el principal; con P es la opción 8 y el 7 la 7 (el dial de peligros
+    // tiene 8 posiciones); con S la lógica descarta lo que pase de 3.
     KeyDialReading eight;
     eight.number_pressed[7] = true;
-    CHECK(dials_from_keys(eight, DistanceForm::Wheel).direct == -1);
-    eight.secondary = true;
-    CHECK(dials_from_keys(eight, DistanceForm::Wheel).direct == 7);
-    k.secondary = true;
-    CHECK(dials_from_keys(k, DistanceForm::Wheel).direct == 6);
+    CHECK(dials_from_keys(eight).direct == -1);
+    eight.hazard = true;
+    CHECK(dials_from_keys(eight).direct == 7);
+    k.hazard = true;
+    CHECK(dials_from_keys(k).direct == 6);
+    CopilotDials s;
+    KeyDialReading with_s;
+    with_s.secondary = true;
+    with_s.number_pressed[3] = true; // S y la tecla 4: el secundario solo tiene 3
+    s.update(dials_from_keys(with_s), kDt, 123.0, true, false);
+    CHECK(s.update(dials_from_keys(KeyDialReading{}), kDt, 123.0, true, false).count == 0);
 }
 
 TEST_CASE("dial keys: an arrow held when another dial closes does not open the main one") {
@@ -109,6 +116,20 @@ TEST_CASE("dial keys: an arrow held when another dial closes does not open the m
     k.right = false;
     CHECK_FALSE(f.apply(k, false).right);
     k.right = true; // se vuelve a pulsar
+    CHECK(f.apply(k, false).right);
+}
+
+TEST_CASE("dial keys: an arrow held with P open does not open the main dial when P is released") {
+    KeyDialFilter f;
+    KeyDialReading k;
+    k.hazard = true;
+    k.right = true;
+    CHECK(f.apply(k, false).right); // con P mantenida la flecha pasa tal cual, como con S y D
+    k.hazard = false;               // se suelta P con → todavía pulsada
+    CHECK_FALSE(f.apply(k, false).right);
+    k.right = false;
+    f.apply(k, false);
+    k.right = true;
     CHECK(f.apply(k, false).right);
 }
 

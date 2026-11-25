@@ -2,10 +2,10 @@
 
 // Protocolo de red 5 (1: lote 3 §2.5; 2: lote 5 §2.4, el mundo lleva el hash del suelo del
 // tramo; 3: lote 6 §2.2, el estado del coche lleva s, t y «en carretera»; 4: lote 7 §2.2, los
-// mensajes de notas de net/notes_wire.h; 5: lote 8, las marcas de la nota son u16, hay 8 peligros y
-// «vaciar» quita todas): constantes y mensajes de control. Little-endian, campo a
-// campo; cada mensaje empieza por un u8 con su tipo. El estado del coche (tipo 1) está en
-// net/car_state.h. Sin ENet.
+// mensajes de notas de net/notes_wire.h; 5: lote 8, mensajes 7 y 8 de la tablet
+// (net/tablet_wire.h), las marcas de la nota son u16, hay 8 peligros y «vaciar» quita todas):
+// constantes y mensajes de control. Little-endian, campo a campo; cada mensaje empieza por un u8
+// con su tipo. El estado del coche (tipo 1) está en net/car_state.h. Sin ENet.
 
 #include "net/car_state.h"
 
@@ -25,8 +25,10 @@ inline constexpr double kMaxExtrapolation = 0.100;   // s; después, quieto
 inline constexpr std::uint8_t kMsgWorld = 2;
 inline constexpr std::uint8_t kMsgHello = 3;
 inline constexpr std::uint8_t kMsgReply = 4;
-inline constexpr std::uint8_t kMsgNoteOrder = 5;  // copiloto → host, canal 0 (net/notes_wire.h)
-inline constexpr std::uint8_t kMsgNotesState = 6; // host → copiloto, canal 0 (net/notes_wire.h)
+inline constexpr std::uint8_t kMsgNoteOrder = 5;   // copiloto → host, canal 0 (net/notes_wire.h)
+inline constexpr std::uint8_t kMsgNotesState = 6;  // host → copiloto, canal 0 (net/notes_wire.h)
+inline constexpr std::uint8_t kMsgTabletOrder = 7; // copiloto → host, canal 0 (net/tablet_wire.h)
+inline constexpr std::uint8_t kMsgTabletState = 8; // host → copiloto, canal 0 (net/tablet_wire.h)
 
 // Canales de ENet: 0 fiable (control y mundo), 1 no fiable (estados).
 inline constexpr int kChannelReliable = 0;
@@ -56,6 +58,9 @@ struct LinkStats {
     // Host: órdenes de notas descartadas (de otro mundo o mal formadas). Una orden que cruza un
     // cambio de mundo, o una reconexión (cada envío del mundo sube la generación), se descarta.
     std::uint64_t orders_dropped = 0;
+    // Host: órdenes de la tablet descartadas (de otro mundo, de un par que no es el copiloto
+    // aceptado, mal formadas o con el buzón lleno).
+    std::uint64_t tablet_orders_dropped = 0;
 };
 
 // Los `decode_*` devuelven false si el tamaño no cuadra con lo que dicen las longitudes o el

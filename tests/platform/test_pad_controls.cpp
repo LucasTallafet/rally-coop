@@ -125,7 +125,7 @@ TEST_CASE("controls: the dial triggers do not move with the driver's assignments
     raw.axes[kAxisLeftTrigger] = 0.7f;
     raw.axes[kAxisLeftX] = 0.4f;
     raw.axes[kAxisLeftY] = -0.8f;
-    raw.buttons = bit(kPadLeftShoulder) | bit(kPadWest) | bit(kPadBack);
+    raw.buttons = bit(kPadLeftShoulder) | bit(kPadWest) | bit(kPadSouth);
     const PadState base = copilot_pad(raw);
     CHECK(base.dial_secondary > 0.8f);
     CHECK(base.dial_distance > 0.6f);
@@ -134,7 +134,7 @@ TEST_CASE("controls: the dial triggers do not move with the driver's assignments
     CHECK(base.shoulder_left);
     CHECK_FALSE(base.shoulder_right);
     CHECK(base.face_west);
-    CHECK(base.back);
+    CHECK(base.dial_hazard); // Sur: los peligros
 
     // El acelerador, el freno y el eje de girar del conductor, cambiados de control.
     std::vector<KeyBinding> moved(key_table().begin(), key_table().end());
@@ -156,7 +156,20 @@ TEST_CASE("controls: the dial triggers do not move with the driver's assignments
     CHECK(after.pick_x == base.pick_x);
     CHECK(after.pick_y == base.pick_y);
     CHECK(after.shoulder_left == base.shoulder_left);
-    CHECK(after.back == base.back);
+    CHECK(after.dial_hazard == base.dial_hazard);
+    // El freno de mano del conductor (Sur) movido a otro botón: el dial de peligros no cambia.
+    std::vector<KeyBinding> handbrake_moved(key_table().begin(), key_table().end());
+    for (KeyBinding& b : handbrake_moved) {
+        if (b.table == &kDriveKeys &&
+            b.action == static_cast<std::uint8_t>(DriveAction::Handbrake)) {
+            b.pad = PadControl::FaceEast;
+        }
+    }
+    CHECK(copilot_pad(raw, handbrake_moved).dial_hazard);
+    // Y sí lee de la tabla del copiloto: sin Sur pulsado, no se abre.
+    PadState no_south = raw;
+    no_south.buttons &= ~bit(kPadSouth);
+    CHECK_FALSE(copilot_pad(no_south).dial_hazard);
 
     // Y sí lee de la tabla del copiloto: cambiando el gatillo del secundario, el valor cambia.
     const auto swapped =

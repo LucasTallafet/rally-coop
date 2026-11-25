@@ -192,6 +192,29 @@ struct ActionProgress {
     std::int64_t total = 0;   // pasos de inicio a fin
 };
 
+// Guardar y sacar la tablet desde el copiloto (tarea tablet-copiloto). Los nombres de las dos
+// acciones de la 1.0; los índices salen de ActionTable::find.
+inline constexpr std::string_view kActionStowTablet = "guardar_tablet";
+inline constexpr std::string_view kActionTakeTablet = "sacar_tablet";
+
+// Lo que hace una orden «guardar o sacar la tablet» (un conmutador). Pura y sin estado: la lógica
+// que hoy tienen las teclas 7, 8 y 9 en la plataforma no se puede usar desde juego ni desde red.
+//   - si el copiloto tiene activa una de las dos acciones de la tablet: Cancel de esa acción;
+//   - si no, Request de sacar_tablet con la tablet guardada, y de guardar_tablet con la tablet
+//   fuera;
+//   - valid = false si la tabla no tiene la acción que haría falta (sin evento).
+// `copilot` es ActionMachine::progress(Copilot): la primera acción activa del copiloto. Si hubiera
+// una ajena delante de una de la tablet, pediría en lugar de cancelar; con la tabla de la 1.0 no
+// puede pasar (las dos piden 2 manos). Quien la aplica pone el paso (now() de la máquina) y, con
+// varias órdenes en un fotograma, evalúa cada una DESPUÉS de aplicar la anterior.
+struct TabletToggle {
+    bool valid = false;
+    EventKind kind = EventKind::Request;
+    std::uint8_t action = 0;
+};
+TabletToggle tablet_toggle(const ActionTable& table, bool tablet_stowed,
+                           const ActionProgress& copilot);
+
 // Instalación inicial de la máquina: dónde está cada jugador y quién juega. En la 1.0 nadie
 // cambia de sitio durante la partida, y el formato 7 del .rrec no registra ni las posiciones ni
 // quién está presente: la plataforma y io::replay tienen que construir la máquina igual. El valor

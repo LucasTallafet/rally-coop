@@ -2,6 +2,7 @@
 // cada extremo de su ajuste, que el volante recto no lo tape, el tamaño de cada hueco y que la
 // geometría de cada nota lleve su número o letra, su flecha y sus iconos. Sin ventana.
 
+#include "icon_raster.h"
 #include "io/recording.h"
 #include "platform/cockpit.h"
 #include "platform/panel_geometry.h"
@@ -318,7 +319,9 @@ TEST_CASE("panel geometry: every note has its number or letter, arrow and icons 
         }
     }
     // Un peligro sin curva, cada uno con su icono, dentro de su hueco.
-    for (const NoteMark hazard : {NoteMark::Crest, NoteMark::Jump, NoteMark::Caution}) {
+    for (const NoteMark hazard :
+         {NoteMark::Crest, NoteMark::Jump, NoteMark::Caution, NoteMark::DontCut, NoteMark::Bumps,
+          NoteMark::Rocks, NoteMark::Narrows, NoteMark::AdverseCamber}) {
         PanelView v;
         v.right.kind = PanelSlotKind::Hazard;
         v.right.note.id = 3;
@@ -358,6 +361,45 @@ TEST_CASE("panel geometry: every note has its number or letter, arrow and icons 
     CHECK(without.size() < plain.size());
 }
 
+TEST_CASE("panel geometry: the icons are distinct at the size they have on screen at 1280x720") {
+    const NotePanelFrame f = note_panel_frame(car_205());
+    REQUIRE(f.valid);
+    const double slot_w = f.slot_edge[1] - f.slot_edge[0];
+    const double hh = 0.5 * f.height;
+    double worst_row = 1e9;
+    double worst_big = 1e9;
+    double worst_number = 1e9;
+    for (const Seat& seat : kSeats) {
+        // Píxeles por metro del plano, a lo ancho y a lo alto, en el centro del panel.
+        const Px o = project(f.at(0.0, 0.0), seat);
+        const Px ex = project(f.at(0.01, 0.0), seat);
+        const Px ey = project(f.at(0.0, 0.01), seat);
+        const double ppm =
+            0.5 * (std::hypot(ex.x - o.x, ex.y - o.y) + std::hypot(ey.x - o.x, ey.y - o.y)) / 0.01;
+        const double row1 = panel_row_icon_size(slot_w, 1) * ppm;
+        const double row3 = panel_row_icon_size(slot_w, 3) * ppm;
+        const double main_h = f.height - 2.0 * 0.004 - kPanelStripHeight - 0.002;
+        const double big = std::min(slot_w - 0.008, main_h) * ppm;
+        const double number = main_h * ppm;
+        MESSAGE("asiento ", std::string(seat.name), ": icono de la fila ", row1, " px (1 marca), ",
+                row3, " px (3 marcas), icono grande ", big, " px, número ", number, " px");
+        worst_row = std::min(worst_row, row3);
+        worst_big = std::min(worst_big, big);
+        worst_number = std::min(worst_number, number);
+        const tests::SilhouetteReport r = tests::compare_silhouettes(row3);
+        const tests::SilhouetteReport rb = tests::compare_silhouettes(big);
+        MESSAGE("  siluetas: fila, mínimo ", r.min_diff, " px entre las marcas ", r.mark_a, " y ",
+                r.mark_b, "; grande, mínimo ", rb.min_diff, " px entre ", rb.mark_a, " y ",
+                rb.mark_b);
+        CHECK(r.min_diff >= 1);
+        CHECK(rb.min_diff >= 1);
+    }
+    (void)hh;
+    CHECK(worst_number >= 28.0); // el mínimo del lote 7: el número sigue legible
+    MESSAGE("el peor asiento: fila ", worst_row, " px, grande ", worst_big, " px, número ",
+            worst_number, " px");
+}
+
 TEST_CASE("panel geometry: cost of the panel and captures for the report") {
     using Clock = std::chrono::steady_clock;
     const PanelView v = sample_view();
@@ -374,6 +416,21 @@ TEST_CASE("panel geometry: cost of the panel and captures for the report") {
     MESSAGE("append_note_panel con una nota, su distancia y otra: ", with_ns / kRuns / 1000.0,
             " us, ", tris.size(), " triángulos");
     CHECK(tris.size() > 0);
+    {
+        // Una nota con tres peligros y un modificador.
+        PanelView many = sample_view();
+        many.left.note.marks |= game::mark_bit(NoteMark::Bumps) | game::mark_bit(NoteMark::Rocks) |
+                                game::mark_bit(NoteMark::Narrows);
+        double many_ns = 0.0;
+        for (int i = 0; i < kRuns; ++i) {
+            tris.clear();
+            const auto t0 = Clock::now();
+            append_note_panel(tris, car_205(), many);
+            many_ns += std::chrono::duration<double, std::nano>(Clock::now() - t0).count();
+        }
+        MESSAGE("append_note_panel con una nota con 3 peligros y un modificador: ",
+                many_ns / kRuns / 1000.0, " us, ", tris.size(), " triángulos");
+    }
 
     char* env = nullptr;
     std::size_t env_size = 0;

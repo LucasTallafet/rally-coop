@@ -408,6 +408,34 @@ TEST_CASE("stage_v8: another stage text warns that the stage changed and does no
     CHECK(wrong.problem.find("pasada por el tramo distinta") != std::string::npos);
 }
 
+// Lo que se espera del hash de cada grabacion segun kSimVersion. La sesion 20261014-165348 deja de
+// dar su hash desde la version 7: en el paso 20226 (84,275 s) baja de 1a a N en automatico a
+// 5,697 km/h, gesto permitido desde `05` 2026-11-16 ("Marcha atras"). La grabacion no se
+// reescribe. Las otras 5 sesiones y el resto dan su hash con cualquier version. La condicion vive
+// solo en el test; la simulacion no depende de la version.
+static bool expected_hash_ok(const std::string& name, bool listed_ok, int sim_version) {
+    if (name == "20261014-165348.rrec") {
+        return sim_version <= 6;
+    }
+    return listed_ok;
+}
+
+TEST_CASE("stage_v8: only the 165348 session stops giving its hash from version 7") {
+    for (int v = 1; v <= 6; ++v) {
+        CHECK(expected_hash_ok("20261014-165348.rrec", true, v));
+    }
+    for (int v = 7; v <= 9; ++v) {
+        CHECK_FALSE(expected_hash_ok("20261014-165348.rrec", true, v));
+    }
+    for (const char* other :
+         {"20261014-165144.rrec", "20261014-165320.rrec", "20261014-165323.rrec",
+          "20261014-165534.rrec", "20261014-165623.rrec"}) {
+        for (int v = 1; v <= 9; ++v) {
+            CHECK(expected_hash_ok(other, true, v));
+        }
+    }
+}
+
 // Los resultados de hoy, medidos con el build de integracion 1aa3bc4 (rally_replay run): el
 // formato 8 no cambia lo que dan las grabaciones de los formatos anteriores.
 TEST_CASE("stage_v8: the recordings of formats 1 to 7 give what they gave before") {
@@ -440,6 +468,7 @@ TEST_CASE("stage_v8: the recordings of formats 1 to 7 give what they gave before
         const Expected& e = expected[i];
         const std::string path = std::string(i < 6 ? kSessions : kData) + e.path;
         INFO(path);
+        const bool want_ok = expected_hash_ok(e.path, e.hash_ok, rally::sim::kSimVersion);
         const std::string bytes = read_bytes(path);
         const rally::io::ParseResult parsed = rally::io::parse(bytes);
         REQUIRE_MESSAGE(parsed.ok, parsed.error);
@@ -451,7 +480,7 @@ TEST_CASE("stage_v8: the recordings of formats 1 to 7 give what they gave before
         // con `compare_other_version`, así el test no depende de kSimVersion.
         const rally::io::ReplayResult replayed = rally::io::replay(parsed.recording, nullptr, true);
         CHECK(replayed.ran);
-        CHECK_MESSAGE(replayed.hash_ok == e.hash_ok, replayed.problem);
+        CHECK_MESSAGE(replayed.hash_ok == want_ok, replayed.problem);
         CHECK(replayed.version_mismatch ==
               (parsed.recording.header.sim_version != rally::sim::kSimVersion));
         CHECK(replayed.warning.empty() == !replayed.version_mismatch);
@@ -465,11 +494,11 @@ TEST_CASE("stage_v8: the recordings of formats 1 to 7 give what they gave before
             const rally::io::ReplayResult other = rally::io::replay(other_version, nullptr, true);
             CHECK(other.version_mismatch);
             CHECK(other.hash == replayed.hash);
-            CHECK_MESSAGE(other.hash_ok == e.hash_ok, other.problem);
+            CHECK_MESSAGE(other.hash_ok == want_ok, other.problem);
             CHECK_FALSE(other.warning.empty());
             MESSAGE("aviso (" << e.path << ", simulado): " << other.warning);
         }
-        CHECK(replayed.zone_mismatch == !e.hash_ok);
+        CHECK(replayed.zone_mismatch == !want_ok);
         CHECK_FALSE(replayed.stage_mismatch);
         CHECK(replayed.stage == StageResult{});
         CHECK(replayed.timed_steps == e.timed_steps);

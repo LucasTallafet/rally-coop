@@ -46,19 +46,18 @@ DialsGeometry dials_geometry(const UiRect& left, const UiRect& right, const UiMe
     const int wheel_top = g.side_label.bottom() + pad;
     const int wheel_bottom = g.erase.y - pad;
     g.main = circle_in(UiRect{l.x, wheel_top, l.w, std::max(2, wheel_bottom - wheel_top)});
-    // --- Columna derecha: la forma, y dos mitades iguales con su título y su rueda.
+    // --- Columna derecha: tres bloques iguales (secundario, peligros y contador), cada uno con su
+    // título y debajo su rueda o su contador.
     const UiRect r = inset(right, m.padding);
-    g.form_button = UiRect{r.x, r.y, r.w, line + pad};
-    const int below = g.form_button.bottom() + pad;
-    const int half = std::max(2, (r.bottom() - below - pad) / 2);
-    g.secondary_title = UiRect{r.x, below, r.w, line};
-    g.secondary = circle_in(UiRect{r.x, below + line, r.w, std::max(2, half - line)});
-    const int second = below + half + pad;
-    g.distance_title = UiRect{r.x, second, r.w, line};
-    const UiRect lower{r.x, second + line, r.w, std::max(2, r.bottom() - second - line)};
-    g.distance = circle_in(lower);
-    // El contador ocupa lo mismo que la rueda: los metros arriba, [−] y [+] en una fila y [cantar]
-    // debajo.
+    const int block = std::max(2 * line, (r.h - 2 * pad) / 3);
+    const auto top = [&](int i) { return r.y + i * (block + pad); };
+    g.secondary_title = UiRect{r.x, top(0), r.w, line};
+    g.secondary = circle_in(UiRect{r.x, top(0) + line, r.w, std::max(2, block - line)});
+    g.hazard_title = UiRect{r.x, top(1), r.w, line};
+    g.hazard = circle_in(UiRect{r.x, top(1) + line, r.w, std::max(2, block - line)});
+    g.distance_title = UiRect{r.x, top(2), r.w, line};
+    const UiRect lower{r.x, top(2) + line, r.w, std::max(2, block - line)};
+    // El contador: los metros arriba, [−] y [+] en una fila y [cantar] debajo.
     const int row = std::max(line + pad, lower.h / 3);
     g.counter.display = UiRect{lower.x, lower.y, lower.w, row};
     const int button_w = std::max(2, (lower.w - pad) / 2);

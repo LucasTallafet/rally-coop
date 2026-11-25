@@ -493,6 +493,28 @@ int ActionMachine::active_count() const {
     return count;
 }
 
+TabletToggle tablet_toggle(const ActionTable& table, bool tablet_stowed,
+                           const ActionProgress& copilot) {
+    const int stow = table.find(kActionStowTablet);
+    const int take = table.find(kActionTakeTablet);
+    TabletToggle out;
+    if (copilot.active &&
+        ((stow >= 0 && copilot.action == stow) || (take >= 0 && copilot.action == take))) {
+        out.valid = true;
+        out.kind = EventKind::Cancel;
+        out.action = copilot.action;
+        return out;
+    }
+    const int wanted = tablet_stowed ? take : stow;
+    if (wanted < 0) {
+        return out;
+    }
+    out.valid = true;
+    out.kind = EventKind::Request;
+    out.action = static_cast<std::uint8_t>(wanted);
+    return out;
+}
+
 ActionProgress ActionMachine::progress(Player player) const {
     ActionProgress progress;
     for (const ActiveState& a : state_.active) {

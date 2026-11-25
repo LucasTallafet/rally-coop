@@ -203,7 +203,6 @@ private:
             key_filter_.block(blocked);
             return;
         }
-        const DistanceForm form = dials_.form();
         KeyDialReading keys;
         const auto down = [focused](CopilotAction a) {
             return focused && action_down(action(a), kCopilotKeyContext);
@@ -214,13 +213,13 @@ private:
         keys.left = down(CopilotAction::DialLeft);
         keys.right = down(CopilotAction::DialRight);
         keys.secondary = down(CopilotAction::DialSecondary);
+        keys.hazard = down(CopilotAction::DialHazard);
         keys.distance = down(CopilotAction::DialDistance);
         for (int i = 0; i < 8; ++i) {
             keys.number_pressed[static_cast<std::size_t>(i)] =
                 pressed(static_cast<CopilotAction>(static_cast<int>(CopilotAction::Pick1) + i));
         }
         keys.erase_down = down(CopilotAction::Erase);
-        keys.form_pressed = pressed(CopilotAction::DistanceForm);
         const DialKind open_before = dials_.view().open;
         keys =
             key_filter_.apply(keys, open_before != DialKind::None && open_before != DialKind::Main);
@@ -228,17 +227,14 @@ private:
         mouse.enabled = focused && pointer_.clicks;
         mouse.left_down = IsMouseButtonDown(MOUSE_BUTTON_LEFT);
         mouse.left_pressed = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
-        mouse.right_down = IsMouseButtonDown(MOUSE_BUTTON_RIGHT);
-        mouse.right_pressed = IsMouseButtonPressed(MOUSE_BUTTON_RIGHT);
         mouse.x = static_cast<double>(GetMouseX());
         mouse.y = static_cast<double>(GetMouseY());
         const ScreenLayout& layout = ctx_.overlay.layout();
         dials_geometry_ =
             dials_geometry(layout.rect(Layer::DialsLeft), layout.rect(Layer::DialsRight), layout.m);
-        const DialsInput in =
-            merge_dials(merge_dials(pad_dials_.map(focused ? pad : PadState{}, form),
-                                    dials_from_keys(keys, form)),
-                        mouse_dials_.map(mouse, dials_geometry_, form));
+        const DialsInput in = merge_dials(
+            merge_dials(pad_dials_.map(focused ? pad : PadState{}), dials_from_keys(keys)),
+            mouse_dials_.map(mouse, dials_geometry_));
         const bool cursor_valid = tablet_cursor_.valid();
         // Un peligro va a la última nota si existe y el cursor no se ha movido a mano desde que se
         // envió (el salto automático al siguiente cambio no cuenta).

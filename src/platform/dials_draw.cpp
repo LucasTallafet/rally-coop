@@ -1,11 +1,13 @@
 #include "platform/dials_draw.h"
 
 #include "platform/demo_common.h"
+#include "platform/note_icons.h"
 #include "platform/ui_text.h"
 
 #include <raylib.h>
 
 #include <algorithm>
+#include <array>
 #include <string>
 
 namespace rally::platform {
@@ -23,9 +25,10 @@ constexpr Color kButton{44, 49, 58, 255};
 // Etiquetas cortas de las posiciones (caben en la rueda; la ayuda y la tabla de teclas tienen los
 // nombres completos).
 constexpr const char* kMainLabels[7] = {"6", "5", "4", "3", "2", "1", "H"};
-constexpr const char* kSecondaryLabels[8] = {"cresta", "salto",    "cuidado", "cierra",
-                                             "abre",   "no cort.", "larga",   "y"};
-constexpr const char* kDistanceLabels[8] = {"y", "30", "50", "80", "100", "150", "200", "300+"};
+constexpr const char* kSecondaryLabels[kSecondaryCount] = {"cierra", "abre", "larga"};
+constexpr Color kInk{20, 16, 8, 255}; // la «!» del cuidado, sobre el cuerpo del icono
+// El icono de un peligro en la rueda ocupa esta parte del radio (a 1280x720, unos 23 px).
+constexpr float kIconRadius = 0.40f;
 
 Vector2 vec(int x, int y) { return Vector2{static_cast<float>(x), static_cast<float>(y)}; }
 
@@ -47,8 +50,27 @@ void button(Overlay& overlay, Layer layer, const UiRect& r, const std::string& t
     centered(overlay, layer, r.x + r.w / 2, r.y + r.h / 2, text, color);
 }
 
+// Un icono de platform/note_icons con su centro en (cx, cy) y lado `size` px. DrawTriangle pide el
+// sentido que da un producto vectorial negativo en píxeles (y hacia abajo): se ordena aquí, no se
+// supone.
+void icon(const game::NoteMark mark, int cx, int cy, float size, Color body) {
+    const auto px = [&](const std::array<float, 2>& v) {
+        return Vector2{static_cast<float>(cx) + v[0] * size, static_cast<float>(cy) - v[1] * size};
+    };
+    for (const IconTri& t : mark_icon_tris(mark)) {
+        Vector2 a = px(t.a);
+        Vector2 b = px(t.b);
+        Vector2 c = px(t.c);
+        if ((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y) > 0.0f) {
+            std::swap(b, c);
+        }
+        DrawTriangle(a, b, c, t.role == IconRole::Ink ? kInk : body);
+    }
+}
+
 void wheel(Overlay& overlay, Layer layer, const DialCircle& c, const WheelSpec& spec,
-           const char* const* labels, int count, int side, bool open, int selected) {
+           const char* const* labels, int count, int side, bool open, int selected,
+           bool icons = false) {
     const float unit = static_cast<float>(std::max(1.0, overlay.metrics().scale));
     DrawCircle(c.cx, c.cy, static_cast<float>(c.r), kWheelBackground);
     DrawRing(vec(c.cx, c.cy), static_cast<float>(c.r) - unit, static_cast<float>(c.r), 0.0f, 360.0f,
@@ -61,7 +83,13 @@ void wheel(Overlay& overlay, Layer layer, const DialCircle& c, const WheelSpec& 
         if (chosen) {
             DrawLineEx(vec(c.cx, c.cy), vec(p.x, p.y), 2.0f * unit, kSelected);
         }
-        centered(overlay, layer, p.x, p.y, labels[i], chosen ? kSelected : kText, chosen);
+        if (icons) {
+            icon(hazard_mark(i), p.x, p.y,
+                 (chosen ? 1.25f : 1.0f) * kIconRadius * static_cast<float>(c.r),
+                 chosen ? kSelected : kText);
+        } else {
+            centered(overlay, layer, p.x, p.y, labels[i], chosen ? kSelected : kText, chosen);
+        }
     }
 }
 
@@ -119,25 +147,21 @@ void DialsDraw::draw(Overlay& overlay, const DialsGeometry& g, const DialsView& 
     overlay.text_fit(Layer::DialsLeft, g.pending_line.x, g.pending_line.y,
                      "pendientes: " + std::to_string(net::notes_ahead(notes, car_s)), kText);
 
-    // --- Derecha: la forma de la distancia, el secundario y la distancia.
-    button(overlay, Layer::DialsRight, g.form_button,
-           view.form == DistanceForm::Wheel ? "dist.: rueda" : "dist.: contador", kButton, kStrong);
-    overlay.text(Layer::DialsRight, g.secondary_title.x, g.secondary_title.y, "peligros y marcas",
-                 kDim);
-    wheel(overlay, Layer::DialsRight, g.secondary, kRing8Wheel, kSecondaryLabels, 8, 1,
-          view.open == DialKind::Secondary, view.selected);
-    overlay.text(Layer::DialsRight, g.distance_title.x, g.distance_title.y,
-                 view.form == DistanceForm::Wheel ? "distancia (rueda)" : "distancia (contador)",
-                 kDim);
-    if (view.form == DistanceForm::Wheel) {
-        wheel(overlay, Layer::DialsRight, g.distance, kRing8Wheel, kDistanceLabels, 8, 1,
-              view.open == DialKind::Distance, view.selected);
-    } else {
+    // --- Derecha: tres bloques iguales, el secundario, los peligros (con sus iconos) y el
+    // contador de la distancia.
+    overlay.text(Layer::DialsRight, g.secondary_title.x, g.secondary_title.y, "marcas", kDim);
+    wheel(overlay, Layer::DialsRight, g.secondary, kSecondaryWheel, kSecondaryLabels,
+          kSecondaryCount, 1, view.open == DialKind::Secondary, view.selected);
+    overlay.text(Layer::DialsRight, g.hazard_title.x, g.hazard_title.y, "peligros", kDim);
+    wheel(overlay, Layer::DialsRight, g.hazard, kRing8Wheel, nullptr, kHazardCount, 1,
+          view.open == DialKind::Hazard, view.selected, true);
+    overlay.text(Layer::DialsRight, g.distance_title.x, g.distance_title.y, "distancia", kDim);
+    {
         const CounterGeometry& c = g.counter;
         const bool open = view.open == DialKind::Distance;
         DrawRectangle(c.display.x, c.display.y, c.display.w, c.display.h, kWheelBackground);
         centered(overlay, Layer::DialsRight, c.display.x + c.display.w / 2,
-                 c.display.y + c.display.h / 2, std::to_string(view.counter_m) + " m",
+                 c.display.y + c.display.h / 2, distance_label(view.counter_m),
                  open ? kSelected : kText, true);
         button(overlay, Layer::DialsRight, c.minus, "-", kButton, kText);
         button(overlay, Layer::DialsRight, c.plus, "+", kButton, kText);

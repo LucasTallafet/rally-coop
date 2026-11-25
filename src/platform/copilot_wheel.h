@@ -10,7 +10,8 @@ namespace rally::platform {
 //
 // El vector es (x a la derecha, y arriba), módulo 1 a fondo. Los ángulos se miden desde arriba (0°)
 // en sentido horario.
-//   - Círculo de `count` sectores centrados en k · 360° / count (0 arriba): secundario y distancia.
+//   - Círculo de `count` sectores centrados en k · 360° / count (0 arriba): secundario (3) y
+//   peligros (8).
 //   - Media rueda de `count` posiciones de 0° (arriba) a 180° (abajo), simétrica: se lee con |x|,
 //     así que empujar a cualquier lado da la misma posición (dial principal: 6 arriba, H abajo).
 
@@ -31,6 +32,7 @@ struct WheelSpec {
 
 inline constexpr WheelSpec kMainWheel{WheelShape::HalfCircle, 7};
 inline constexpr WheelSpec kRing8Wheel{WheelShape::Circle, 8};
+inline constexpr WheelSpec kSecondaryWheel{WheelShape::Circle, 3};
 
 // Ángulo del vector desde arriba en sentido horario, en [0, 360). (0, 0) da 0.
 float wheel_angle_deg(float x, float y);

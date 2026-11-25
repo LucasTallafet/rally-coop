@@ -10,6 +10,7 @@ add_library(rally_net STATIC
     notes_wire.cpp
     protocol.cpp
     state_buffer.cpp
+    tablet_wire.cpp
 )
 target_include_directories(rally_net PUBLIC ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(rally_net PUBLIC rally_sim rally_game PRIVATE enet rally_warnings)
