@@ -58,8 +58,9 @@ constexpr KeyBinding kRows[] = {
      KeyBlock::Drive,
      50,
      "Bajar marcha",
-     "caja R, N, 1 a 5: de 1 a N (en automático, solo parado) y de N a R parado (menos de "
-     "2 km/h); en secuencial, una marcha (no si pasaría del limitador)"},
+     "caja R, N, 1 a 5: de 1 a N (en automático, solo muy despacio: menos de 6 km/h) y de N a "
+     "R por debajo de 6 km/h, hacia delante o hacia atrás; en secuencial, una marcha (no si "
+     "pasaría del limitador)"},
     {a(DriveAction::ShiftUp),
      {chord(Key::E), {}},
      kNoAction,
