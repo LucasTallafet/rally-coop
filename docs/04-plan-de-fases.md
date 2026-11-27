@@ -113,6 +113,8 @@ Banco de 20–40 tramos reales de montaña y analizador en Python con perfil de 
 
 ## Fase 5 · Entre casas (~20–40 h)
 
+**Adelantado al lote 10 (2026-11-27):** lo mínimo para jugar desde dos casas: conexión por IP sobre Tailscale, búfer de interpolación ajustable y medida de la variación de latencia (unas 6–10 h). El resto de la fase (cambio de host, resumen, menús y sala) sigue aquí, después del generador.
+
 Conexión por Tailscale con medida de la variación de latencia y búfer de interpolación ajustable; posición en enteros de 32 bits; hash del tramo al conectar; cambio de host entre pasadas con `SaveState`; vibración local del copiloto; resumen de pasada y de sesión; menús y sala mínimos (conexión por IP, semilla y parámetros, coche, ajustes por jugador, listo).
 
 **Terminado cuando:** se juega una sesión completa de dos pasadas entre dos casas sin tirones visibles, el cambio de host no se nota, cada nota aparece en su sitio y el resumen muestra dónde se perdió el tiempo.
