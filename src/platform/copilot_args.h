@@ -15,6 +15,9 @@ struct CopilotArgs {
     // un argumento: no se guarda en ajustes.txt ni en ningún otro ajuste.
     int width = 640;
     int height = 360;
+    // --mando <n> (lote 9, vale también sin --copiloto): el mando de esta ventana, por su posición
+    // en el orden de platform/pad_roles (la que enseña el overlay). 0 = sin elegir.
+    int pad = 0;
 };
 
 inline constexpr int kCopilotMinWidth = 640;
@@ -28,5 +31,10 @@ inline constexpr int kCopilotMaxHeight = 2160;
 // --copiloto) fija el tamaño de la ventana. Si está mal escrito, devuelve false con el motivo en
 // `error` (en español).
 bool parse_copilot_args(int argc, char** argv, CopilotArgs& out, std::string& error);
+
+// Busca --mando <n> (n entero >= 1) en la línea de órdenes. Sin él, `pad` queda en 0 y devuelve
+// true. Mal escrito, repetido o sin valor: false con el motivo en `error`. Lo usa
+// parse_copilot_args (la línea entera se valida igual con o sin --copiloto).
+bool parse_pad_arg(int argc, char** argv, int& pad, std::string& error);
 
 } // namespace rally::platform

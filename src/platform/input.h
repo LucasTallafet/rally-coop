@@ -23,8 +23,9 @@ public:
     sim::SimInput read(int step_count, bool paused = false);
     // Recolocar mantenido (lote 8): el anillo.
     const ResetHold& reset_hold() const { return reset_hold_; }
-    // Los botones del mando pulsados en la última lectura, solo con la ventana con el foco (la
-    // pausa y la cámara; la demo los usa en el fotograma siguiente: handle_keys va antes de read).
+    // Los botones del mando pulsados en la última lectura, con la ventana con el foco o siempre con
+    // dos papeles (la pausa y la cámara; la demo los usa en el fotograma siguiente: handle_keys va
+    // antes de read).
     std::uint32_t pad_pressed() const { return pad_pressed_; }
     Gamepads& gamepads() { return gamepads_; }
     const Gamepads& gamepads() const { return gamepads_; }
@@ -38,8 +39,9 @@ public:
     // captura igual y el ratón mira (look()); con la dirección por ratón, el ratón es el volante y
     // no mira.
     void set_mouse(bool enabled, int full_lock_px, bool capture_allowed);
-    // Mirar con la cabeza (lote 4), tras read(): el stick derecho (solo con la ventana con el
-    // foco), el desplazamiento del ratón y el botón central. dt_s lo pone quien llama.
+    // Mirar con la cabeza (lote 4), tras read(): el stick derecho (con la ventana con el foco
+    // o siempre con dos papeles), el desplazamiento del ratón y el botón central. dt_s lo pone
+    // quien llama.
     const HeadLookInput& look() const { return look_; }
     bool mouse_enabled() const { return mouse_enabled_; }
     bool mouse_captured() const { return cursor_.captured(); }

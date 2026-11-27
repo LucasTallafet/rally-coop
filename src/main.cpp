@@ -9,6 +9,7 @@
 #include "platform/input.h"
 #include "platform/input_shaping.h"
 #include "platform/keys.h"
+#include "platform/pad_roles.h"
 #include "platform/perf_counter.h"
 #include "platform/window.h"
 #include "sim/check.h"
@@ -94,6 +95,7 @@ int main(int argc, char** argv) {
     }
     rally::platform::DriveDemo demo(car_path);
     rally::platform::DriverInput driver;
+    driver.gamepads().set_role(rally::platform::PadRole::Driver, copilot.pad);
     std::optional<rally::platform::ForestBench> bench;
     for (int i = 1; i < argc; ++i) {
         // Diagnóstico: registro de fotogramas, arranque en pantalla completa y medida del
@@ -244,8 +246,14 @@ int main(int argc, char** argv) {
         driver.set_mouse(demo.mouse_steering(), demo.mouse_full_lock_px(),
                          demo.mouse_capture_allowed());
         driver.set_steer_sensitivity(demo.steer_sensitivity_pct());
+        // Con un copiloto conectado (el host solo escucha en este PC) hay dos papeles: cada uno
+        // lee su mando aunque su ventana no tenga el foco.
+        driver.gamepads().set_shared(rally::platform::two_roles_driver(demo.copilot_connected()));
         // La entrada se lee una vez por fotograma y vale para todos sus pasos.
         const rally::sim::SimInput input = driver.read(steps.count, demo.paused());
+        if (std::string pad_news; driver.gamepads().take_assignment_news(pad_news)) {
+            demo.show_pad_news(pad_news);
+        }
         if (!benchmark) {
             rally::platform::HeadLookInput look = driver.look();
             look.dt_s = static_cast<double>(frame_ns) * 1e-9;

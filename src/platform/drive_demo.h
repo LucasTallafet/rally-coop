@@ -54,6 +54,10 @@ public:
     // Los botones del mando pulsados en la última lectura (DriverInput::pad_pressed), antes de
     // handle_keys.
     void set_pad_pressed(std::uint32_t pressed) { ctx_.pad_pressed = pressed; }
+    // Hay un copiloto conectado al host (el del último fotograma): con él hay dos papeles en el PC.
+    bool copilot_connected() const { return ctx_.network.copilot; }
+    // Un mensaje corto del mando asignado (Gamepads::take_assignment_news).
+    void show_pad_news(const std::string& text);
     bool paused() const { return ctx_.paused; }
 
     // N: ajuste del dt al periodo del monitor en FixedStepClock (activo por defecto).

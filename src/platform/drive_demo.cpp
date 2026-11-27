@@ -133,6 +133,10 @@ float DriveDemo::step(const sim::SimInput& input) {
     return ctx_.world->last_impact();
 }
 
+void DriveDemo::show_pad_news(const std::string& text) {
+    ctx_.overlay.set_message(Overlay::Message::Settings, text, demo::kText, demo::kShortMessageNs);
+}
+
 void DriveDemo::update_feedback(Gamepads& pads, float frame_impact, std::int64_t frame_ns) {
     for (DemoPart* part : parts_) {
         part->after_steps(ctx_, pads, frame_impact, frame_ns);
