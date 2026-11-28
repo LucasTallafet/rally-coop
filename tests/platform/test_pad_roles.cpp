@@ -168,17 +168,41 @@ TEST_CASE("pad roles: two roles for the copilot only with a loopback address") {
     CHECK_FALSE(two_roles_copilot(""));
 }
 
-TEST_CASE("pad roles: the tracker with the picked pad only reads that pad") {
-    // El filtro va antes de PadTracker: con el mando del conductor solo, el estado es el suyo y
-    // el otro mando, aunque se mueva, no lo cambia.
-    PadTracker tracker;
-    PadReading mine;
-    mine.id = 11;
-    mine.right_trigger = 1.0f;
-    const PadState state = tracker.update(&mine, 1);
-    CHECK(state.active);
-    CHECK(tracker.active_id() == 11);
-    CHECK(state.throttle == 1.0f);
+TEST_CASE("pad roles: the filter in front of the tracker only passes the pad of the role") {
+    // Dos mandos con lecturas distintas; el del copiloto (posición 2) está a fondo y el del
+    // conductor en reposo. Lo que PadTracker ve es lo que deja pasar pick_includes.
+    const std::vector<PadCandidate> pads{kXboxB, kXboxA};
+    PadReading readings[2];
+    readings[0].id = 12;
+    readings[0].right_trigger = 1.0f; // el del copiloto
+    readings[1].id = 11;              // el del conductor, en reposo
+    const auto through = [&](PadRole role, bool two_roles, PadTracker& tracker) {
+        const PadPick pick_for = pick(pads, role, two_roles);
+        PadReading given[2];
+        int count = 0;
+        for (int i = 0; i < 2; ++i) {
+            if (pick_includes(pick_for, i)) {
+                given[count++] = readings[i];
+            }
+        }
+        return tracker.update(given, count);
+    };
+    PadTracker driver;
+    CHECK_FALSE(through(PadRole::Driver, true, driver).active); // no ve el acelerador del otro
+    CHECK(driver.active_id() == 0);
+    PadTracker copilot;
+    const PadState copilot_state = through(PadRole::Copilot, true, copilot);
+    CHECK(copilot_state.active);
+    CHECK(copilot.active_id() == 12);
+    CHECK(copilot_state.throttle == 1.0f);
+    // Un solo papel: los ve todos y manda el último usado.
+    PadTracker single;
+    CHECK(through(PadRole::Driver, false, single).active);
+    CHECK(single.active_id() == 12);
+    // Sin elegido (--mando fuera de rango): ninguno.
+    const PadPick out = pick(pads, PadRole::Driver, true, 5);
+    CHECK_FALSE(pick_includes(out, 0));
+    CHECK_FALSE(pick_includes(out, 1));
 }
 
 TEST_CASE("pad roles: --mando argument") {

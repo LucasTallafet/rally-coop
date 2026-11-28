@@ -121,8 +121,7 @@ PadState Gamepads::read(int steer_sensitivity_pct) {
     int count = 0;
     std::uint32_t assigned = 0;
     for (int i = 0; i < listed_count && count < PadTracker::kMaxPads; ++i) {
-        if (pick.mode == PadPick::Mode::None ||
-            (pick.mode == PadPick::Mode::One && pick.index != i)) {
+        if (!pick_includes(pick, i)) {
             continue;
         }
         // Solo los que raylib ha abierto: los demás no dan estado.

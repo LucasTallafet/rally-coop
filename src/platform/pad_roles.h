@@ -42,6 +42,13 @@ struct PadPick {
 // tercero en adelante, sin uso.
 PadPick pick_pad(const PadCandidate* pads, int count, PadRole role, bool two_roles, int manual);
 
+// Si el mando de la posición `index` de la lista de candidatos pasa a PadTracker: con All, todos;
+// con One, solo el elegido; con None, ninguno. Es el filtro de Gamepads::read.
+constexpr bool pick_includes(const PadPick& pick, int index) {
+    return pick.mode == PadPick::Mode::All ||
+           (pick.mode == PadPick::Mode::One && pick.index == index);
+}
+
 // Si hay noticia al cambiar el mando asignado: `before` es el id asignado en el fotograma anterior
 // (0 = ninguno) y `now_id` el de ahora con `now`. Hay noticia cuando llega, se pierde o pasa a ser
 // otro con dos papeles o con --mando; no la hay al volver a un solo papel (Mode::All: manda el
