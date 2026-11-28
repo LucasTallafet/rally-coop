@@ -611,9 +611,10 @@ TEST_CASE("drivetrain: in neutral flat out the engine reaches the limiter and th
     check_lcp(world);
 }
 
-// --- Marcha atrás muy despacio (marcha-atras, lote 8) ------------------------------------------
-// N → R en los dos modos, y 1ª → N en automático, con |v| < 6 km/h (kReverseEngageSpeed), hacia
-// delante o hacia atrás. Plan: mensajes/marcha-atras-plan.md de la copia de la tarea.
+// --- Marcha atrás muy despacio (marcha-atras, lote 8; marcha-atras-2, lote 9) -----------------
+// N → R en los dos modos, y 1ª → N en automático, con |v| < 14 km/h (kReverseEngageSpeed), hacia
+// delante o hacia atrás. Planes: mensajes/marcha-atras-plan.md y marcha-atras-2-plan.md de las
+// copias de las tareas.
 
 namespace {
 
@@ -675,40 +676,46 @@ float drive_at(double kmh) { return static_cast<float>(kmh * kKmh / reference_ca
 
 } // namespace
 
-TEST_CASE("drivetrain: N to R engages below 6 km/h and not above in both modes") {
-    REQUIRE(kReverseEngageSpeed == doctest::Approx(6.0 / 3.6));
+TEST_CASE("drivetrain: N to R engages below 14 km/h and not above in both modes") {
+    REQUIRE(kReverseEngageSpeed == doctest::Approx(14.0 / 3.6));
     for (const GearboxMode mode : {GearboxMode::Automatic, GearboxMode::Sequential}) {
         INFO("modo ", std::string(mode == GearboxMode::Automatic ? "automático" : "secuencial"));
         // El sentido no cuenta: rodando hacia delante, hacia atrás o parado.
         for (const double dir : {0.0, 1.0, -1.0}) {
             INFO("sentido ", dir);
-            CHECK(gearbox_press(mode, rally::sim::kNeutralGear, 5.9, drive_at(dir * 5.9)) ==
+            CHECK(gearbox_press(mode, rally::sim::kNeutralGear, 13.9, drive_at(dir * 13.9)) ==
                   rally::sim::kReverseGear);
-            CHECK(gearbox_press(mode, rally::sim::kNeutralGear, 6.1, drive_at(dir * 6.1)) ==
+            CHECK(gearbox_press(mode, rally::sim::kNeutralGear, 14.1, drive_at(dir * 14.1)) ==
                   rally::sim::kNeutralGear);
+            // Entre el umbral de antes y el nuevo, también.
+            CHECK(gearbox_press(mode, rally::sim::kNeutralGear, 10.0, drive_at(dir * 10.0)) ==
+                  rally::sim::kReverseGear);
         }
         CHECK(gearbox_press(mode, rally::sim::kNeutralGear, 1.0) == rally::sim::kReverseGear);
         // En el límite, no: la comparación es estricta, como la de antes.
-        CHECK(gearbox_press(mode, rally::sim::kNeutralGear, 6.0) == rally::sim::kNeutralGear);
+        CHECK(gearbox_press(mode, rally::sim::kNeutralGear, 14.0) == rally::sim::kNeutralGear);
         // R → N sigue sin límite.
         CHECK(gearbox_press(mode, rally::sim::kReverseGear, 30.0, drive_at(-30.0), true) ==
               rally::sim::kNeutralGear);
     }
 }
 
-TEST_CASE("drivetrain: the automatic goes from first to N below 6 km/h and not above") {
-    CHECK(gearbox_press(GearboxMode::Automatic, 1, 5.9, drive_at(5.9)) == rally::sim::kNeutralGear);
-    CHECK(gearbox_press(GearboxMode::Automatic, 1, 6.1, drive_at(6.1)) == 1);
-    // Rodando hacia atrás en 1ª, igual: cuenta el módulo.
-    CHECK(gearbox_press(GearboxMode::Automatic, 1, 5.9, drive_at(-5.9)) ==
+TEST_CASE("drivetrain: the automatic goes from first to N below 14 km/h and not above") {
+    CHECK(gearbox_press(GearboxMode::Automatic, 1, 13.9, drive_at(13.9)) ==
           rally::sim::kNeutralGear);
+    CHECK(gearbox_press(GearboxMode::Automatic, 1, 14.1, drive_at(14.1)) == 1);
+    CHECK(gearbox_press(GearboxMode::Automatic, 1, 14.0, drive_at(14.0)) == 1);
+    // Rodando hacia atrás en 1ª, igual: cuenta el módulo.
+    CHECK(gearbox_press(GearboxMode::Automatic, 1, 13.9, drive_at(-13.9)) ==
+          rally::sim::kNeutralGear);
+    CHECK(gearbox_press(GearboxMode::Automatic, 1, 14.1, drive_at(-14.1)) == 1);
 }
 
 TEST_CASE("drivetrain: the sequential goes from first to N at any speed and a default input is "
           "moving") {
     CHECK(gearbox_press(GearboxMode::Sequential, 1, 100.0, drive_at(100.0)) ==
           rally::sim::kNeutralGear);
-    CHECK(gearbox_press(GearboxMode::Sequential, 1, 6.1, drive_at(6.1)) ==
+    CHECK(gearbox_press(GearboxMode::Sequential, 1, 14.1, drive_at(14.1)) ==
           rally::sim::kNeutralGear);
     // Un GearboxInput por defecto es «en marcha»: ni N → R ni, en automático, 1ª → N.
     const CarData& car = reference_car();
@@ -731,12 +738,12 @@ TEST_CASE("drivetrain: the sequential goes from first to N at any speed and a de
     CHECK(state.target_gear == 1);
 }
 
-TEST_CASE("drivetrain: rolling in neutral, shifting down gives reverse below 6 km/h and not "
+TEST_CASE("drivetrain: rolling in neutral, shifting down gives reverse below 14 km/h and not "
           "above, forwards and backwards") {
     const rally::sim::JoltRuntime runtime;
     for (const GearboxMode mode : {GearboxMode::Automatic, GearboxMode::Sequential}) {
         for (const double dir : {1.0, -1.0}) {
-            for (const double kmh : {5.9, 6.1}) {
+            for (const double kmh : {13.9, 14.1}) {
                 INFO("modo ",
                      std::string(mode == GearboxMode::Automatic ? "automático" : "secuencial"),
                      ", ", std::string(dir > 0.0 ? "hacia delante" : "hacia atrás"), ", ", kmh,
@@ -744,7 +751,7 @@ TEST_CASE("drivetrain: rolling in neutral, shifting down gives reverse below 6 k
                 // Sale más rápido y rueda hasta cruzar el valor: el asentamiento de la salida mete
                 // velocidad vertical en |v| (revisión de la tarea, cambio 2).
                 SimWorld world;
-                world.build(drive_world(Surface::Asphalt, dir * 7.0 * kKmh,
+                world.build(drive_world(Surface::Asphalt, dir * 15.0 * kKmh,
                                         rally::sim::kNeutralGear, mode));
                 world.seal();
                 REQUIRE(roll_below(world, kmh * kKmh, SimInput{}) >= 0.0);
@@ -755,9 +762,27 @@ TEST_CASE("drivetrain: rolling in neutral, shifting down gives reverse below 6 k
                 CHECK(forward_speed(world) * dir > 0.0);
                 press(world, rally::sim::kButtonShiftDown);
                 CHECK(world.car_controller().gear() ==
-                      (kmh < 6.0 ? rally::sim::kReverseGear : rally::sim::kNeutralGear));
+                      (kmh < 14.0 ? rally::sim::kReverseGear : rally::sim::kNeutralGear));
                 check_lcp(world);
             }
+        }
+    }
+    // En automático, de 1ª a N con el coche entero, igual (rodando en 1ª sin gas).
+    for (const double dir : {1.0, -1.0}) {
+        for (const double kmh : {13.9, 14.1}) {
+            INFO("1ª, automático, ", std::string(dir > 0.0 ? "hacia delante" : "hacia atrás"), ", ",
+                 kmh, " km/h");
+            SimWorld world;
+            world.build(drive_world(Surface::Asphalt, dir * 15.0 * kKmh, 1));
+            world.seal();
+            REQUIRE(roll_below(world, kmh * kKmh, SimInput{}) >= 0.0);
+            const double v = body_speed(world);
+            MESSAGE("1ª: pulsa a ", v / kKmh, " km/h");
+            REQUIRE(std::abs(v / kKmh - kmh) <= 0.05);
+            REQUIRE(world.car_controller().gear() == 1);
+            press(world, rally::sim::kButtonShiftDown);
+            CHECK(world.car_controller().gear() == (kmh < 14.0 ? rally::sim::kNeutralGear : 1));
+            check_lcp(world);
         }
     }
 }
@@ -806,9 +831,20 @@ struct ReverseResult {
     // Pasos con una motriz que desliza más de 1 m/s y cuya F_x media del paso es menos del 10 %
     // de la «pura» (la firma del ciclo de dos subpasos del neumático, marcha-atras-2).
     int null_force_steps = 0;
-    double min_forward = 1e9;  // m/s
-    double max_forward = -1e9; // m/s
-    double max_cut = 0.0;      // par que quita el control de tracción en R (N·m)
+    // marcha-atras-2, parte 3 (revisión, cambio 9): deceleración máxima mientras va en contra de
+    // la marcha, hasta pararse (media de 0,1 s de Δv/Δt), deceleración media (|v| al pulsar /
+    // tiempo hasta pararse), energía disipada en el embrague (Σ |τ_c·Δω|·dt) hasta
+    // pararse y en toda la pasada, y la carga mínima de las cuatro ruedas hasta ir hacia atrás (0
+    // si alguna se levanta).
+    double max_push = 0.0;           // m/s²
+    double mean_decel = 0.0;         // m/s²
+    double mean_decel_engaged = 0.0; // m/s², desde que entra la marcha (sin el cambio)
+    double clutch_energy_stop = 0.0; // J
+    double clutch_energy = 0.0;      // J
+    double min_load = 1e9;           // N
+    double min_forward = 1e9;        // m/s
+    double max_forward = -1e9;       // m/s
+    double max_cut = 0.0;            // par que quita el control de tracción en R (N·m)
     double mean_cut = 0.0;
     double seconds = 0.0;         // simulados desde que se pulsa
     double max_omega_early = 0.0; // ω_e máximo en los 0,5 s después de entrar R (rad/s)
@@ -870,8 +906,12 @@ ReverseResult reverse_run(const ReverseCase& c) {
         run(world, hold, kStepsPerSecond); // parado, el motor arriba antes de pulsar
     }
     ReverseResult r;
+    // Últimas 0,1 s de v adelante, para el empuje (sin reservas en el bucle).
+    constexpr int kPushWindow = kStepsPerSecond / 10;
+    std::array<double, kPushWindow> recent{};
     r.omega_before = roll_below(world, target, hold);
     REQUIRE(r.omega_before >= 0.0);
+    const double press_forward = forward_speed(world);
     r.press_kmh = body_speed(world) / kKmh;
     r.clutch_at_press = world.car_controller().drivetrain().clutch;
     const double gas = c.gas == ReverseGas::Zero && !c.closed_clutch ? 0.0 : 1.0;
@@ -881,6 +921,7 @@ ReverseResult reverse_run(const ReverseCase& c) {
     double cut_sum = 0.0;
     int reverse_steps = 0;
     int engaged_step = -1;
+    double engaged_forward = 0.0;
     int end_step = c.seconds * kStepsPerSecond;
     for (int step = 0; step < end_step; ++step) {
         world.step(step == 0 ? first : drive);
@@ -892,10 +933,33 @@ ReverseResult reverse_run(const ReverseCase& c) {
         const double fwd = forward_speed(world);
         r.min_forward = std::min(r.min_forward, fwd);
         r.max_forward = std::max(r.max_forward, fwd);
+        const std::size_t slot = static_cast<std::size_t>(step % kPushWindow);
+        // Solo hasta pararse: después, la marcha acelera el coche en su sentido (revisión del plan
+        // de marcha-atras-2, cambio 1).
+        if (step >= kPushWindow && against && gear_sense * fwd < -0.01) {
+            r.max_push = std::max(r.max_push, gear_sense * (fwd - recent[slot]) * 10.0);
+        }
+        recent[slot] = fwd;
+        const double clutch_power =
+            std::abs(static_cast<double>(d.clutch_torque) * static_cast<double>(d.clutch_slip));
+        r.clutch_energy += clutch_power / kStepsPerSecond;
+        if (r.stop_time < 0.0) {
+            r.clutch_energy_stop += clutch_power / kStepsPerSecond;
+        }
+        // Carga: desde el segundo paso (el primero tras construir el mundo parado no tiene la del
+        // anterior) hasta ir hacia atrás. Después, a fondo en R hacia atrás, el coche acaba
+        // saliéndose de la losa por detrás.
+        if (against && step > 0 && r.back_time < 0.0) {
+            for (int i = 0; i < kWheelCount; ++i) {
+                const rally::sim::WheelOutput& w = world.car_controller().wheel(i);
+                r.min_load = std::min(r.min_load, w.contact ? static_cast<double>(w.load) : 0.0);
+            }
+        }
         if (world.car_controller().gear() == wanted) {
             if (!r.engaged) {
                 r.clutch_in_reverse = d.clutch;
                 engaged_step = step;
+                engaged_forward = fwd;
             }
             r.engaged = true;
             if (d.engine_omega > r.max_omega_reverse) {
@@ -960,6 +1024,11 @@ ReverseResult reverse_run(const ReverseCase& c) {
         }
     }
     r.mean_cut = reverse_steps > 0 ? cut_sum / reverse_steps : 0.0;
+    r.mean_decel = r.stop_time > 0.0 ? std::abs(press_forward) / r.stop_time : 0.0;
+    const double engaged_time = static_cast<double>(engaged_step + 1) / kStepsPerSecond;
+    r.mean_decel_engaged = r.stop_time > engaged_time && engaged_step >= 0
+                               ? std::abs(engaged_forward) / (r.stop_time - engaged_time)
+                               : 0.0;
     check_lcp(world);
 
     const char* gas_name = c.closed_clutch                  ? "a fondo, embrague cerrado (5a)"
@@ -990,9 +1059,17 @@ ReverseResult reverse_run(const ReverseCase& c) {
             " s; v adelante mín. ", r.min_forward, " m/s, al final ", r.end_forward,
             " m/s; corte del control máx. ", r.max_cut, " N·m, medio ", r.mean_cut, " N·m; ",
             r.seconds, " s simulados");
+    MESSAGE("  deceleración máx. ", r.max_push, " m/s², media ", r.mean_decel,
+            " m/s² (desde que entra la marcha, ", r.mean_decel_engaged,
+            "); energía en el embrague ", r.clutch_energy_stop, " J hasta pararse, ",
+            r.clutch_energy, " J en total; carga mínima ", r.min_load, " N");
 
     // Premisas (revisión de la tarea, cambio 4, y del plan, cambio 4).
     CHECK(r.engaged);
+    // marcha-atras-2: ninguna rueda se levanta mientras la marcha frena el coche.
+    if (against) {
+        CHECK(r.min_load > 0.0);
+    }
     CHECK_FALSE(r.nan);
     CHECK(r.min_omega > 0.0);
     CHECK(r.peak_clutch <= car.clutch_capacity * (1.0 + 1e-4));
@@ -1015,18 +1092,25 @@ constexpr std::array<const char*, 5> kReverseCars = {
 
 } // namespace
 
-TEST_CASE("drivetrain: engaging reverse rolling forwards below 6 km/h keeps the engine sane and "
+TEST_CASE("drivetrain: engaging reverse rolling forwards below 14 km/h keeps the engine sane and "
           "the clutch slips") {
     const rally::sim::JoltRuntime runtime;
     for (const char* car : kReverseCars) {
-        for (const ReverseGas gas : {ReverseGas::Zero, ReverseGas::FromPress, ReverseGas::Held}) {
-            ReverseCase c;
-            c.car = car;
-            c.gas = gas;
-            const ReverseResult r = reverse_run(c);
-            if (gas != ReverseGas::Zero) {
-                // Con gas, el embrague patina, frena el coche y lo lleva hacia atrás.
-                CHECK(r.back_time > 0.0);
+        for (const double kmh : {5.9, 10.0, 13.9}) {
+            for (const ReverseGas gas :
+                 {ReverseGas::Zero, ReverseGas::FromPress, ReverseGas::Held}) {
+                ReverseCase c;
+                c.car = car;
+                c.gas = gas;
+                c.kmh = kmh;
+                // Con gas 0 en asfalto, desde 10 y 13,9 km/h tarda unos 19,5 y 27 s en pararse
+                // (revisión de marcha-atras-2, cambio 8, y del plan, cambio 4).
+                c.seconds = 35;
+                const ReverseResult r = reverse_run(c);
+                if (gas != ReverseGas::Zero) {
+                    // Con gas, el embrague patina, frena el coche y lo lleva hacia atrás.
+                    CHECK(r.back_time > 0.0);
+                }
             }
         }
         // La referencia de hoy: R desde parado, a fondo desde que se pulsa.
@@ -1041,11 +1125,15 @@ TEST_CASE("drivetrain: engaging reverse rolling forwards below 6 km/h keeps the 
     c.mode = GearboxMode::Sequential;
     c.gas = ReverseGas::Held;
     reverse_run(c);
+    c.kmh = 13.9;
+    reverse_run(c);
     c = ReverseCase{};
     c.surface = Surface::Gravel;
     reverse_run(c);
     c.gas = ReverseGas::FromPress;
     reverse_run(c);
+    // Con el control de tracción alto solo se comprueban las premisas: la rueda puede quedarse
+    // atrapada (marcha-atras-2, parte 1; se arregla en la 2.10).
     for (const ReverseGas gas : {ReverseGas::FromPress, ReverseGas::Held}) {
         for (const double kmh : {5.9, 1.9, 0.0}) {
             c = ReverseCase{};
@@ -1061,29 +1149,180 @@ TEST_CASE("drivetrain: engaging reverse rolling forwards below 6 km/h keeps the 
     reverse_run(c);
 }
 
-TEST_CASE("drivetrain: engaging reverse rolling backwards below 6 km/h stays below the limiter") {
+TEST_CASE("drivetrain: engaging reverse rolling backwards below 14 km/h stays below the limiter") {
     const rally::sim::JoltRuntime runtime;
     for (const char* car : kReverseCars) {
-        for (const ReverseGas gas : {ReverseGas::Zero, ReverseGas::FromPress, ReverseGas::Held}) {
-            ReverseCase c;
-            c.car = car;
-            c.gas = gas;
-            c.kmh = -5.9;
-            reverse_run(c);
+        for (const double kmh : {5.9, 10.0, 13.9}) {
+            for (const ReverseGas gas :
+                 {ReverseGas::Zero, ReverseGas::FromPress, ReverseGas::Held}) {
+                ReverseCase c;
+                c.car = car;
+                c.gas = gas;
+                c.kmh = -kmh;
+                reverse_run(c);
+            }
         }
     }
 }
 
-TEST_CASE("drivetrain: engaging reverse with the clutch still closed stays sane at 1.9 and 5.9 "
-          "km/h") {
+TEST_CASE("drivetrain: engaging reverse with the clutch still closed stays sane at 1.9, 5.9 and "
+          "13.9 km/h") {
     const rally::sim::JoltRuntime runtime;
-    for (const double kmh : {1.9, 5.9}) {
+    // A 13,9 km/h sale a 20,9 (|v| + 7) para que el embrague siga cerrado al frenar hasta 14,9
+    // (revisión de marcha-atras-2, cambio 8).
+    for (const double kmh : {1.9, 5.9, 13.9}) {
         ReverseCase c;
         c.kmh = kmh;
         c.closed_clutch = true;
         const ReverseResult r = reverse_run(c);
         CHECK(r.clutch_at_press == rally::sim::ClutchMode::Closed);
     }
+}
+
+namespace {
+
+// Referencias de la parada de la parte 3 de marcha-atras-2 (revisión de la tarea, cambio 9), con
+// el control de tracción apagado. brake_stop y launch de test_aids.cpp no sirven: salen a 100 km/h,
+// no miden la deceleración ni la energía del embrague y son de otro archivo.
+struct BrakeReference {
+    double max_decel = 0.0;  // m/s², media de 0,1 s hasta pararse
+    double mean_decel = 0.0; // m/s²
+    double stop_time = -1.0; // s
+};
+
+// Frenada a fondo en N desde `kmh`, con o sin ABS.
+BrakeReference brake_reference(const CarData& car, Surface surface, double kmh, bool abs) {
+    WorldDesc desc = drive_world(surface, (kmh + 1.1) * kKmh, rally::sim::kNeutralGear,
+                                 GearboxMode::Automatic, 600.0, car);
+    desc.aids.abs = abs;
+    SimWorld world;
+    world.build(desc);
+    world.seal();
+    REQUIRE(roll_below(world, kmh * kKmh, SimInput{}) >= 0.0);
+    const double v0 = forward_speed(world);
+    constexpr int kWindow = kStepsPerSecond / 10;
+    std::array<double, kWindow> recent{};
+    BrakeReference b;
+    for (int step = 0; step < 10 * kStepsPerSecond && b.stop_time < 0.0; ++step) {
+        world.step(input(0.0, 1.0));
+        const double fwd = forward_speed(world);
+        const std::size_t slot = static_cast<std::size_t>(step % kWindow);
+        if (fwd <= 0.01) {
+            b.stop_time = static_cast<double>(step + 1) / kStepsPerSecond;
+        } else if (step >= kWindow) {
+            b.max_decel = std::max(b.max_decel, -(fwd - recent[slot]) * 10.0);
+        }
+        recent[slot] = fwd;
+    }
+    b.mean_decel = b.stop_time > 0.0 ? v0 / b.stop_time : 0.0;
+    return b;
+}
+
+struct LaunchReference {
+    double time = -1.0;         // s hasta kmh
+    double peak_clutch = 0.0;   // N·m
+    double clutch_energy = 0.0; // J
+};
+
+// Arranque a fondo en 1ª desde parado hasta `kmh`.
+LaunchReference launch_reference(Surface surface, double kmh) {
+    SimWorld world;
+    world.build(drive_world(surface, 0.0, 1));
+    world.seal();
+    run(world, SimInput{}, kStepsPerSecond / 2); // se asienta
+    LaunchReference l;
+    for (int step = 0; step < 10 * kStepsPerSecond && l.time < 0.0; ++step) {
+        world.step(input(1.0));
+        const DrivetrainOutput& d = world.car_controller().drivetrain();
+        l.peak_clutch = std::max(l.peak_clutch, std::abs(static_cast<double>(d.clutch_torque)));
+        l.clutch_energy +=
+            std::abs(static_cast<double>(d.clutch_torque) * static_cast<double>(d.clutch_slip)) /
+            kStepsPerSecond;
+        if (forward_speed(world) >= kmh * kKmh) {
+            l.time = static_cast<double>(step + 1) / kStepsPerSecond;
+        }
+    }
+    return l;
+}
+
+} // namespace
+
+// marcha-atras-2, parte 3: engranar R rodando hacia delante a 5,9, 10 y 13,9 km/h con el control
+// de tracción apagado. Se informa del tiempo hasta pararse y hasta ir hacia atrás, del pico del
+// embrague, de la deceleración y de la energía en el embrague, frente a una frenada a fondo y a un
+// arranque a fondo hasta 14 km/h.
+// Parada del prompt, con el límite fijado con lo medido: a 13,9 km/h, la deceleración máxima
+// (media de 0,1 s, hasta pararse) no pasa de 1,10 × la mayor de las frenadas a fondo en N desde
+// 13,9 km/h sin ABS y con ABS, en la misma superficie, y ninguna rueda se levanta. Las dos fuerzas
+// las recorta el neumático a D = μ(F_z)·F_z, y con la sensibilidad a la carga Σ μ(F_z)·F_z ≤
+// μ_pico·m·g (Σ F_z² ≥ m·g·F_z0); el 10 % cubre que Σ F_z pase de m·g con el cabeceo y la
+// diferencia de deslizamiento entre la rueda frenada y la que gira hacia atrás. Con los cinco
+// coches en asfalto y el de referencia en grava, con el gas desde que se pulsa y mantenido.
+TEST_CASE("drivetrain: engaging reverse at 14 km/h decelerates no harder than full braking") {
+    const rally::sim::JoltRuntime runtime;
+    std::string table;
+    for (const char* car_name : kReverseCars) {
+        const CarData& car = car_name != nullptr ? data_car(car_name) : reference_car();
+        for (const Surface surface : {Surface::Asphalt, Surface::Gravel}) {
+            if (surface == Surface::Gravel && car_name != nullptr) {
+                continue;
+            }
+            const BrakeReference locked = brake_reference(car, surface, 13.9, false);
+            const BrakeReference with_abs = brake_reference(car, surface, 13.9, true);
+            const double brake_max = std::max(locked.max_decel, with_abs.max_decel);
+            const double mu_g = car.tire(surface).mu_peak * 9.81;
+            char row[480];
+            std::snprintf(row, sizeof(row),
+                          "%s, %s: frenada a fondo desde 13,9 km/h sin ABS parado en %.3f s, "
+                          "deceleración máx. %.2f m/s², media %.2f; con ABS %.3f s, %.2f, %.2f; "
+                          "μ_pico·g %.2f m/s²",
+                          car_name != nullptr ? car_name : "referencia",
+                          surface == Surface::Asphalt ? "asfalto" : "grava", locked.stop_time,
+                          locked.max_decel, locked.mean_decel, with_abs.stop_time,
+                          with_abs.max_decel, with_abs.mean_decel, mu_g);
+            table += row;
+            REQUIRE(locked.stop_time > 0.0);
+            REQUIRE(with_abs.stop_time > 0.0);
+            if (car_name == nullptr) {
+                const LaunchReference launch = launch_reference(surface, 14.0);
+                std::snprintf(row, sizeof(row),
+                              "; arranque a fondo hasta 14 km/h en %.3f s, embrague máx. %.0f "
+                              "N·m, %.0f J",
+                              launch.time, launch.peak_clutch, launch.clutch_energy);
+                table += row;
+                REQUIRE(launch.time > 0.0);
+            }
+            table += '\n';
+            for (const ReverseGas gas : {ReverseGas::FromPress, ReverseGas::Held}) {
+                for (const double kmh : {5.9, 10.0, 13.9}) {
+                    ReverseCase c;
+                    c.car = car_name;
+                    c.surface = surface;
+                    c.gas = gas;
+                    c.kmh = kmh;
+                    const ReverseResult r = reverse_run(c);
+                    std::snprintf(
+                        row, sizeof(row),
+                        "  R a %.1f km/h, gas %s: parado en %.3f s, hacia atrás en %.3f s; "
+                        "embrague máx. %.0f N·m; deceleración máx. %.2f m/s² (%.2f × la frenada), "
+                        "media %.2f (%.2f desde que entra R); energía %.0f J hasta pararse, %.0f J "
+                        "en total; carga mín. %.0f N\n",
+                        kmh, gas == ReverseGas::Held ? "mantenido" : "desde que se pulsa",
+                        r.stop_time, r.back_time, r.peak_clutch, r.max_push, r.max_push / brake_max,
+                        r.mean_decel, r.mean_decel_engaged, r.clutch_energy_stop, r.clutch_energy,
+                        r.min_load);
+                    table += row;
+                    CHECK(r.stop_time > 0.0);
+                    CHECK(r.back_time > 0.0);
+                    if (kmh == 13.9) {
+                        CHECK(r.max_push <= 1.10 * brake_max);
+                        CHECK(r.min_load > 0.0);
+                    }
+                }
+            }
+        }
+    }
+    MESSAGE("marcha atrás rodando hacia delante, control de tracción apagado:\n", table);
 }
 
 namespace {

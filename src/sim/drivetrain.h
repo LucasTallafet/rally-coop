@@ -83,10 +83,12 @@ inline constexpr int kNeutralGear = 0;
 // `car = stopped`). La caja ya no la usa: usa kReverseEngageSpeed.
 inline constexpr float kGearStopSpeed = 2.0f / 3.6f;
 
-// Por debajo de esta velocidad (6 km/h, |v| del cuerpo, hacia delante o hacia atrás) la caja deja
-// bajar de N a R en los dos modos y, en automático, de 1ª a N (D4; `05`, «Marcha atrás»,
-// 2026-11-16). Valor de partida, sin medir: lo que Lucas llama «muy despacio».
-inline constexpr float kReverseEngageSpeed = 6.0f / 3.6f;
+// Por debajo de esta velocidad (14 km/h, |v| del cuerpo, hacia delante o hacia atrás) la caja
+// deja bajar de N a R en los dos modos y, en automático, de 1ª a N (D4; `05`, «Marcha atrás»,
+// 2026-11-16, y el umbral, 2026-11-27: Lucas pide 14 tras probar 6, «muy despacio»). Engranar R
+// a 14 km/h rodando hacia delante lo frena el embrague patinando, dentro de lo que da el
+// neumático (marcha-atras-2, lote 9).
+inline constexpr float kReverseEngageSpeed = 14.0f / 3.6f;
 
 // Estado del tren motriz (SaveState del controlador). Construir y recolocar: drivetrain_reset.
 struct DrivetrainState {
