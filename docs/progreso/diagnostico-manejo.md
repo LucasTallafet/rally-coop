@@ -1,0 +1,33 @@
+# `diagnostico-manejo` (lote 9, carril sim)
+
+## Fila del registro
+
+| Fecha | Fase | Horas | Qué se hizo | Siguiente paso |
+| --- | --- | --- | --- | --- |
+| 2026-11-28 | 3 | | `diagnostico-manejo` (lote 9, carril sim, solo medir): repetidas con `rally_replay --telemetry` las cuatro pasadas de Lucas en `sierra` del 2026-11-27 (`20261127-130437`, `-130840`, `-131740`, `-132911`; «hash OK» en las cuatro; ayuda de dirección, secuencial, control de tracción «bajo», mando). **M1:** en 33 curvas lentas, el subviraje está en la fase sin pedales de la entrada (+5,8°, α del. 7,4° frente a α tras. 2,5°, uso del neumático delantero 1,05 frente a 0,90 detrás, carga delantera la estática); se frena 8,7 s de 136 y se entra a las horquillas a 47–83 km/h; con gas sobrevira (−4,7°) y con el freno de mano rota (−14,1°); en grava subvira más y el gas rota menos que en tierra; por debajo de 3500 rpm el gas rota la mitad. **M2:** las subidas a fondo a ≥ 30 km/h no se ahogan (6,18 → 6,08 m/s², par a la rueda × 0,97: las ruedas patinan y el motor no baja); lo que ahoga es bajar en 1ª a N (11 veces y 17 pulsaciones más en N), la trampa del control de tracción y de la carcasa (1,2–4,1 % de los pasos con \|F_x\| < 10 % de la pura y deslizamiento > 1 m/s; el 41 y el 57 % del tiempo «ahogado» en dos pasadas), el mapa del turbo a baja velocidad (subir a < 30 km/h deja ~3100 rpm sin presión: falta el 54 % del par; el retardo, 0–7,5 %) y el embrague que vuelve a «arranque» rodando (51 episodios, 10,9 s débil). **«Ligero»:** cabeceo 1,15–1,26°/g (81–89 % de la cuenta), alabeo 0,55–0,60°/g (unas 4 veces menos que la cuenta). Tests 986 → 986 (sin tests nuevos); huella `0x66c9e3a86632750e`, reservas 1990, telemetría `0xfe3c612ddcaa6805`, `kSimVersion` 7, sin cambios. Sin validar a ojo. Informe: `mensajes/lote-9/diagnostico-manejo/diagnostico-manejo-informe.md` (tras el archivo) | Fase 2.10 con el informe; las dos preguntas para el consultor (N en la secuencial, umbral del turbo) |
+
+## Hallazgos
+
+| Fecha | Prueba | Resultado | Decisión afectada |
+| --- | --- | --- | --- |
+| 2026-11-28 | `diagnostico-manejo`: subviraje en curvas lentas de `sierra` (33 sucesos, 4 pasadas de Lucas) | Sin pedales (55,6 s): +5,8° de subviraje, delantera al límite (uso 1,05) y trasera con margen (0,90), carga delantera 0,48 (la fórmula, 0,49). Frenando (8,7 s): carga delantera 0,55 = fórmula. Con gas: −4,7°; con freno de mano: −14,1°. Grava frente a tierra sin pedales: +6,8° frente a +4,0°; con gas, −1,9° frente a −9,5°. Con gas y rpm < 3500: −2,3° frente a −5,2° por encima. La ayuda recorta el 40 % de lo que pide el mando sin pedales, pero con la curva de grava (a ½ α pico ya da el 94 % del pico) más ángulo apenas daría fuerza | Para la 2.10 |
+| 2026-11-28 | `diagnostico-manejo`: cambios por debajo de 60 km/h (96) | Subidas a fondo a ≥ 30 km/h (20): sin caída (par a la rueda × 0,97, rpm finales 7378, 1,42 bar); las premisas cuasiestáticas (× 0,38 y × 0,35) no se dan porque las ruedas patinan tras el cambio. Subidas a < 30 km/h (6): ~3100 rpm, 0 bar, falta el 54 % del par (mapa del turbo, `threshold_rpm` 3500 estimado). El retardo del turbo es el 0–7,5 % y el corte del cambio el 1–6 % | `05`, «turbo con retardo real» (provisional): para Lucas |
+| 2026-11-28 | `diagnostico-manejo`: la secuencial pasa a N al bajar en 1ª | 11 pasos a N rodando (5,7–54,4 km/h) y 17 pulsaciones de bajar rechazadas ya en N (6,8–45,9 km/h); en N con gas a < 40 km/h, 5,5 / 2,2 / 2,7 / 0,4 s por pasada. Al volver a 1ª, el control de tracción quita el 44,5 % del par | `05`, 2026-10-02, «R – N – 1ª en los dos modos» (elección de Lucas): pregunta al consultor |
+| 2026-11-28 | `diagnostico-manejo`: la trampa de F_x de `marcha-atras-2` en las pasadas de Lucas | Pasos con \|F_x\| < 10 % de la pura, \|slip_x\| > 1 m/s y \|F_x pura\| ≥ 300 N: 4,13 / 1,22 / 3,06 / 1,26 %; el módulo de la fuerza cae (mediana 0,02–0,06 del de la pura en tres pasadas: no es la combinada); el control corta en el 42–81 %. Sobre todo en las ventanas de los cambios < 60 km/h, en los rearranques desde N y fuera de la calzada; tramos de hasta 6 s a 6–16 km/h en 1ª a fondo. Es el 41 y el 57 % del tiempo «ahogado» (gas > 0,5, < 40 km/h, < 1 m/s²) en `-130437` y `-131740` | Para la 2.10 (arreglo del neumático, `marcha-atras-2-respuesta.md`) |
+| 2026-11-28 | `diagnostico-manejo`: el embrague vuelve a «arranque» rodando | Con el motor por debajo de `open_rpm` (1250), tras el freno de mano (13 de 51 episodios), una rueda frenada o un trompo: 51 episodios (90,5 s), 10,9 s con el gas a fondo pasando menos del 25 % del par del motor | Para la 2.10 |
+| 2026-11-28 | `diagnostico-manejo`: «ligero» en `sierra` | Cabeceo 1,15–1,26°/g frente a 1,42°/g de los muelles; carga delantera por g 74–91 % de m·g·h/L; transferencia lateral el 93 % de m·h/T con el 52 % delante; **alabeo 0,55–0,60°/g, unas 4 veces menos que la cuenta** (confirma el hallazgo del 2026-10-16); retraso de la guiñada 0,20–0,29 s a 40–80 km/h; índice dinámico de guiñada 0,77 | Para la 2.10 |
+
+## Ediciones propuestas
+
+**`docs/08-bitacora-de-desarrollo.md`, §5 «Problemas esperados y soluciones propuestas», «Fase 2 · Coche», al final de la lista:**
+
+```
+- **Diagnóstico del manejo antes de la 2.10** (lote 9, `diagnostico-manejo`). El subviraje que nota Lucas a baja velocidad es el de entrar sin pedales y deprisa: la delantera llega a su límite con la carga estática y la trasera va sobrada; el coche rota con gas y con el freno de mano, y la transferencia al frenar es la de la física. El «se ahoga» no es el retardo del turbo: es la caja que pasa a N al bajar en 1ª, la rueda atrapada del control de tracción con el ciclo de la carcasa, el umbral del turbo a 3500 rpm con subidas a menos de 30 km/h y el embrague que vuelve a «arranque» rodando. El alabeo es unas 4 veces menor que la cuenta. Los cambios propuestos y su riesgo están en el informe de la tarea; la medida se repite con `analisis.py` del informe.
+```
+
+Sin ediciones de `docs/02` ni de `docs/07`.
+
+Pide de lo compartido:
+- El integrador, al archivar el lote, copia de la copia de la rama a `mensajes/lote-9/diagnostico-manejo/`: `mensajes/diagnostico-manejo-informe.md`, `mensajes/diagnostico-manejo/analisis.py` y `mensajes/diagnostico-manejo/salida/` (tablas y figuras, unos 5 MB). Los CSV de la telemetría (unos 170 MB) no hace falta copiarlos: se rehacen con `rally_replay`.
+- Si el director quiere el script versionado, es una tarea del carril de herramientas (`tools/telemetry/`).
+- Dos preguntas para el consultor (no paran la tarea): la regla de N en la secuencial (`05`, 2026-10-02) y si el umbral del turbo a 3500 rpm es parte del carácter que se quiere (`05`, «turbo con retardo real»).
