@@ -187,7 +187,12 @@ def comprobar(entrada, prop):
     if rol in prop["carriles"] or rol == "verificador":
         principales = {principal, principal_comun(proyecto)}
         en_principal = raiz in principales | {principal_comun(cwd)}
-        if en_principal:
+        # El verificador lo lanza el director y hereda su cwd, que es la copia principal de este
+        # proyecto (lote 9: el cd por Bash no cambia el cwd que ve el hook). Con esa raíz puede
+        # escribir en las copias de .claude/worktrees/ (lo decide su rama de abajo), nunca en una
+        # principal. Con la raíz en la principal de otro repositorio, nada.
+        verificador_desde_la_principal = rol == "verificador" and raiz in principales
+        if en_principal and not verificador_desde_la_principal:
             raise Bloqueo(
                 f"{quien} está trabajando en la copia principal ({raiz}), no en su copia de "
                 f"trabajo de .claude/worktrees/: no escribe nada. Si su copia no se creó, "
@@ -206,7 +211,12 @@ def comprobar(entrada, prop):
                 and relativa(ruta, os.path.join(p, ".claude", "worktrees")) is None)
             for p in principales
         )
-        if en_una_principal or not any(relativa(ruta, z) is not None for z in zonas):
+        if en_una_principal:
+            raise Bloqueo(
+                f"{quien} no puede escribir en la copia principal ({destino}): solo en las copias "
+                f"de trabajo de .claude/worktrees/ ({' o '.join(zonas)}) (docs/09-agentes.md §4)"
+            )
+        if not any(relativa(ruta, z) is not None for z in zonas):
             bloquear(f"solo su copia de trabajo ({' o '.join(zonas)})")
         return
 

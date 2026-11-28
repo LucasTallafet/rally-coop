@@ -205,6 +205,18 @@ def tests_hook():
                 lanzar([], entrada(w1, os.path.join(principal, "src/sim/car.cpp"), "verificador"), env))
         esperar("verificador con la raíz en la principal", 2,
                 lanzar([], entrada(principal, "src/sim/car.cpp", "verificador"), env), "copia principal")
+        # Lanzado por el director, el verificador hereda su cwd (la copia principal): escribe en las
+        # copias de .claude/worktrees/ y nunca en la principal (lote 9). Un carril, no.
+        esperar("verificador con la raíz en la principal, en una copia", 0,
+                lanzar([], entrada(principal, os.path.join(w1, "src/sim/car.cpp"), "verificador"), env))
+        esperar("verificador con la raíz en la principal, en la principal (absoluta)", 2,
+                lanzar([], entrada(principal, os.path.join(principal, "src/sim/car.cpp"), "verificador"), env),
+                "copia principal")
+        esperar("verificador con la raíz en la principal, fuera de las copias", 2,
+                lanzar([], entrada(principal, os.path.join(base, "x.txt"), "verificador"), env))
+        esperar("carril con la raíz en la principal, en una copia", 2,
+                lanzar([], entrada(principal, os.path.join(w1, "src/sim/car.cpp"), "carril-sim"), env),
+                "copia principal")
         # Con la raíz fuera de .claude/worktrees/ (una copia de trabajo en otra carpeta), en
         # cualquier copia de .claude/worktrees/, pero nunca en la principal ni fuera de ellas.
         fuera = os.path.join(base, "Fuera")
