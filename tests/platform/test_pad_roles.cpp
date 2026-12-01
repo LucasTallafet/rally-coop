@@ -199,6 +199,24 @@ TEST_CASE("pad roles: the filter in front of the tracker only passes the pad of 
     PadTracker single;
     CHECK(through(PadRole::Driver, false, single).active);
     CHECK(single.active_id() == 12);
+    // Y los dos índices pasan, no solo el primero: se mueve el del índice 1.
+    const PadPick all = pick(pads, PadRole::Driver, false);
+    CHECK(pick_includes(all, 0));
+    CHECK(pick_includes(all, 1));
+    PadReading later[2];
+    later[0].id = 12; // en reposo
+    later[1].id = 11;
+    later[1].right_trigger = 1.0f;
+    PadReading given_all[2];
+    int given_count = 0;
+    for (int i = 0; i < 2; ++i) {
+        if (pick_includes(all, i)) {
+            given_all[given_count++] = later[i];
+        }
+    }
+    PadTracker single_late;
+    CHECK(single_late.update(given_all, given_count).active);
+    CHECK(single_late.active_id() == 11);
     // Sin elegido (--mando fuera de rango): ninguno.
     const PadPick out = pick(pads, PadRole::Driver, true, 5);
     CHECK_FALSE(pick_includes(out, 0));
