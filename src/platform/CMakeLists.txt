@@ -58,6 +58,7 @@ add_library(rally_loop STATIC
     note_panel.cpp
     notes_host.cpp
     pad_controls.cpp
+    pad_roles.cpp
     panel_geometry.cpp
     perf_stats.cpp
     recording_header.cpp

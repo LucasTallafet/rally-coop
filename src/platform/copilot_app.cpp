@@ -95,6 +95,12 @@ public:
         ctx_.copilot_seat = true; // vista 0: el asiento derecho, la de arranque
         rlSetClipPlanes(DemoCamera::kNearPlane, DemoCamera::kFarPlane);
         start_ns_ = now_ns();
+        // Con la dirección de este PC hay dos papeles: el mando de cada ventana se lee sin el foco
+        // (lote 9). Con otra dirección (el compañero en otra casa), un solo papel: todos los
+        // mandos y con el foco.
+        gamepads_.set_role(PadRole::Copilot, args.pad);
+        two_roles_ = two_roles_copilot(args.address);
+        gamepads_.set_shared(two_roles_);
         std::string error;
         if (!net_.connect(args.address, args.port, error)) {
             // No se puede abrir el socket o la dirección no vale: se dice en pantalla.
@@ -161,15 +167,20 @@ private:
         }
     }
 
-    // Mirar con la cabeza (stick derecho del mando y ratón), solo con la ventana con el foco; el
-    // ratón captura el cursor con el foco y lo suelta al perderlo (Alt+Tab). Solo se nota con la
-    // cámara del asiento.
+    // Mirar con la cabeza (stick derecho del mando y ratón); el ratón captura el cursor con el foco
+    // y lo suelta al perderlo (Alt+Tab). Solo se nota con la cámara del asiento. El teclado y el
+    // ratón son de la ventana con el foco; el mando, también, salvo con dos papeles (pad_counts):
+    // entonces el del copiloto actúa siempre.
     void update_look(double now_s) {
         const bool focused = IsWindowFocused();
+        const bool pad_acts = pad_counts(two_roles_, focused);
         // El mando crudo, siempre (mantiene al día el mando activo), y su vista del copiloto por la
         // tabla de teclas.
         const PadState raw = gamepads_.read();
-        pad_pressed_ = focused ? raw.pressed : 0;
+        if (std::string news; gamepads_.take_assignment_news(news)) {
+            ctx_.overlay.set_message(Overlay::Message::Settings, news, kText, kShortMessageNs);
+        }
+        pad_pressed_ = pad_acts ? raw.pressed : 0;
         const PadState pad = copilot_pad(raw);
         pad_dpad_up_ = pad.dpad_up;
         pad_dpad_down_ = pad.dpad_down;
@@ -181,12 +192,12 @@ private:
                               action_down(action(CopilotAction::Pointer), kCopilotKeyContext),
                           mouse_use(false, true, focused) != MouseUse::None);
         // Los diales (lote 7); con uno abierto la cabeza se congela, como con el puntero.
-        update_dials(now_s, focused, pad);
+        update_dials(now_s, focused, pad_acts, pad);
         ctx_.head_look.set_frozen(pointer_.frozen || dials_.open());
         HeadLookInput look;
         look.dt_s = std::max(0.0, now_s - last_look_s_);
         last_look_s_ = now_s;
-        if (focused) {
+        if (pad_acts) {
             look.stick_x = pad.look.x;
             look.stick_y = pad.look.y;
         }
@@ -202,7 +213,7 @@ private:
     }
 
     // Lee las tres entradas de los diales, aplica la lógica y manda las órdenes que salgan.
-    void update_dials(double now_s, bool focused, const PadState& pad) {
+    void update_dials(double now_s, bool focused, bool pad_acts, const PadState& pad) {
         const double dt = std::max(0.0, now_s - last_dials_s_);
         last_dials_s_ = now_s;
         if (help_page_ >= 0 || !stage_present_ || tablet_hidden(net_.tablet())) {
@@ -247,7 +258,7 @@ private:
         dials_geometry_ =
             dials_geometry(layout.rect(Layer::DialsLeft), layout.rect(Layer::DialsRight), layout.m);
         const DialsInput in = merge_dials(
-            merge_dials(pad_dials_.map(focused ? pad : PadState{}), dials_from_keys(keys)),
+            merge_dials(pad_dials_.map(pad_acts ? pad : PadState{}), dials_from_keys(keys)),
             mouse_dials_.map(mouse, dials_geometry_));
         const bool cursor_valid = tablet_cursor_.valid();
         // Un peligro va a la última nota si existe y el cursor no se ha movido a mano desde que se
@@ -301,21 +312,24 @@ private:
         }
         // Con la tablet guardada o en movimiento, el cursor y el puntero no actúan sobre un mapa
         // que no se ve (el cursor sigue actualizándose, para estar en su sitio al sacarla).
-        const bool focused = focused_now && !tablet_hidden(net_.tablet());
+        // Las teclas, con el foco; el mando, con el foco o siempre con dos papeles.
+        const bool tablet_shown = !tablet_hidden(net_.tablet());
+        const bool focused = focused_now && tablet_shown;
+        const bool pad_acts = pad_counts(two_roles_, focused_now) && tablet_shown;
         // Inicio o L3: el cursor vuelve al valor por defecto; con un dial abierto, nada.
-        if (focused &&
-            cursor_default_requested(
-                action_pressed(action(CopilotAction::CursorDefault), kCopilotKeyContext),
-                pad_pressed(action(CopilotAction::CursorDefault), kCopilotKeyContext, pad_pressed_),
+        if (cursor_default_requested(
+                focused && action_pressed(action(CopilotAction::CursorDefault), kCopilotKeyContext),
+                pad_acts && pad_pressed(action(CopilotAction::CursorDefault), kCopilotKeyContext,
+                                        pad_pressed_),
                 dials_.open())) {
             tablet_cursor_.use_default();
         }
         const bool up =
-            focused &&
-            (action_down(action(CopilotAction::CursorNext), kCopilotKeyContext) || pad_dpad_up_);
+            (focused && action_down(action(CopilotAction::CursorNext), kCopilotKeyContext)) ||
+            (pad_acts && pad_dpad_up_);
         const bool down =
-            focused && (action_down(action(CopilotAction::CursorPrevious), kCopilotKeyContext) ||
-                        pad_dpad_down_);
+            (focused && action_down(action(CopilotAction::CursorPrevious), kCopilotKeyContext)) ||
+            (pad_acts && pad_dpad_down_);
         held_dir_ = cursor_gate_.update(up, down, dials_.open());
         pointer_click_ = pointer_.clicks && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
         pointer_x_ = static_cast<double>(GetMouseX());
@@ -636,6 +650,17 @@ private:
         }
         text.block();
         line(TextFormat("red simulada: %s", std::string(simulated_net_name(level_)).c_str()));
+        // El mando de este papel (el número es la posición en el orden de platform/pad_roles).
+        if (gamepads_.active_name() != nullptr) {
+            line(gamepads_.position() > 0
+                     ? TextFormat("mando %d: %s (%s)", gamepads_.position(),
+                                  gamepads_.active_name(), gamepads_.active_type())
+                     : TextFormat("mando: %s (%s)", gamepads_.active_name(),
+                                  gamepads_.active_type()));
+        } else {
+            line(two_roles_ ? "mando: sin mando asignado" : "mando: ninguno activo");
+        }
+        line(TextFormat("mandos conectados: %d", gamepads_.connected()));
         line(TextFormat("cámara: %s", ctx_.view == 0   ? "asiento"
                                       : ctx_.view == 1 ? "persecución"
                                       : ctx_.mode.stage
@@ -662,6 +687,7 @@ private:
     std::vector<CockpitTri> cockpit_;       // interior fijo, al construir el mundo
     std::vector<CockpitTri> cockpit_frame_; // el del fotograma (se reutiliza)
     Gamepads gamepads_;
+    bool two_roles_ = false; // el conductor está en este PC: el mando se lee sin el foco
     CursorCapture cursor_;
     double last_look_s_ = 0.0;
     DebugPanel debug_;

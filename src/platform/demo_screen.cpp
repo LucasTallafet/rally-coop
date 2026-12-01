@@ -313,12 +313,16 @@ void DemoScreen::draw_debug(DemoContext& ctx, const DemoFrame& frame) {
         line("mando: (fijo en --golden)");
         line("gatillos: (fijo en --golden)");
     } else if (pads.active_name() != nullptr) {
-        line_fit(TextFormat("mando: %s (%s)", pads.active_name(), pads.active_type()));
+        // Con dos papeles o con --mando, el número del mando en el orden (platform/pad_roles).
+        line_fit(pads.position() > 0
+                     ? TextFormat("mando %d: %s (%s)", pads.position(), pads.active_name(),
+                                  pads.active_type())
+                     : TextFormat("mando: %s (%s)", pads.active_name(), pads.active_type()));
         line(TextFormat("gatillos: RT %s, LT %s   conectados: %d",
                         pads.active_throttle_digital() ? "digital" : "analógico",
                         pads.active_brake_digital() ? "digital" : "analógico", pads.connected()));
     } else {
-        line("mando: ninguno activo");
+        line(pads.shared() ? "mando: sin mando asignado" : "mando: ninguno activo");
         line(TextFormat("gatillos: -   conectados: %d", pads.connected()));
     }
     // Barras: dirección, acelerador y freno; blanco el objetivo y naranja el aplicado (se dibujan

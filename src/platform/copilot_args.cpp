@@ -69,8 +69,42 @@ bool parse_window_size(std::string_view text, int& width, int& height, std::stri
 
 } // namespace
 
+bool parse_pad_arg(int argc, char** argv, int& pad, std::string& error) {
+    pad = 0;
+    bool given = false;
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--mando") != 0) {
+            continue;
+        }
+        if (given) {
+            error = "--mando está repetido";
+            return false;
+        }
+        given = true;
+        const char* const text = i + 1 < argc ? argv[i + 1] : nullptr;
+        int value = 0;
+        std::from_chars_result r{};
+        if (text != nullptr) {
+            r = std::from_chars(text, text + std::strlen(text), value);
+        }
+        if (text == nullptr || text[0] == '\0' || r.ec != std::errc{} || *r.ptr != '\0' ||
+            value < 1) {
+            error = text == nullptr ? "--mando necesita un número (p. ej. --mando 2)"
+                                    : "número de mando no válido en «" + std::string(text) +
+                                          "» (un entero desde 1: la posición del mando)";
+            return false;
+        }
+        pad = value;
+        ++i;
+    }
+    return true;
+}
+
 bool parse_copilot_args(int argc, char** argv, CopilotArgs& out, std::string& error) {
     out = CopilotArgs{};
+    if (!parse_pad_arg(argc, argv, out.pad, error)) {
+        return false;
+    }
     bool window_given = false;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--ventana") == 0) {

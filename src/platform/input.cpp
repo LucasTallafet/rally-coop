@@ -3,6 +3,7 @@
 #include "platform/drive_keys.h"
 #include "platform/input_shaping.h"
 #include "platform/keys_raylib.h"
+#include "platform/pad_roles.h"
 
 #include <raylib.h>
 
@@ -34,10 +35,13 @@ sim::SimInput DriverInput::read(int step_count, bool paused) {
 
     const PadState pad = gamepads_.read(steer_sensitivity_pct_);
     update_mouse();
-    // Mirar solo con el foco; conducir no cambia.
-    look_.stick_x = IsWindowFocused() ? pad.look.x : 0.0f;
-    look_.stick_y = IsWindowFocused() ? pad.look.y : 0.0f;
-    pad_pressed_ = IsWindowFocused() ? pad.pressed : 0;
+    // Mirar y los botones de cámara y pausa del mando: con el foco, o siempre con dos papeles (el
+    // mando del conductor actúa aunque el foco esté en el copiloto); conducir no cambia. El teclado
+    // y el ratón siguen siendo de la ventana con el foco.
+    const bool pad_acts = pad_counts(gamepads_.shared(), IsWindowFocused());
+    look_.stick_x = pad_acts ? pad.look.x : 0.0f;
+    look_.stick_y = pad_acts ? pad.look.y : 0.0f;
+    pad_pressed_ = pad_acts ? pad.pressed : 0;
     sim::SimInput input = combine_inputs(keys, pad, MouseState{mouse_enabled_, mouse_.steer()});
     // Recolocar mantenido 0,4 s: una sola cuenta sobre el OR de teclado y mando, y un solo pulso
     // (ResetHold); el bit de combine_inputs se sustituye.
