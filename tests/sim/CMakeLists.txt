@@ -24,7 +24,9 @@ rally_add_test_executable(rally_tests_sim
     test_telemetry.cpp
     test_test_road.cpp
     test_test_zone.cpp
+    test_thread_starts.cpp
     test_tire.cpp
+    thread_starts.cpp
 )
 target_include_directories(rally_tests_sim PRIVATE common)
 # El criterio 2 de tramo-largo (lote 8) mide sierra.stage con los cambios de dirección del juego
