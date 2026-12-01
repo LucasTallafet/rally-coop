@@ -83,19 +83,24 @@ const char* source_text(game::DistanceSource source) {
 
 } // namespace
 
+const char* note_origin_text(NoteOrigin origin) {
+    return origin == NoteOrigin::Bot ? "bot" : "copiloto";
+}
+
 std::string notes_log_header(std::string_view stage_name) {
     std::string out = "\xEF\xBB\xBF# rally notes\n# format=";
     out += std::to_string(kNotesLogFormatVersion);
     out += "\n# stage=";
     out += stage_name;
     out += "\nstep,order,result,note_id,anchor_s,note,distance,distance_source,real_distance_m,"
-           "car_s,erased\n";
+           "car_s,erased,origin\n";
     return out;
 }
 
 void append_notes_log_row(std::uint64_t step, double car_s, const game::NoteOrder& order,
                           const game::NoteApplied& applied,
-                          const std::vector<game::DirectionChange>& changes, std::string& out) {
+                          const std::vector<game::DirectionChange>& changes, std::string& out,
+                          NoteOrigin origin) {
     // La nota de la fila: la afectada; si una curva o un peligro se rechazó, la que habría sido.
     game::Note note;
     bool has_note = applied.has_note;
@@ -147,6 +152,8 @@ void append_notes_log_row(std::uint64_t step, double car_s, const game::NoteOrde
     append_real(car_s, out);
     out += ',';
     append_uint(static_cast<std::uint64_t>(applied.erased), out);
+    out += ',';
+    out += note_origin_text(origin);
     out += '\n';
 }
 
@@ -171,12 +178,12 @@ bool NotesLog::open(const std::string& path, std::string_view header, std::strin
 
 void NotesLog::append(std::uint64_t step, double car_s, const game::NoteOrder& order,
                       const game::NoteApplied& applied,
-                      const std::vector<game::DirectionChange>& changes) {
+                      const std::vector<game::DirectionChange>& changes, NoteOrigin origin) {
     if (!file_.is_open()) {
         return;
     }
     row_.clear();
-    append_notes_log_row(step, car_s, order, applied, changes, row_);
+    append_notes_log_row(step, car_s, order, applied, changes, row_, origin);
     file_.write(row_.data(), static_cast<std::streamsize>(row_.size()));
     file_.flush();
     failed_ = failed_ || !file_;

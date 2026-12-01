@@ -1,5 +1,6 @@
 // Conmutador de la tablet (tablet-copiloto): la función pura y su paridad con los eventos que
-// hacen hoy las teclas 7, 8 y 9. La tabla es propia (criterio 16): no lee data/game/actions.txt.
+// hace hoy la orden de la tablet del copiloto (T o Norte). La tabla es propia (criterio 16): no
+// lee data/game/actions.txt.
 
 #include "game/actions.h"
 
@@ -159,7 +160,8 @@ TEST_CASE("tablet_toggle: a table without the needed action gives no event") {
 }
 
 TEST_CASE("tablet_toggle: the timeline hash is the same by the order and by the local events") {
-    // Por la orden: la función decide en cada paso. A mano: los eventos de las teclas 7, 8 y 9.
+    // Por la orden: la función decide en cada paso. A mano: los eventos que produce esa orden (T o
+    // Norte).
     struct Step {
         std::int64_t at;
         EventKind kind;
