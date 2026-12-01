@@ -197,8 +197,9 @@ struct ActionProgress {
 inline constexpr std::string_view kActionStowTablet = "guardar_tablet";
 inline constexpr std::string_view kActionTakeTablet = "sacar_tablet";
 
-// Lo que hace una orden «guardar o sacar la tablet» (un conmutador). Pura y sin estado: la lógica
-// que hoy tienen las teclas 7, 8 y 9 en la plataforma no se puede usar desde juego ni desde red.
+// Lo que hace una orden «guardar o sacar la tablet» (un conmutador: la tecla T del copiloto, o
+// Norte en su mando). Pura y sin estado: así la lógica no vive en la plataforma y se puede usar
+// desde juego y desde red.
 //   - si el copiloto tiene activa una de las dos acciones de la tablet: Cancel de esa acción;
 //   - si no, Request de sacar_tablet con la tablet guardada, y de guardar_tablet con la tablet
 //   fuera;

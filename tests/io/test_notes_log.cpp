@@ -9,6 +9,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -114,8 +115,8 @@ TEST_CASE("notes_log: the rows of a test run in lazadas") {
         const NoteApplied applied = q.apply(s.order, s.car_s);
         // Fila suelta y fila del archivo dicen lo mismo.
         std::string row;
-        append_notes_log_row(s.step, s.car_s, s.order, applied, c, row);
-        CHECK(row == s.expected + "\n");
+        append_notes_log_row(s.step, s.car_s, s.order, applied, c, row, NoteOrigin::Copilot);
+        CHECK(row == s.expected + ",copiloto\n");
         log.append(s.step, s.car_s, s.order, applied, c);
     }
     CHECK(log.rows() == 16);
@@ -134,13 +135,13 @@ TEST_CASE("notes_log: the rows of a test run in lazadas") {
     const std::vector<std::string> lines = lines_of(text);
     REQUIRE(lines.size() == 4 + steps.size());
     CHECK(lines[0] == "\xEF\xBB\xBF# rally notes");
-    CHECK(lines[1] == "# format=2");
+    CHECK(lines[1] == "# format=3");
     CHECK(lines[2] == "# stage=lazadas");
     CHECK(lines[3] ==
           "step,order,result,note_id,anchor_s,note,distance,distance_source,real_distance_m,car_s,"
-          "erased");
+          "erased,origin");
     for (std::size_t i = 0; i < steps.size(); ++i) {
-        CHECK(lines[4 + i] == steps[i].expected);
+        CHECK(lines[4 + i] == steps[i].expected + ",copiloto");
     }
     std::filesystem::remove_all(dir);
 }
@@ -156,15 +157,15 @@ TEST_CASE("notes_log: an order on a full queue drops the first note and is logge
     const NoteApplied applied = q.apply(order, 0.0);
     REQUIRE(applied.result == NoteResult::Applied);
     std::string row;
-    append_notes_log_row(5, 0.0, order, applied, c, row);
-    CHECK(row == "5,curva,ok,257," + fixed3(c[0].s_start) + ",3 izquierda,,,140.000,0.000,1\n");
+    append_notes_log_row(5, 0.0, order, applied, c, row, NoteOrigin::Copilot);
+    CHECK(row == "5,curva,ok,257," + fixed3(c[0].s_start) + ",3 izquierda,,,140.000,0.000,1,copiloto\n");
     // Una orden fuera de rango.
     NoteDistance far = counter_distance(10);
     far.metres = 991;
     const NoteOrder bad = distance_order(far);
     row.clear();
-    append_notes_log_row(6, 1.0, bad, q.apply(bad, 0.0), c, row);
-    CHECK(row == "6,distancia,no valida,,,,991,contador,,1.000,0\n");
+    append_notes_log_row(6, 1.0, bad, q.apply(bad, 0.0), c, row, NoteOrigin::Bot);
+    CHECK(row == "6,distancia,no valida,,,,991,contador,,1.000,0,bot\n");
 }
 
 TEST_CASE("notes_log: the file cannot be created in a place that does not exist") {
@@ -174,4 +175,52 @@ TEST_CASE("notes_log: the file cannot be created in a place that does not exist"
     const std::filesystem::path dir = std::filesystem::temp_directory_path();
     CHECK_FALSE(log.open(dir.string(), notes_log_header("x"), error));
     CHECK_FALSE(error.empty());
+}
+
+TEST_CASE("notes_log: one file holds rows of both origins, after the format 2 columns") {
+    const std::vector<DirectionChange> c = lazadas_changes();
+    const std::filesystem::path dir =
+        std::filesystem::temp_directory_path() / "rally_notes_log_origin_test";
+    std::filesystem::remove_all(dir);
+    const std::string path = (dir / "pasada-notas.csv").string();
+    NotesLog log;
+    std::string error;
+    REQUIRE_MESSAGE(log.open(path, notes_log_header("lazadas"), error), error);
+    NoteQueue q;
+    q.reset(1077.7);
+    const NoteOrder person = corner_order(c[0].s_start, NoteGrade::G3, NoteSide::Left);
+    log.append(10, 100.0, person, q.apply(person, 100.0), c); // por defecto: una persona
+    const NoteOrder bot = corner_order(c[1].s_start, NoteGrade::G5, NoteSide::Right);
+    log.append(110, 120.0, bot, q.apply(bot, 120.0), c, NoteOrigin::Bot);
+    const NoteOrder clear = clear_all_order();
+    log.append(150, 130.0, clear, q.apply(clear, 130.0), c, NoteOrigin::Bot); // vaciar del bot
+    const NoteOrder person2 = distance_order(counter_distance(10));
+    log.append(300, 150.0, person2, q.apply(person2, 150.0), c, NoteOrigin::Copilot);
+    REQUIRE_MESSAGE(log.close(error), error);
+
+    std::string text;
+    {
+        std::ifstream in(std::filesystem::path(path), std::ios::binary);
+        text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    const std::vector<std::string> lines = lines_of(text);
+    REQUIRE(lines.size() == 8);
+    // La fila de nombres del 3 es la del 2 más `,origin`: un lector del 2 lee el 3.
+    const std::string v2_names =
+        "step,order,result,note_id,anchor_s,note,distance,distance_source,real_distance_m,car_s,"
+        "erased";
+    CHECK(lines[3] == v2_names + ",origin");
+    std::vector<std::string> origins;
+    for (std::size_t i = 4; i < lines.size(); ++i) {
+        CHECK(std::count(lines[i].begin(), lines[i].end(), ',') == 11);
+        origins.push_back(lines[i].substr(lines[i].rfind(',') + 1));
+    }
+    REQUIRE(origins.size() == 4);
+    CHECK(origins[0] == "copiloto");
+    CHECK(origins[1] == "bot");
+    CHECK(origins[2] == "bot");
+    CHECK(origins[3] == "copiloto");
+    CHECK(lines[5].find(",curva,ok,") != std::string::npos);
+    CHECK(lines[6].find(",vaciar,ok,") != std::string::npos);
+    std::filesystem::remove_all(dir);
 }
