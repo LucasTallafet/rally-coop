@@ -51,8 +51,8 @@ TEST_CASE("fallos-prueba: moving at 30 km/h in the stage, every stop-only key is
     CHECK(gated.size() == 10);
     // Toda fila con una de esas teclas que valga en el tramo lleva la marca: ninguna otra función
     // (otra fila) puede dejar pasar 1, 2, 3, F2, F5, F6, F8, K, U o Retroceso.
-    const Key keys[] = {Key::One, Key::Two,  Key::Three, Key::F2, Key::F5,
-                        Key::F6,  Key::F8,   Key::K,     Key::U,  Key::Backspace};
+    const Key keys[] = {Key::One, Key::Two, Key::Three, Key::F2, Key::F5,
+                        Key::F6,  Key::F8,  Key::K,     Key::U,  Key::Backspace};
     int seen = 0;
     for (const KeyBinding& b : key_table()) {
         if ((b.contexts & kContextStage) == 0) {
