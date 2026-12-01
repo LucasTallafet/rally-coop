@@ -3,6 +3,7 @@
 #include "sim/pcg32.h"
 #include "sim/stage_track.h"
 #include "stage_driver.h"
+#include "thread_starts.h"
 
 #include <doctest/doctest.h>
 
@@ -992,11 +993,26 @@ TEST_CASE(
 // --- Criterio 10: sin reservas
 // --------------------------------------------------------------------
 
-TEST_CASE("stage_track: 100000 steps on the road, off it and acquiring do not allocate") {
-    const StageTrack& track = lazadas();
+namespace {
+
+// Una ventana de medida de las reservas del test de abajo: sus reservas y si arrancó un hilo.
+struct AllocationWindow {
+    std::uint64_t allocations = 0;
+    bool thread_started = false;
+    double sum = 0.0;
+    double seconds = 0.0;
+};
+
+// Los 100 000 pasos en carretera, fuera y adquiriendo, con su propia pasada (placed(Start) solo
+// vale antes del primer paso). Orden: la pasada y su placed → open → before → los pasos → after →
+// close. Dentro de la ventana no hay nada de doctest (ni INFO ni CHECK ni MESSAGE).
+AllocationWindow measure_allocations(const StageTrack& track) {
+    AllocationWindow out;
     StageRun run(track);
     place(run, track, StagePlace::Start, track.s_begin());
     double sum = 0.0;
+    const auto t0 = std::chrono::steady_clock::now();
+    const rally::tests::ThreadStarts open = rally::tests::thread_starts();
     const std::uint64_t before = rally::tests::global_new_count();
     // En carretera.
     double s = track.s_begin();
@@ -1022,8 +1038,43 @@ TEST_CASE("stage_track: 100000 steps on the road, off it and acquiring do not al
         sum += run.state().s;
     }
     const std::uint64_t after = rally::tests::global_new_count();
-    CHECK(after - before == 0);
-    CHECK(sum != 0.0);
+    const rally::tests::ThreadStarts close = rally::tests::thread_starts();
+    const auto t1 = std::chrono::steady_clock::now();
+    out.allocations = after - before;
+    out.thread_started = !rally::tests::no_thread_started(open, close);
+    out.sum = sum;
+    out.seconds = std::chrono::duration<double>(t1 - t0).count();
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("stage_track: 100000 steps on the road, off it and acquiring do not allocate") {
+    // El contador de reservas cuenta las de todos los hilos, y un hilo que Windows arranca en el
+    // proceso reserva al inicializar los thread_local de doctest (common/thread_starts.h; falló
+    // así una vez en Debug en el lote 8, con 4 reservas). Una ventana en la que arrancó un hilo se
+    // descarta y se repite con otra pasada, como mucho kWindows veces; la primera sin hilos decide.
+    // Lo decide solo el detector: si el paso reservara, fallaría cualquier ventana sin hilos.
+    constexpr int kWindows = 3;
+    const StageTrack& track = lazadas();
+    int discarded = 0;
+    std::uint64_t discarded_allocations = 0;
+    bool clean = false;
+    AllocationWindow w;
+    for (int i = 0; i < kWindows && !clean; ++i) {
+        w = measure_allocations(track);
+        if (w.thread_started) {
+            ++discarded;
+            discarded_allocations += w.allocations;
+        } else {
+            clean = true;
+        }
+    }
+    MESSAGE("ventanas descartadas por un hilo nuevo: ", discarded, " (", discarded_allocations,
+            " reservas en ellas); la ventana: ", w.seconds, " s");
+    REQUIRE(clean);
+    CHECK(w.allocations == 0);
+    CHECK(w.sum != 0.0);
 }
 
 // --- Criterio 11: coste

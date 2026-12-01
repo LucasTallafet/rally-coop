@@ -875,6 +875,150 @@ void stage_cost_report(const char* label, const std::string& text, bool seam) {
     }
 }
 
+// --- irrband (sim-menores, lote 9): la banda del archivo frente a otra amplitud
+// --------------------
+
+// El texto con la amplitud de la línea `band` de [irregularity] cambiada por `amplitude` (el resto
+// de la línea igual). Vacío si no hay línea `band`.
+std::string with_band_amplitude(const std::string& text, const std::string& amplitude) {
+    const std::size_t section = text.find("[irregularity]");
+    if (section == std::string::npos) {
+        return {};
+    }
+    const std::size_t line = text.find("\nband ", section);
+    if (line == std::string::npos) {
+        return {};
+    }
+    const std::size_t a = line + 6;
+    const std::size_t e = text.find(' ', a);
+    return text.substr(0, a) + amplitude + text.substr(e);
+}
+
+// Lo que da la banda en [s0, s1) de un tramo, cada probe_step, y los baches con el centro dentro.
+struct BandZone {
+    double rms = 0.0;      // de band_value (m)
+    double gain_min = 1.0; // de band_gain
+    double gain_median = 1.0;
+    int samples = 0;
+    int bumps = 0;
+    double bump_median = 0.0; // |depth| (m)
+    double bump_max = 0.0;
+    int bumps_over_1cm = 0;
+};
+
+BandZone band_zone(const rally::sim::StageTrack& track, double s0, double s1) {
+    const rally::sim::StageRoughness& rough = track.roughness();
+    const rally::sim::StageIrregularity& irr = track.irregularity();
+    BandZone out;
+    std::vector<double> gains;
+    double sum2 = 0.0;
+    const double step = rough.probe_step(irr);
+    const double a = std::max(s0, track.s_begin());
+    const double b = std::min(s1, track.s_end());
+    for (int i = 0; a + step * i < b; ++i) {
+        const double s = a + step * i;
+        const double v = rough.band_value(irr, s);
+        sum2 += v * v;
+        gains.push_back(rough.band_gain(s).v);
+    }
+    out.samples = static_cast<int>(gains.size());
+    if (!gains.empty()) {
+        out.rms = std::sqrt(sum2 / static_cast<double>(gains.size()));
+        std::sort(gains.begin(), gains.end());
+        out.gain_min = gains.front();
+        out.gain_median = gains[gains.size() / 2];
+    }
+    std::vector<double> depths;
+    for (const rally::sim::StageBump& bump : rough.bumps()) {
+        if (bump.s >= s0 && bump.s < s1) {
+            depths.push_back(std::abs(bump.depth));
+        }
+    }
+    out.bumps = static_cast<int>(depths.size());
+    if (!depths.empty()) {
+        std::sort(depths.begin(), depths.end());
+        out.bump_median = depths[depths.size() / 2];
+        out.bump_max = depths.back();
+        for (const double d : depths) {
+            out.bumps_over_1cm += d > 0.01 ? 1 : 0;
+        }
+    }
+    return out;
+}
+
+// El tramo con la banda a `after_amp` (después) frente al mismo con `before_amp` (antes), en las
+// zonas del criterio 1 de irregularidad-b. La banda real es σ·g·A y la ganancia g sale del límite
+// de 0,5 g sobre A: donde g_antes ≤ A_después/A_antes en toda la zona, la banda real no baja
+// (revisión del plan de sim-menores, cambio 2).
+void band_report(const char* name, const std::string& text, const std::string& before_amp,
+                 const std::string& after_amp,
+                 const std::vector<std::tuple<const char*, double, double>>& zones) {
+    const std::string before_text = with_band_amplitude(text, before_amp);
+    const std::string after_text = with_band_amplitude(text, after_amp);
+    if (before_text.empty() || after_text.empty()) {
+        std::printf("%s: sin línea band\n", name);
+        return;
+    }
+    const rally::sim::StageTrack after = must_build(after_text, name);
+    const rally::sim::StageTrack before = must_build(before_text, name);
+    const double a_after = after.axis().irregularity().band.amplitude;
+    const double a_before = before.axis().irregularity().band.amplitude;
+    const double share = a_after / a_before;
+    std::printf("%s: banda %.3f m (antes %.3f m, × %.3f)\n", name, a_after, a_before, share);
+    const rally::sim::StageIrregularity& irr = after.irregularity();
+    const double step = after.roughness().probe_step(irr);
+    double whole_after = 0.0;
+    double whole_before = 0.0;
+    double ratio_max = 0.0;
+    double ratio_max_s = 0.0;
+    for (int i = 0; after.s_begin() + step * i < after.s_end(); ++i) {
+        const double s = after.s_begin() + step * i;
+        const double va = after.roughness().band_value(irr, s);
+        const double vb = before.roughness().band_value(before.irregularity(), s);
+        whole_after += va * va;
+        whole_before += vb * vb;
+        const double gb = before.roughness().band_gain(s).v;
+        if (gb > 0.0) {
+            const double ratio = share * after.roughness().band_gain(s).v / gb;
+            if (ratio > ratio_max) {
+                ratio_max = ratio;
+                ratio_max_s = s;
+            }
+        }
+    }
+    std::printf("  tramo entero: rms de la banda %.4f → %.4f m (%+.1f %%): %s; cociente máximo "
+                "A·g después / antes %.4f en s %.1f%s\n",
+                std::sqrt(whole_before), std::sqrt(whole_after),
+                100.0 * (std::sqrt(whole_after / whole_before) - 1.0),
+                whole_after < whole_before ? "baja" : "NO BAJA", ratio_max, ratio_max_s,
+                ratio_max > 1.0 + 1e-9 ? " (pasa de 1: la pasada de comprobación)" : "");
+    for (const auto& [zone, s0, s1] : zones) {
+        const BandZone b = band_zone(before, s0, s1);
+        const BandZone a = band_zone(after, s0, s1);
+        // La fracción de s con g_antes por encima de A_después/A_antes: donde la banda real baja.
+        int high = 0;
+        int total = 0;
+        for (int i = 0; std::max(s0, before.s_begin()) + step * i < std::min(s1, before.s_end());
+             ++i) {
+            const double s = std::max(s0, before.s_begin()) + step * i;
+            high += before.roughness().band_gain(s).v > share ? 1 : 0;
+            ++total;
+        }
+        const double high_share = total > 0 ? static_cast<double>(high) / total : 0.0;
+        const double change = b.rms > 0.0 ? 100.0 * (a.rms / b.rms - 1.0) : 0.0;
+        const char* verdict = high > 0 ? (a.rms < b.rms ? "baja" : "NO BAJA")
+                                       : "igual: g_antes ≤ A_después/A_antes en toda la zona";
+        std::printf("  %-36s rms %.4f → %.4f m (%+.1f %%, %s); g antes mín %.3f med %.3f, después "
+                    "mín %.3f med %.3f; s con g_antes > %.2f: %.1f %%\n",
+                    zone, b.rms, a.rms, change, verdict, b.gain_min, b.gain_median, a.gain_min,
+                    a.gain_median, share, 100.0 * high_share);
+        std::printf("  %-36s baches %d → %d; |hondo| mediana %.4f → %.4f m, máx %.4f → %.4f m; "
+                    "> 1 cm %d → %d\n",
+                    "", b.bumps, a.bumps, b.bump_median, a.bump_median, b.bump_max, a.bump_max,
+                    b.bumps_over_1cm, a.bumps_over_1cm);
+    }
+}
+
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     const rally::sim::JoltRuntime runtime;
@@ -1018,6 +1162,22 @@ int main(int argc, char** argv) {
             }
             std::printf("\n");
         }
+        return 0;
+    }
+    if (mode == "irrband") {
+        // sim-menores (lote 9): «irrband [antes] [después]», la banda de los dos tramos con la
+        // amplitud de antes (por defecto la del lote 8, 0.08) frente a la de después (0.06), por
+        // zonas: la banda real, su ganancia y los baches.
+        const std::string before = argc > 2 ? std::string(argv[2]) : std::string("0.08");
+        const std::string after = argc > 3 ? std::string(argv[3]) : std::string("0.06");
+        band_report(
+            "lazadas_irregular", rally::tests::lazadas_irregular_stage_text(), before, after,
+            {{"grava (s 0–640)", 0.0, 640.0}, {"mal estado (s 1040–1400)", 1040.0, 1400.0}});
+        band_report("sierra", rally::tests::sierra_stage_text(), before, after,
+                    {{"grava (s 0–1580)", 0.0, 1580.0},
+                     {"tierra (s 1580–2160)", 1580.0, 2160.0},
+                     {"grava (s 2160–3150)", 2160.0, 3150.0},
+                     {"asfalto en mal estado (s 3150–4080)", 3150.0, 4080.0}});
         return 0;
     }
     if (mode == "irrb") {
