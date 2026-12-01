@@ -971,26 +971,35 @@ void band_report(const char* name, const std::string& text, const std::string& b
     double whole_before = 0.0;
     double ratio_max = 0.0;
     double ratio_max_s = 0.0;
+    double ratio_max_gb = 0.0;
+    double ratio_max_ga = 0.0;
+    int count = 0;
     for (int i = 0; after.s_begin() + step * i < after.s_end(); ++i) {
         const double s = after.s_begin() + step * i;
         const double va = after.roughness().band_value(irr, s);
         const double vb = before.roughness().band_value(before.irregularity(), s);
         whole_after += va * va;
         whole_before += vb * vb;
+        ++count;
         const double gb = before.roughness().band_gain(s).v;
+        const double ga = after.roughness().band_gain(s).v;
         if (gb > 0.0) {
-            const double ratio = share * after.roughness().band_gain(s).v / gb;
+            const double ratio = share * ga / gb;
             if (ratio > ratio_max) {
                 ratio_max = ratio;
                 ratio_max_s = s;
+                ratio_max_gb = gb;
+                ratio_max_ga = ga;
             }
         }
     }
+    const double rms_before = std::sqrt(whole_before / count);
+    const double rms_after = std::sqrt(whole_after / count);
     std::printf("  tramo entero: rms de la banda %.4f → %.4f m (%+.1f %%): %s; cociente máximo "
-                "A·g después / antes %.4f en s %.1f%s\n",
-                std::sqrt(whole_before), std::sqrt(whole_after),
-                100.0 * (std::sqrt(whole_after / whole_before) - 1.0),
-                whole_after < whole_before ? "baja" : "NO BAJA", ratio_max, ratio_max_s,
+                "A·g después / antes %.4f en s %.1f (g %.4f → %.4f)%s\n",
+                rms_before, rms_after, 100.0 * (rms_after / rms_before - 1.0),
+                rms_after < rms_before ? "baja" : "NO BAJA", ratio_max, ratio_max_s, ratio_max_gb,
+                ratio_max_ga,
                 ratio_max > 1.0 + 1e-9 ? " (pasa de 1: la pasada de comprobación)" : "");
     for (const auto& [zone, s0, s1] : zones) {
         const BandZone b = band_zone(before, s0, s1);
