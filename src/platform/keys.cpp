@@ -2,8 +2,10 @@
 
 #include "platform/key_tables.h"
 #include "platform/pad_controls.h"
+#include "sim/sim_world.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace rally::platform {
 
@@ -134,6 +136,14 @@ KeyGate make_key_gate(double speed_mps, bool paused) {
     return KeyGate{paused || speed_mps < kKeyStopSpeed};
 }
 
+KeyGate make_key_gate(const sim::SimWorld& world, bool paused) {
+    const sim::BodyVelocity v = world.car_velocity();
+    const double speed = std::sqrt(static_cast<double>(v.vx) * static_cast<double>(v.vx) +
+                                   static_cast<double>(v.vy) * static_cast<double>(v.vy) +
+                                   static_cast<double>(v.vz) * static_cast<double>(v.vz));
+    return make_key_gate(speed, paused);
+}
+
 bool key_gate_allows(const KeyBinding& binding, const KeyGate& gate) {
     return !binding.needs_stop || gate.allowed;
 }
@@ -142,6 +152,19 @@ bool action_needs_stop(ActionRef action, std::span<const KeyBinding> table) {
     bool pair = false;
     const KeyBinding* b = find(action, table, pair);
     return b != nullptr && b->needs_stop;
+}
+
+KeyPress key_press_outcome(ActionRef action, bool hit, const KeyGate& gate,
+                           std::span<const KeyBinding> table) {
+    if (!hit) {
+        return KeyPress::Idle;
+    }
+    bool pair = false;
+    const KeyBinding* b = find(action, table, pair);
+    if (b != nullptr && !key_gate_allows(*b, gate)) {
+        return KeyPress::Blocked;
+    }
+    return KeyPress::Fire;
 }
 
 int count_key_conflicts(std::span<const KeyBinding> table) {

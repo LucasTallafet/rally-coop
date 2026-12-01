@@ -17,6 +17,7 @@ rally_add_test_executable(rally_tests_platform
     test_copilot_seat.cpp
     test_data_path.cpp
     test_debug_lines.cpp
+    test_fallos_prueba.cpp
     test_fixed_step_clock.cpp
     test_forest_layout.cpp
     test_frame_history.cpp

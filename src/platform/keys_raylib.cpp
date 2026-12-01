@@ -44,11 +44,11 @@ bool any_chord(ActionRef action, std::uint8_t context, Test test) {
             hit = true;
         }
     }
-    if (hit && !g_gate.allowed && action_needs_stop(action)) {
+    const KeyPress outcome = key_press_outcome(action, hit, g_gate);
+    if (outcome == KeyPress::Blocked) {
         g_blocked = true;
-        return false;
     }
-    return hit;
+    return outcome == KeyPress::Fire;
 }
 
 } // namespace
