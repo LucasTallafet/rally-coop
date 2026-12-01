@@ -196,6 +196,7 @@ Diseño cerrado el 2026-10-02 (ver `04-plan-de-fases.md`, fase 2).
 - **Presupuesto de draw calls: ≤ 2 000 por fotograma.** Cada una cuesta ~0,58 µs de CPU con raylib (20 000 sueltas = 11,6 ms). Nada de dibujar objetos sueltos a miles.
 - **Medidas que venían de la fase 0**: registro de notas (paso, ancla `s`, nota, distancia elegida y real) y las dos orientaciones del mapa con una tecla. Con ellas se fijan el techo de densidad de curvas y las decisiones de tablet, diales y panel.
 - **Memoria de la física del tramo entero**: decisión provisional hasta medirla en esta fase.
+- **Los tests de reservas y los hilos de Windows** (lote 9, `sim-menores`). El contador de `operator new` de los tests es global, y Windows puede arrancar hilos en el proceso de un test (los del cargador o los del grupo de hilos): cada hilo nuevo inicializa los `thread_local` de doctest y reserva 2 veces en Debug y 4 en Release con nuestro `operator new`. Así falló una vez el test de reservas de `stage_track` en Debug (`4 == 0`). Arreglo de ese test: un detector de arranques de hilo (`tests/sim/common/thread_starts.h`, retrollamadas TLS antes y después de la inicialización de la CRT) y repetir la ventana si arrancó uno. El arreglo de fondo, para todos, es un contador por hilo en `tests/common/new_counter.cpp`.
 
 ### Fase 4 · Generador
 
