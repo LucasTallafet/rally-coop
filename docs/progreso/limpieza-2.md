@@ -1,6 +1,6 @@
 # `limpieza-2` (lote 9, carril juego)
 
-Estado: lista. Informe: `mensajes/limpieza-2-informe.md` de la copia de la rama. **Aviso:** mientras plataforma no pase el origen (más abajo), `-notas-bot.csv` sale con `copiloto` en todas sus filas.
+Estado: lista en juego; **pendiente del arreglo de plataforma** (abajo), que tiene que entrar en el mismo lote antes de jugarlo y de `promover.ps1`. Informe: `mensajes/limpieza-2-informe.md` de la copia de la rama. **Aviso:** mientras plataforma no pase el origen (más abajo), `-notas-bot.csv` sale con `copiloto` en todas sus filas.
 
 ## Fila del registro
 

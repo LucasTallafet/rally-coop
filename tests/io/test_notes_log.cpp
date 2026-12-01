@@ -158,7 +158,8 @@ TEST_CASE("notes_log: an order on a full queue drops the first note and is logge
     REQUIRE(applied.result == NoteResult::Applied);
     std::string row;
     append_notes_log_row(5, 0.0, order, applied, c, row, NoteOrigin::Copilot);
-    CHECK(row == "5,curva,ok,257," + fixed3(c[0].s_start) + ",3 izquierda,,,140.000,0.000,1,copiloto\n");
+    CHECK(row ==
+          "5,curva,ok,257," + fixed3(c[0].s_start) + ",3 izquierda,,,140.000,0.000,1,copiloto\n");
     // Una orden fuera de rango.
     NoteDistance far = counter_distance(10);
     far.metres = 991;
@@ -212,6 +213,7 @@ TEST_CASE("notes_log: one file holds rows of both origins, after the format 2 co
     CHECK(lines[3] == v2_names + ",origin");
     std::vector<std::string> origins;
     for (std::size_t i = 4; i < lines.size(); ++i) {
+        // 12 columnas; vale porque ninguna nota de estas filas lleva coma.
         CHECK(std::count(lines[i].begin(), lines[i].end(), ',') == 11);
         origins.push_back(lines[i].substr(lines[i].rfind(',') + 1));
     }

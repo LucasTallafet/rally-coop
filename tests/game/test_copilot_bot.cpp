@@ -443,15 +443,15 @@ TEST_CASE("copilot bot: distance against real_distance_after and the rounding li
 TEST_CASE("copilot bot: at most one order every 0.4 s, like the dial gesture of a person") {
     // Lo que significa kBotOrderGapSteps, medido en segundos y no en la cifra: conduciendo sierra
     // entera paso a paso a 20 m/s (el bot canta curvas, marcas y distancias seguidas), ningún par
-    // de órdenes seguidas está a menos de 0,4 s (así caben 25 como mucho en 10 s), y el límite
-    // llega a actuar: hay al menos un par justo a ese hueco. Sin este último, el test pasaría
-    // aunque el limitador no actuara nunca.
+    // de órdenes seguidas está a menos de 0,4 s, y el límite llega a actuar: hay al menos un par
+    // justo a ese hueco (sin esto, el test pasaría aunque el limitador no actuara nunca). Y el
+    // hueco declarado son esos 0,4 s, ni uno más.
     const Stage& st = sierra();
     CopilotBot bot = st.bot();
     NoteQueue q;
     const std::vector<Emitted> all = drive(st, bot, q, 0.0, 20.0, st.axis.length());
     REQUIRE(all.size() > 20);
-    const double gap_s = 0.4; // el gesto de un dial de una persona (docs/04, fase 3)
+    const double gap_s = 0.4; // el gesto de un dial (copilot_bot.h)
     bool binds = false;
     for (std::size_t i = 1; i < all.size(); ++i) {
         const std::uint64_t steps = all[i].step - all[i - 1].step;
@@ -459,7 +459,7 @@ TEST_CASE("copilot bot: at most one order every 0.4 s, like the dial gesture of 
         binds = binds || steps == kBotOrderGapSteps;
     }
     CHECK(binds);
-    CHECK(static_cast<double>(kBotOrderGapSteps) / kStepsPerSecond >= gap_s);
+    CHECK(kBotOrderGapSteps == static_cast<std::uint64_t>(ms_to_steps(400)));
 }
 
 TEST_CASE("copilot bot: regimes") {
