@@ -7,6 +7,10 @@
 #include <string_view>
 #include <vector>
 
+namespace rally::sim {
+class SimWorld;
+}
+
 namespace rally::platform {
 
 // Teclas del juego (sin menú de reasignación hasta los menús, fase 5). Cada componente tiene su
@@ -225,6 +229,15 @@ struct KeyGate {
 };
 KeyGate make_key_gate(double speed_mps, bool paused);
 bool key_gate_allows(const KeyBinding& binding, const KeyGate& gate);
+// El guardián de un mundo: la velocidad del cuerpo del coche (módulo de la velocidad lineal, en
+// m/s) y la pausa. Es el cálculo que hace DriveDemo una vez por fotograma.
+KeyGate make_key_gate(const sim::SimWorld& world, bool paused);
+// Qué hace una pulsación (`hit`: la acción vale en el contexto y la tecla está pulsada) ante el
+// guardián: Idle si no hubo pulsación, Blocked si es de las que piden coche parado y el guardián
+// está cerrado, y Fire si se dispara. Es la única regla; keys_raylib la llama.
+enum class KeyPress : std::uint8_t { Idle, Fire, Blocked };
+KeyPress key_press_outcome(ActionRef action, bool hit, const KeyGate& gate,
+                           std::span<const KeyBinding> table = key_table());
 // ¿Lleva la acción la marca needs_stop?
 bool action_needs_stop(ActionRef action, std::span<const KeyBinding> table = key_table());
 

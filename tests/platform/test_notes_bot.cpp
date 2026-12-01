@@ -431,6 +431,126 @@ TEST_CASE("bot host: a copilot silences the bot and empties its notes; when it l
     session.close();
 }
 
+namespace {
+
+// Una visita de un copiloto: llega al primer tercio del guion y se va al segundo. `bot_on`: el
+// bot estaba encendido al llegar; `off_while_present`: se apaga con F mientras el copiloto está.
+// Devuelve todas las órdenes del bot, el índice de la primera tras irse (`first_after`) y el
+// paso en que se fue. Repite el montaje de «a copilot silences the bot…» (que comprueba otras
+// cosas, como los vaciados al llegar) porque aquí hace falta variarlo (bot apagado, apagado
+// durante la visita) y mirar lo posterior.
+struct Visit {
+    std::vector<BotApplied> all;
+    std::size_t first_after = 0;
+    std::uint64_t left_at = 0;
+    bool active_at_end = false;
+};
+
+Visit run_visit(bool bot_on, bool off_while_present) {
+    Fixture f;
+    net::Host host;
+    std::string error;
+    REQUIRE_MESSAGE(host.start(0, error), error);
+    NotesSession session;
+    Visit v;
+    session.set_bot_trace(&v.all);
+    f.start(session);
+    session.set_bot_enabled(bot_on);
+    const std::uint64_t n = script_steps(f.length());
+    const std::uint64_t third = n / 3;
+    std::uint64_t i = 0;
+    const auto drive = [&](std::uint64_t until) {
+        for (; i < until; ++i) {
+            session.bot_step(kStep0 + i, script_s(i), kSpeed);
+            if (i % 4 == 3) {
+                host.service();
+                session.pump(host, kStep0 + i, script_s(i));
+            }
+        }
+    };
+    drive(third);
+    auto copilot = std::make_unique<net::Copilot>();
+    REQUIRE_MESSAGE(copilot->connect("127.0.0.1", host.port(), error), error);
+    host.set_world("mundo", "coche", 1);
+    REQUIRE(pump_until(host, *copilot, [&] { return host.copilot_connected(); }));
+    session.pump(host, kStep0 + i, script_s(i));
+    REQUIRE(session.copilot_present());
+    drive(2 * third);
+    if (off_while_present) {
+        session.set_bot_enabled(false); // F con el copiloto presente
+    }
+    copilot.reset();
+    const auto begin = std::chrono::steady_clock::now();
+    while (host.copilot_connected() &&
+           std::chrono::steady_clock::now() - begin < std::chrono::seconds(10)) {
+        host.service();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    REQUIRE_FALSE(host.copilot_connected());
+    v.first_after = v.all.size();
+    v.left_at = kStep0 + i;
+    drive(n);
+    session.flush_bot(kStep0 + n, script_s(n));
+    v.active_at_end = session.bot_active();
+    session.close();
+    return v;
+}
+
+} // namespace
+
+TEST_CASE("bot host: when the copilot leaves the bot sings the next note without pressing F") {
+    const Fixture f;
+    const std::vector<BotApplied> reference = reference_orders(f);
+    const Visit v = run_visit(true, false);
+    CHECK(v.active_at_end);
+    // Tras irse: un vaciado como mucho y, a continuación, notas enteras del propio bot.
+    bool first_sung = true;
+    int sung = 0;
+    int clears = 0;
+    for (std::size_t k = v.first_after; k < v.all.size(); ++k) {
+        const BotApplied& a = v.all[k];
+        if (a.order.kind == game::NoteOrderKind::ClearAll) {
+            ++clears;
+            continue;
+        }
+        CHECK(a.step >= v.left_at);
+        if (first_sung) {
+            // La siguiente: entre el último paso al que llega el pump tras irse (+3) y esta orden
+            // el bot no tenía ninguna nota que empezar (no se salta ninguna).
+            for (const BotApplied& r : reference) {
+                if (r.step > v.left_at + 3 && r.step < a.step) {
+                    CHECK_FALSE((r.order.kind == game::NoteOrderKind::Corner ||
+                                 r.order.kind == game::NoteOrderKind::Hazard));
+                }
+            }
+            // Empieza en una nota (no en la mitad de la que cantaba) y no es una orden cualquiera:
+            // el bot la habría mandado igual solo.
+            CHECK((a.order.kind == game::NoteOrderKind::Corner ||
+                   a.order.kind == game::NoteOrderKind::Hazard));
+            first_sung = false;
+        }
+        bool in_reference = false;
+        for (const BotApplied& r : reference) {
+            in_reference = in_reference || (r.step == a.step && r.order == a.order);
+        }
+        CHECK(in_reference);
+        ++sung;
+    }
+    CHECK(sung > 0);
+    CHECK(clears <= 1);
+}
+
+TEST_CASE("bot host: a bot switched off by hand does not come back when the copilot leaves") {
+    // Apagado antes de llegar el copiloto.
+    const Visit before = run_visit(false, false);
+    CHECK_FALSE(before.active_at_end);
+    CHECK(before.all.empty());
+    // Apagado con F mientras el copiloto estaba.
+    const Visit during = run_visit(true, true);
+    CHECK_FALSE(during.active_at_end);
+    CHECK(during.all.size() == during.first_after);
+}
+
 TEST_CASE("bot host: the bot costs little per step (measured)") {
     for (const bool sierra : {false, true}) {
         Fixture f(sierra ? tests::sierra_stage_text() : tests::lazadas_stage_text());

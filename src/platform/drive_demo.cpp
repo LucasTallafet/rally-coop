@@ -106,11 +106,7 @@ void DriveDemo::handle_keys(FramePacer& pacer, PerfCounter& perf) {
     begin_key_frame();
     // El guardián de los ajustes que reconstruyen el mundo, una vez por fotograma: parado (< 2
     // km/h) o en pausa. La comprobación está en una sola parte (keys_raylib::any_chord).
-    const sim::BodyVelocity v = ctx_.world->car_velocity();
-    const double speed = std::sqrt(static_cast<double>(v.vx) * static_cast<double>(v.vx) +
-                                   static_cast<double>(v.vy) * static_cast<double>(v.vy) +
-                                   static_cast<double>(v.vz) * static_cast<double>(v.vz));
-    set_key_gate(make_key_gate(speed, ctx_.paused));
+    set_key_gate(make_key_gate(*ctx_.world, ctx_.paused));
     for (DemoPart* part : parts_) {
         part->handle_keys(ctx_, pacer, perf);
     }
