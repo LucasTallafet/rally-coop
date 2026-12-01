@@ -189,6 +189,7 @@ Diseño cerrado el 2026-10-02 (ver `04-plan-de-fases.md`, fase 2).
 - **Velocidades del suavizado.** El cambio de sentido con teclado tarda ~0,37 s de tope a tope y puede resultar lento para contravolantear. Es la primera constante que habría que tocar.
 - **Vibración por superficie y por deslizamiento**: hoy solo hay vibración por impacto.
 - **Estado de la simulación fuera del SaveState de Jolt** (`previous_buttons`, dirección y acelerador aplicados): crecerá con el coche, y todo tiene que quedar listo para el cambio de host de la fase 5.
+- **Diagnóstico del manejo antes de la 2.10** (lote 9, `diagnostico-manejo`). El subviraje que nota Lucas a baja velocidad es el de entrar sin pedales y deprisa: la delantera llega a su límite con la carga estática y la trasera va sobrada; el coche rota con gas y con el freno de mano, y la transferencia al frenar es la de la física. El «se ahoga» no es el retardo del turbo: es la caja que pasa a N al bajar en 1ª, la rueda atrapada del control de tracción con el ciclo de la carcasa, el umbral del turbo a 3500 rpm con subidas a menos de 30 km/h y el embrague que vuelve a «arranque» rodando. El alabeo es unas 4 veces menor que la cuenta. Los cambios propuestos y su riesgo están en el informe de la tarea; la medida se repite con `analisis.py` del informe.
 
 ### Fase 3 · Corte vertical
 
