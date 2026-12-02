@@ -520,6 +520,8 @@ void DemoMeasure::write_stage_bench_report(const DemoContext& ctx) const {
                  stage_build_ms_, stage_draw_->chunk_count(),
                  static_cast<long long>(stage_draw_->triangle_total()),
                  mb_of(stage_draw_->gpu_bytes()));
+    std::fprintf(file, "- Mallas en RAM después de subirlas: solo los índices, %.1f MB\n",
+                 mb_of(stage_draw_->kept_bytes()));
     if (stage_draw_->near_active()) {
         std::fprintf(file,
                      "- Malla cercana (parte B): %d trozos listos como mucho a la vez, %lld "
