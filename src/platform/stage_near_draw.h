@@ -28,6 +28,16 @@ private:
     int loc_eye_ = -1;
 };
 
+// Sube `mesh` a la GPU sin guardar copia en RAM de sus vértices (tarea mallas-ram, lote 9): los
+// arrays se leen de los búferes del que llama durante UploadMesh (3 floats, 4 bytes y, si no es
+// nullptr, 2 floats por vértice; mesh.vertexCount vértices) y el Mesh vuelve con vertices, colors y
+// texcoords a nullptr, así que UnloadMesh no los toca y nadie puede leerlos después: quien quiera
+// la geometría parte de StageGround. mesh.indices, si lo hay, es el del que llama con MemAlloc y se
+// queda en RAM: DrawMesh de raylib dibuja con índices si el puntero no es nullptr. Es el único
+// sitio que apunta un Mesh a memoria que no es suya.
+void upload_without_cpu_copy(Mesh& mesh, const float* positions, const unsigned char* colors,
+                             const float* texcoords);
+
 // Sube la malla cercana (posición, color y lift) a la GPU. Mesh vacía si no hay triángulos.
 // `bytes` suma lo subido.
 Mesh upload_near_mesh(const StageNearBuffers& buffers, std::size_t& bytes);

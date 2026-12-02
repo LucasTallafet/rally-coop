@@ -2,7 +2,7 @@
 
 #include <raymath.h>
 
-#include <cstring>
+#include <vector>
 
 namespace rally::platform {
 
@@ -68,6 +68,19 @@ void NearShader::draw(const Mesh& mesh, const Vec3d& origin, const Vec3d& eye) {
     DrawMesh(mesh, material_, MatrixTranslate(shift.x, shift.y, shift.z));
 }
 
+void upload_without_cpu_copy(Mesh& mesh, const float* positions, const unsigned char* colors,
+                             const float* texcoords) {
+    // UploadMesh solo lee (glBufferData copia antes de volver). Sin ninguna salida entre apuntar y
+    // soltar: los búferes se reutilizan y UnloadMesh liberaría memoria ajena.
+    mesh.vertices = const_cast<float*>(positions);
+    mesh.colors = const_cast<unsigned char*>(colors);
+    mesh.texcoords = const_cast<float*>(texcoords);
+    UploadMesh(&mesh, false);
+    mesh.vertices = nullptr;
+    mesh.colors = nullptr;
+    mesh.texcoords = nullptr;
+}
+
 Mesh upload_near_mesh(const StageNearBuffers& buffers, std::size_t& bytes) {
     Mesh mesh{};
     const std::size_t count = buffers.mesh.vertex_count();
@@ -76,17 +89,13 @@ Mesh upload_near_mesh(const StageNearBuffers& buffers, std::size_t& bytes) {
     }
     mesh.vertexCount = static_cast<int>(count);
     mesh.triangleCount = static_cast<int>(count / 3);
-    mesh.vertices = static_cast<float*>(MemAlloc(static_cast<unsigned int>(count * 12)));
-    mesh.colors = static_cast<unsigned char*>(MemAlloc(static_cast<unsigned int>(count * 4)));
-    mesh.texcoords = static_cast<float*>(MemAlloc(static_cast<unsigned int>(count * 8)));
-    std::memcpy(mesh.vertices, buffers.mesh.positions.data(), count * 12);
-    std::memcpy(mesh.colors, buffers.mesh.colors.data(), count * 4);
+    std::vector<float> texcoords(count * 2, 0.0f);
     for (std::size_t i = 0; i < count; ++i) {
-        mesh.texcoords[2 * i] = buffers.lift[i];
-        mesh.texcoords[2 * i + 1] = 0.0f;
+        texcoords[2 * i] = buffers.lift[i];
     }
     bytes += count * 24;
-    UploadMesh(&mesh, false);
+    upload_without_cpu_copy(mesh, buffers.mesh.positions.data(), buffers.mesh.colors.data(),
+                            texcoords.data());
     return mesh;
 }
 

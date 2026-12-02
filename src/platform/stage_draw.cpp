@@ -54,6 +54,7 @@ void StageDraw::unload() {
     built_ = false;
     triangle_total_ = 0;
     gpu_bytes_ = 0;
+    index_bytes_ = 0;
 }
 
 Mesh StageDraw::upload(const StageMeshBuffers& buffers) {
@@ -64,18 +65,15 @@ Mesh StageDraw::upload(const StageMeshBuffers& buffers) {
     }
     mesh.vertexCount = static_cast<int>(count);
     mesh.triangleCount = static_cast<int>(buffers.triangle_count());
-    mesh.vertices = static_cast<float*>(MemAlloc(static_cast<unsigned int>(count * 12)));
-    mesh.colors = static_cast<unsigned char*>(MemAlloc(static_cast<unsigned int>(count * 4)));
-    std::memcpy(mesh.vertices, buffers.positions.data(), count * 12);
-    std::memcpy(mesh.colors, buffers.colors.data(), count * 4);
     gpu_bytes_ += count * 16;
     if (buffers.indexed) {
         mesh.indices = static_cast<unsigned short*>(
             MemAlloc(static_cast<unsigned int>(buffers.indices.size() * 2)));
         std::memcpy(mesh.indices, buffers.indices.data(), buffers.indices.size() * 2);
         gpu_bytes_ += buffers.indices.size() * 2;
+        index_bytes_ += buffers.indices.size() * 2;
     }
-    UploadMesh(&mesh, false);
+    upload_without_cpu_copy(mesh, buffers.positions.data(), buffers.colors.data(), nullptr);
     triangle_total_ += mesh.triangleCount;
     return mesh;
 }

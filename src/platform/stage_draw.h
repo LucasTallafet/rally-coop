@@ -40,6 +40,8 @@ namespace rally::platform {
 //   roderas y banda media con la función de la rueda) y más lejos se dibujan como siempre. Sin
 //   parte B (o con U), nada de esto existe y el dibujo es el de antes.
 // El paisaje más allá de la franja del terreno es de la fase 6.
+// Las mallas subidas no guardan copia en RAM de sus vértices (mallas-ram, lote 9; ver
+// upload_without_cpu_copy): de las baldosas solo quedan los índices.
 class StageDraw {
 public:
     // Necesita la ventana abierta (shaders).
@@ -88,6 +90,8 @@ public:
     int chunk_count() const { return static_cast<int>(core_meshes_.size() + tile_meshes_.size()); }
     std::int64_t triangle_total() const { return triangle_total_; }
     std::size_t gpu_bytes() const { return gpu_bytes_ + near_bytes(); }
+    // Lo que de las mallas sigue en RAM después de subirlas: los índices.
+    std::size_t kept_bytes() const { return index_bytes_; }
 
     const StageSurface* surface() const { return surface_.get(); }
 
@@ -144,6 +148,7 @@ private:
     std::int64_t triangles_drawn_ = 0;
     std::int64_t triangle_total_ = 0;
     std::size_t gpu_bytes_ = 0;
+    std::size_t index_bytes_ = 0;
 };
 
 } // namespace rally::platform
