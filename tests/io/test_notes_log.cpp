@@ -117,7 +117,7 @@ TEST_CASE("notes_log: the rows of a test run in lazadas") {
         std::string row;
         append_notes_log_row(s.step, s.car_s, s.order, applied, c, row, NoteOrigin::Copilot);
         CHECK(row == s.expected + ",copiloto\n");
-        log.append(s.step, s.car_s, s.order, applied, c);
+        log.append(s.step, s.car_s, s.order, applied, c, NoteOrigin::Copilot);
     }
     CHECK(log.rows() == 16);
     REQUIRE_MESSAGE(log.close(error), error);
@@ -190,7 +190,7 @@ TEST_CASE("notes_log: one file holds rows of both origins, after the format 2 co
     NoteQueue q;
     q.reset(1077.7);
     const NoteOrder person = corner_order(c[0].s_start, NoteGrade::G3, NoteSide::Left);
-    log.append(10, 100.0, person, q.apply(person, 100.0), c); // por defecto: una persona
+    log.append(10, 100.0, person, q.apply(person, 100.0), c, NoteOrigin::Copilot); // una persona
     const NoteOrder bot = corner_order(c[1].s_start, NoteGrade::G5, NoteSide::Right);
     log.append(110, 120.0, bot, q.apply(bot, 120.0), c, NoteOrigin::Bot);
     const NoteOrder clear = clear_all_order();

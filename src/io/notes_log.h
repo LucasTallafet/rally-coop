@@ -59,10 +59,10 @@ public:
 
     bool open(const std::string& path, std::string_view header, std::string& error);
     bool is_open() const { return file_.is_open(); }
-    // `origin` por defecto Copilot solo hasta que plataforma pase el origen; luego se quita.
+    // `origin` es obligatorio: quien llama dice si la orden viene de una persona o del bot.
     void append(std::uint64_t step, double car_s, const game::NoteOrder& order,
                 const game::NoteApplied& applied, const std::vector<game::DirectionChange>& changes,
-                NoteOrigin origin = NoteOrigin::Copilot);
+                NoteOrigin origin);
     bool close(std::string& error);
     int rows() const { return rows_; }
 
