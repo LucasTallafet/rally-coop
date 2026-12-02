@@ -33,8 +33,8 @@ namespace rally::io {
 //   peligro quita 1)
 //   origin           quién dio la orden: `copiloto` (una persona) o `bot` (CopilotBot). Desde el
 //                    formato 3; un solo archivo por pasada lleva las dos clases de fila.
-// El formato 2 es el mismo sin la columna `origin` (el bot escribía otro archivo,
-// `-notas-bot.csv`). `origin` va al final, detrás de `erased`: el 3 es el 2 con una columna más, y
+// El formato 2 es el mismo sin la columna `origin` (el bot escribía en un archivo aparte, que ya
+// no existe). `origin` va al final, detrás de `erased`: el 3 es el 2 con una columna más, y
 // un lector del 2 por nombre o por posición lee el 3. Un archivo del 2 es todo de personas.
 inline constexpr int kNotesLogFormatVersion = 3;
 
