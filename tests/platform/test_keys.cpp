@@ -8,10 +8,12 @@
 #include "platform/keys.h"
 #include "platform/ui_text.h"
 #include "platform/window_keys.h"
+#include "sim/drivetrain.h"
 
 #include <doctest/doctest.h>
 
 #include <array>
+#include <cmath>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -160,7 +162,9 @@ TEST_CASE("keys: every label and text is drawable with the default font") {
     for (const KeyBinding& b : key_table()) {
         INFO(b.text);
         CHECK(in_default_font(binding_label_doc(b)));
-        CHECK(in_default_font(binding_label_short(b)));
+        for (int f = 0; f < kPadFamilyCount; ++f) {
+            CHECK(in_default_font(binding_label_short(b, static_cast<PadFamily>(f))));
+        }
         CHECK(in_default_font(b.text));
         CHECK(in_default_font(b.detail));
     }
@@ -297,4 +301,112 @@ TEST_CASE("keys: in the stage mode G, M, U and Y do not work, and K works in all
     CHECK(action_valid_in(action(DriveAction::Reset), kContextStage));
     CHECK(action_valid_in(action(ScreenAction::Graphs), kContextStage));
     CHECK(action_valid_in(action(WorldAction::ResetWorld), kContextStage));
+}
+
+TEST_CASE("keys: every pad control has its name in the three families") {
+    using namespace rally::platform;
+    struct Expected {
+        PadControl control;
+        const char* xbox;
+        const char* playstation;
+        const char* switch_pro;
+    };
+    const std::array<Expected, 13> expected = {{
+        {PadControl::FaceSouth, "A", "Cruz", "B"},
+        {PadControl::FaceEast, "B", "Círculo", "A"},
+        {PadControl::FaceWest, "X", "Cuadrado", "Y"},
+        {PadControl::FaceNorth, "Y", "Triángulo", "X"},
+        {PadControl::LeftShoulder, "LB", "L1", "L"},
+        {PadControl::RightShoulder, "RB", "R1", "R"},
+        {PadControl::LeftTrigger, "LT", "L2", "ZL"},
+        {PadControl::RightTrigger, "RT", "R2", "ZR"},
+        {PadControl::Back, "View", "Share/Create", "-"},
+        {PadControl::Start, "Menu", "Options", "+"},
+        {PadControl::LeftStickPress, "LS", "L3", "LS"},
+        {PadControl::RightStickPress, "RS", "R3", "RS"},
+        {PadControl::Shoulders, "LB/RB", "L1/R1", "L/R"},
+    }};
+    for (const Expected& e : expected) {
+        CHECK(pad_text_short(e.control, PadFamily::Xbox) == e.xbox);
+        CHECK(pad_text_short(e.control, PadFamily::PlayStation) == e.playstation);
+        CHECK(pad_text_short(e.control, PadFamily::Switch) == e.switch_pro);
+        // El documento lleva los tres (Back y Start añaden el modelo: «View (Back en el 360)»).
+        const std::string doc = pad_text_doc(e.control);
+        CHECK(doc.find(std::string(e.xbox)) != std::string::npos);
+        CHECK(doc.find(std::string(e.playstation)) != std::string::npos);
+        CHECK(doc.find("Xbox") != std::string::npos);
+        CHECK(doc.find("PlayStation") != std::string::npos);
+        CHECK(doc.find("Switch Pro") != std::string::npos);
+    }
+    // Back y Start según el modelo.
+    CHECK(pad_text_short(PadControl::Back, PadFamily::Xbox, "xbox360") == "Back");
+    CHECK(pad_text_short(PadControl::Back, PadFamily::Xbox, "xboxone") == "View");
+    CHECK(pad_text_short(PadControl::Back, PadFamily::PlayStation, "ps3") == "Select");
+    CHECK(pad_text_short(PadControl::Back, PadFamily::PlayStation, "ps4") == "Share");
+    CHECK(pad_text_short(PadControl::Back, PadFamily::PlayStation, "ps5") == "Create");
+    CHECK(pad_text_short(PadControl::Start, PadFamily::Xbox, "xbox360") == "Start");
+    CHECK(pad_text_short(PadControl::Start, PadFamily::PlayStation, "ps3") == "Start");
+    CHECK(pad_text_short(PadControl::Start, PadFamily::PlayStation, "ps5") == "Options");
+    CHECK(pad_text_short(PadControl::Start, PadFamily::Xbox, "xboxone") == "Menu");
+    CHECK(pad_text_short(PadControl::Back, PadFamily::Switch, "switchpro") == "-");
+    // Todo control de la tabla con mando tiene nombre no vacío y dibujable en las tres familias y
+    // en cada modelo.
+    int with_pad = 0;
+    for (const KeyBinding& b : key_table()) {
+        if (b.pad == PadControl::None) {
+            continue;
+        }
+        ++with_pad;
+        INFO(b.text);
+        for (int f = 0; f < kPadFamilyCount; ++f) {
+            const std::string_view name = pad_text_short(b.pad, static_cast<PadFamily>(f));
+            CHECK_FALSE(name.empty());
+            CHECK(in_default_font(name));
+            for (const char* type : {"xbox360", "xboxone", "ps3", "ps4", "ps5", "switchpro"}) {
+                CHECK(in_default_font(pad_text_short(b.pad, static_cast<PadFamily>(f), type)));
+            }
+        }
+        CHECK_FALSE(pad_text_doc(b.pad).empty());
+        CHECK(in_default_font(pad_text_doc(b.pad)));
+    }
+    CHECK(with_pad > 10);
+    CHECK(count_key_conflicts(key_table()) == 0);
+}
+
+TEST_CASE("keys: the family comes from the twelve SDL gamepad types") {
+    using namespace rally::platform;
+    CHECK(pad_family_from_type(nullptr) == PadFamily::Xbox);
+    for (const char* type :
+         {"unknown", "standard", "xbox360", "xboxone", "gamecube", "desconocido"}) {
+        CHECK(pad_family_from_type(type) == PadFamily::Xbox);
+    }
+    for (const char* type : {"ps3", "ps4", "ps5"}) {
+        CHECK(pad_family_from_type(type) == PadFamily::PlayStation);
+    }
+    for (const char* type : {"switchpro", "joyconleft", "joyconright", "joyconpair"}) {
+        CHECK(pad_family_from_type(type) == PadFamily::Switch);
+    }
+}
+
+TEST_CASE("keys: the help shows the buttons of the active family and Xbox without a pad") {
+    using namespace rally::platform;
+    const ActionRef down = action(DriveAction::ShiftDown);
+    int found = 0;
+    for (const KeyBinding& b : key_table()) {
+        if (b.table != down.table || b.action != down.index) {
+            continue;
+        }
+        ++found;
+        CHECK(binding_label_short(b) == "Q · LB");
+        CHECK(binding_label_short(b, PadFamily::Xbox) == "Q · LB");
+        CHECK(binding_label_short(b, PadFamily::PlayStation) == "Q · L1");
+        CHECK(binding_label_short(b, PadFamily::Switch) == "Q · L");
+        // El umbral del texto es el de la caja (kReverseEngageSpeed), no una cifra copiada.
+        const std::string threshold =
+            std::to_string(std::lround(rally::sim::kReverseEngageSpeed * 3.6f)) + " km/h";
+        const std::string detail = b.detail;
+        CHECK(detail.find("menos de " + threshold) != std::string::npos);
+        CHECK(detail.find("por debajo de " + threshold) != std::string::npos);
+    }
+    CHECK(found == 1);
 }

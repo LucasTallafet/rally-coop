@@ -102,3 +102,79 @@ TEST_CASE("cockpit: the interior is a few hundred triangles") {
         }
     }
 }
+
+TEST_CASE("cockpit: the neutral warning needs N, more than 5 km/h and the throttle") {
+    using namespace rally::platform;
+    const double kmh = 1.0 / 3.6;
+    CHECK(neutral_warning(0, 6.0 * kmh, 0.5f, false));
+    CHECK_FALSE(neutral_warning(0, 5.0 * kmh, 0.5f, false)); // «>» estricto
+    CHECK_FALSE(neutral_warning(0, 4.0 * kmh, 1.0f, false));
+    CHECK_FALSE(neutral_warning(0, 60.0 * kmh, 0.0f, false)); // sin gas
+    CHECK_FALSE(neutral_warning(0, 60.0 * kmh, kNeutralWarnThrottle, false));
+    CHECK_FALSE(neutral_warning(0, 20.0 * kmh, 1.0f, true)); // cambiando de marcha
+    for (const int gear : {-1, 1, 2, 5}) {
+        CHECK_FALSE(neutral_warning(gear, 60.0 * kmh, 1.0f, false));
+    }
+}
+
+TEST_CASE("cockpit: the neutral blink runs at 4 Hz in sim steps, starts lit and rests lit") {
+    using namespace rally::platform;
+    static_assert(kNeutralBlinkHalfPeriodSteps * 2 * 4 == 240, "4 Hz a 240 pasos por segundo");
+    NeutralBlink b;
+    CHECK(b.visible(false, 1000, false)); // sin aviso: encendida
+    CHECK(b.visible(true, 1000, false));  // empieza encendida
+    CHECK(b.visible(true, 1029, false));
+    CHECK_FALSE(b.visible(true, 1030, false));
+    CHECK_FALSE(b.visible(true, 1059, false));
+    CHECK(b.visible(true, 1060, false)); // periodo de 60 pasos = 0,25 s
+    int on = 0;
+    for (int i = 0; i < 240; ++i) {
+        on += b.visible(true, 1000 + i, false) ? 1 : 0;
+    }
+    CHECK(on == 120); // la mitad del tiempo, exacta
+    CHECK_FALSE(b.visible(true, 1030, false));
+    CHECK(b.visible(true, 1030, true)); // en pausa, encendida
+    CHECK(b.visible(false, 1100, false));
+    CHECK(b.visible(true, 5000, false)); // un aviso nuevo empieza encendido
+    CHECK_FALSE(b.visible(true, 5030, false));
+    b.reset(); // recolocar o mundo nuevo: vuelve a empezar
+    CHECK(b.visible(true, 5031, false));
+    // Mismo resultado a cualquier ritmo de fotogramas: solo depende del paso.
+    NeutralBlink x;
+    NeutralBlink y;
+    for (int step = 0; step < 600; ++step) {
+        const bool vx = x.visible(true, step, false);
+        if (step % 8 == 0) { // el otro solo mira 1 de cada 8
+            CHECK(y.visible(true, step, false) == vx);
+        }
+    }
+}
+
+TEST_CASE("cockpit: a hidden gear lights no segment of the gear display") {
+    const rally::sim::CarData& car = car_205();
+    const auto lit = [&car](bool visible) {
+        std::vector<rally::platform::CockpitTri> tris;
+        rally::platform::CockpitDisplay display;
+        display.gear = 0; // N
+        display.gear_visible = visible;
+        display.rpm_fraction = 0.0f;
+        display.boost_fraction = 0.0f;
+        rally::platform::append_display(tris, car, display);
+        int count = 0;
+        for (const rally::platform::CockpitTri& t : tris) {
+            count += t.color.r == 255 && t.color.g == 170 && t.color.b == 40 ? 1 : 0;
+        }
+        return count;
+    };
+    CHECK(lit(true) > 0);
+    CHECK(lit(false) == 0);
+    // Apagar es cambiar de color: los mismos triángulos.
+    const auto count = [&car](bool visible) {
+        std::vector<rally::platform::CockpitTri> tris;
+        rally::platform::CockpitDisplay display;
+        display.gear_visible = visible;
+        rally::platform::append_display(tris, car, display);
+        return tris.size();
+    };
+    CHECK(count(true) == count(false));
+}

@@ -57,6 +57,7 @@ void DemoDriverFeel::on_world_rebuilt(DemoContext& ctx) {
     cockpit_ = build_cockpit(ctx.car);
     previous_steer_ = 0.0f;
     current_steer_ = 0.0f;
+    neutral_blink_.reset();
     panel_.reset(); // los contadores de pitidos vuelven a 0 con la generación nueva del audio
     ++audio_generation_;
     rebuilt_ = true;
@@ -130,6 +131,11 @@ void DemoDriverFeel::draw_3d(DemoContext& ctx, const DemoFrame& frame) {
     display.red_fraction = car.upshift_full / car.limiter_speed;
     display.turbo = car.boost_max > 0.0f;
     display.boost_fraction = display.turbo ? t.boost / car.boost_max : 0.0f;
+    // Aviso de la N con el coche en marcha y el gas pisado (con --golden, siempre encendida).
+    display.gear_visible =
+        ctx.golden != nullptr ||
+        neutral_blink_.visible(neutral_warning(t.gear, t.speed, t.throttle, t.shifting), t.step,
+                               ctx.paused);
     append_display(cockpit_frame_, car, display);
     // Panel de notas, a la izquierda del volante: solo en el tramo (donde hay cola de notas).
     if (ctx.mode.stage && ctx.note_queue != nullptr) {

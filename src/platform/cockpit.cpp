@@ -177,7 +177,7 @@ void append_display(std::vector<CockpitTri>& out, const sim::CarData& car,
         0b1100110, // 4
         0b1101101, // 5
     };
-    const std::uint8_t mask = kDigits[static_cast<std::size_t>(d.gear + 1)];
+    const std::uint8_t mask = d.gear_visible ? kDigits[static_cast<std::size_t>(d.gear + 1)] : 0;
     const double dh = 0.8 * hh; // media altura del dígito
     const double dw = 0.45 * dh;
     const double cx = -hw + 0.18 * k.display_width;
@@ -220,6 +220,23 @@ void append_display(std::vector<CockpitTri>& out, const sim::CarData& car,
     if (d.turbo) {
         fill(-0.08 * k.display_height - bar, d.boost_fraction, 1.0, kBoost);
     }
+}
+
+bool neutral_warning(int gear, double speed_mps, float throttle, bool shifting) {
+    return gear == 0 && !shifting && speed_mps > kNeutralWarnSpeed &&
+           throttle > kNeutralWarnThrottle;
+}
+
+bool NeutralBlink::visible(bool warning, std::int64_t step, bool paused) {
+    if (!warning || paused) {
+        active_ = false;
+        return true;
+    }
+    if (!active_ || step < since_step_) {
+        active_ = true;
+        since_step_ = step;
+    }
+    return ((step - since_step_) / kNeutralBlinkHalfPeriodSteps) % 2 == 0;
 }
 
 ScreenFraction project_from_eye(double ahead, double right, double up, double fovy, double aspect) {

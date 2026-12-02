@@ -2,6 +2,7 @@
 
 #include "platform/debug_panel.h"
 #include "platform/demo_part.h"
+#include "platform/keys.h"
 #include "platform/telemetry_history.h"
 
 namespace rally::platform {
@@ -25,7 +26,7 @@ private:
     void draw_action_ring(DemoContext& ctx, const DemoFrame& frame);
     void draw_ring(DemoContext& ctx, float fraction, const std::string& label);
     void draw_indicator(DemoContext& ctx, const DemoFrame& frame);
-    void draw_help(DemoContext& ctx);
+    void draw_help(DemoContext& ctx, PadFamily family, const char* type);
     void draw_debug(DemoContext& ctx, const DemoFrame& frame);
 
     int help_page_ = -1; // H: página de la ayuda de teclas (-1 oculta)

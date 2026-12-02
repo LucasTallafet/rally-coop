@@ -227,89 +227,148 @@ std::string keys_text(const KeyBinding& binding, bool short_labels) {
     return text;
 }
 
-std::string_view pad_text_doc(PadControl pad) {
-    switch (pad) {
-    case PadControl::LeftStickX:
-        return "stick izquierdo";
-    case PadControl::RightStick:
-        return "stick derecho";
-    case PadControl::RightTrigger:
-        return "gatillo derecho";
-    case PadControl::LeftTrigger:
-        return "gatillo izquierdo";
-    case PadControl::FaceSouth:
-        return "botón de abajo de la cara derecha (A Xbox, Cruz PlayStation, B Nintendo)";
-    case PadControl::FaceNorth:
-        return "botón de arriba de la cara derecha (Y Xbox, Triángulo PlayStation, X Nintendo)";
-    case PadControl::LeftShoulder:
-        return "hombro izquierdo (LB, L1, L)";
-    case PadControl::RightShoulder:
-        return "hombro derecho (RB, R1, R)";
-    case PadControl::DPadVertical:
-        return "cruceta arriba / abajo";
-    case PadControl::Shoulders:
-        return "hombros izquierdo y derecho (LB / RB, L1 / R1, L / R)";
-    case PadControl::DPadHorizontal:
-        return "cruceta izquierda / derecha";
-    case PadControl::FaceWest:
-        return "botón de la izquierda de la cara derecha (X Xbox, Cuadrado PlayStation, Y "
-               "Nintendo)";
-    case PadControl::Back:
-        return "Back (Xbox), Share (PlayStation), - (Nintendo)";
-    case PadControl::FaceEast:
-        return "botón de la derecha de la cara derecha (B Xbox, Círculo PlayStation, A Nintendo)";
-    case PadControl::Start:
-        return "Start (Xbox), Options (PlayStation), + (Nintendo)";
-    case PadControl::LeftStickPress:
-        return "pulsar el stick izquierdo (L3)";
-    case PadControl::RightStickPress:
-        return "pulsar el stick derecho (R3)";
-    case PadControl::None:
-        break;
+namespace {
+
+// Cómo se llama y se explica cada control del mando. `names`: el nombre del botón en Xbox,
+// PlayStation y Switch Pro (en la ayuda; en el documento, los tres); vacío en los controles que se
+// llaman igual en las tres familias, que enseñan `same`. Etiquetas en Latin-1 (la fuente de
+// raylib).
+struct PadNames {
+    PadControl control;
+    const char* doc; // qué es, en el documento
+    const char*
+        same; // si no cambia de nombre: lo que se enseña en el documento (en la ayuda, corto)
+    std::array<const char*, kPadFamilyCount> names;
+    // Los nombres del documento si añaden algo a los de la ayuda (el modelo); si no, nullptr.
+    std::array<const char*, kPadFamilyCount> doc_names{};
+};
+
+constexpr std::array<PadNames, 17> kPadNames = {{
+    {PadControl::LeftStickX, "", "stick izquierdo", {}},
+    {PadControl::RightStick, "", "stick derecho", {}},
+    {PadControl::RightTrigger, "gatillo derecho", "", {"RT", "R2", "ZR"}},
+    {PadControl::LeftTrigger, "gatillo izquierdo", "", {"LT", "L2", "ZL"}},
+    {PadControl::FaceSouth, "botón de abajo de la cara derecha", "", {"A", "Cruz", "B"}},
+    {PadControl::FaceNorth, "botón de arriba de la cara derecha", "", {"Y", "Triángulo", "X"}},
+    {PadControl::LeftShoulder, "hombro izquierdo", "", {"LB", "L1", "L"}},
+    {PadControl::RightShoulder, "hombro derecho", "", {"RB", "R1", "R"}},
+    {PadControl::DPadVertical, "", "cruceta arriba / abajo", {}},
+    {PadControl::Shoulders, "los dos hombros", "", {"LB/RB", "L1/R1", "L/R"}},
+    {PadControl::DPadHorizontal, "", "cruceta izquierda / derecha", {}},
+    {PadControl::FaceWest, "botón de la izquierda de la cara derecha", "", {"X", "Cuadrado", "Y"}},
+    {PadControl::Back,
+     "botón de atrás",
+     "",
+     {"View", "Share/Create", "-"},
+     {"View (Back en el 360)", "Share/Create (Select en el PS3)", "-"}},
+    {PadControl::FaceEast, "botón de la derecha de la cara derecha", "", {"B", "Círculo", "A"}},
+    {PadControl::Start,
+     "botón de inicio",
+     "",
+     {"Menu", "Options", "+"},
+     {"Menu (Start en el 360)", "Options (Start en el PS3)", "+"}},
+    {PadControl::LeftStickPress, "pulsar el stick izquierdo", "", {"LS", "L3", "LS"}},
+    {PadControl::RightStickPress, "pulsar el stick derecho", "", {"RS", "R3", "RS"}},
+}};
+
+const PadNames* find_pad_names(PadControl pad) {
+    for (const PadNames& n : kPadNames) {
+        if (n.control == pad) {
+            return &n;
+        }
+    }
+    return nullptr;
+}
+
+} // namespace
+
+PadFamily pad_family_from_type(const char* type) {
+    if (type == nullptr) {
+        return PadFamily::Xbox;
+    }
+    const std::string_view t(type);
+    if (t.starts_with("ps")) {
+        return PadFamily::PlayStation;
+    }
+    if (t.starts_with("switch") || t.starts_with("joycon")) {
+        return PadFamily::Switch;
+    }
+    return PadFamily::Xbox;
+}
+
+std::string_view pad_family_name(PadFamily family) {
+    switch (family) {
+    case PadFamily::Xbox:
+        return "Xbox";
+    case PadFamily::PlayStation:
+        return "PlayStation";
+    case PadFamily::Switch:
+        return "Switch Pro";
     }
     return "";
 }
 
-std::string_view pad_text_short(PadControl pad) {
+std::string pad_text_doc(PadControl pad) {
+    const PadNames* n = find_pad_names(pad);
+    if (n == nullptr) {
+        return "";
+    }
+    if (n->names[0] == nullptr) {
+        return n->same;
+    }
+    std::string text = n->doc;
+    text += " (";
+    for (int f = 0; f < kPadFamilyCount; ++f) {
+        if (f > 0) {
+            text += ", ";
+        }
+        const char* const doc_name = n->doc_names[static_cast<std::size_t>(f)];
+        text += doc_name != nullptr ? doc_name : n->names[static_cast<std::size_t>(f)];
+        text += ' ';
+        text += pad_family_name(static_cast<PadFamily>(f));
+    }
+    text += ')';
+    return text;
+}
+
+std::string_view pad_text_short(PadControl pad, PadFamily family, const char* type) {
+    const PadNames* n = find_pad_names(pad);
+    if (n == nullptr) {
+        return "";
+    }
+    if (type != nullptr && (pad == PadControl::Back || pad == PadControl::Start)) {
+        const std::string_view t(type);
+        const bool back = pad == PadControl::Back;
+        if (t == "xbox360") {
+            return back ? "Back" : "Start";
+        }
+        if (t == "ps3") {
+            return back ? "Select" : "Start";
+        }
+        if (t == "ps4") {
+            return back ? "Share" : "Options";
+        }
+        if (t == "ps5") {
+            return back ? "Create" : "Options";
+        }
+    }
+    if (n->names[0] != nullptr) {
+        return n->names[static_cast<std::size_t>(family)];
+    }
+    // Los que no cambian de nombre, en corto (la ayuda es estrecha).
     switch (pad) {
     case PadControl::LeftStickX:
         return "stick izq.";
     case PadControl::RightStick:
         return "stick der.";
-    case PadControl::RightTrigger:
-        return "gatillo der.";
-    case PadControl::LeftTrigger:
-        return "gatillo izq.";
-    case PadControl::FaceSouth:
-        return "abajo (A/Cruz/B)";
-    case PadControl::FaceNorth:
-        return "arriba (Y/Triángulo/X)";
-    case PadControl::LeftShoulder:
-        return "hombro izq.";
-    case PadControl::RightShoulder:
-        return "hombro der.";
     case PadControl::DPadVertical:
         return "cruceta";
-    case PadControl::Shoulders:
-        return "hombros";
     case PadControl::DPadHorizontal:
         return "cruceta izq./der.";
-    case PadControl::FaceWest:
-        return "izquierda (X/Cuadrado/Y)";
-    case PadControl::Back:
-        return "Back";
-    case PadControl::FaceEast:
-        return "derecha (B/Círculo/A)";
-    case PadControl::Start:
-        return "Start";
-    case PadControl::LeftStickPress:
-        return "L3";
-    case PadControl::RightStickPress:
-        return "R3";
-    case PadControl::None:
+    default:
         break;
     }
-    return "";
+    return n->same;
 }
 
 std::string binding_label_doc(const KeyBinding& binding) {
@@ -321,11 +380,11 @@ std::string binding_label_doc(const KeyBinding& binding) {
     return text;
 }
 
-std::string binding_label_short(const KeyBinding& binding) {
+std::string binding_label_short(const KeyBinding& binding, PadFamily family, const char* type) {
     std::string text = keys_text(binding, true);
     if (binding.pad != PadControl::None) {
         text += text.empty() ? "" : " · ";
-        text += pad_text_short(binding.pad);
+        text += pad_text_short(binding.pad, family, type);
     }
     return text;
 }

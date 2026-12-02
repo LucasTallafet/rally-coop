@@ -70,7 +70,7 @@ void icon(const game::NoteMark mark, int cx, int cy, float size, Color body) {
 
 void wheel(Overlay& overlay, Layer layer, const DialCircle& c, const WheelSpec& spec,
            const char* const* labels, int count, int side, bool open, int selected,
-           bool icons = false) {
+           bool icons = false, int flash_index = -1, float flash_alpha = 0.0f) {
     const float unit = static_cast<float>(std::max(1.0, overlay.metrics().scale));
     DrawCircle(c.cx, c.cy, static_cast<float>(c.r), kWheelBackground);
     DrawRing(vec(c.cx, c.cy), static_cast<float>(c.r) - unit, static_cast<float>(c.r), 0.0f, 360.0f,
@@ -80,6 +80,10 @@ void wheel(Overlay& overlay, Layer layer, const DialCircle& c, const WheelSpec& 
     for (int i = 0; i < count; ++i) {
         const bool chosen = open && i == selected;
         const DialPoint p = dial_item_point(c, spec, i, side, chosen ? 0.78f : 0.74f);
+        if (i == flash_index) {
+            // El destello de lo que se acaba de confirmar, detrás de la etiqueta para que se lea.
+            DrawCircle(p.x, p.y, 0.22f * static_cast<float>(c.r), Fade(kSelected, flash_alpha));
+        }
         if (chosen) {
             DrawLineEx(vec(c.cx, c.cy), vec(p.x, p.y), 2.0f * unit, kSelected);
         }
@@ -96,9 +100,13 @@ void wheel(Overlay& overlay, Layer layer, const DialCircle& c, const WheelSpec& 
 } // namespace
 
 void DialsDraw::draw(Overlay& overlay, const DialsGeometry& g, const DialsView& view,
-                     const net::NotesState& notes, double car_s) {
+                     const net::NotesState& notes, double car_s, double now_s) {
     const std::int64_t t0 = now_ns();
     const UiMetrics& m = overlay.metrics();
+    arrival_.observe(notes.generation, notes.revision,
+                     notes.last_result == game::NoteResult::Applied, notes.count, now_s);
+    const float arrival = static_cast<float>(arrival_.fraction(now_s));
+    const float flash_alpha = 0.85f * static_cast<float>(view.flash_fraction);
     overlay.panel(Layer::DialsLeft, kPanel);
     overlay.panel(Layer::DialsRight, kPanel);
 
@@ -119,6 +127,11 @@ void DialsDraw::draw(Overlay& overlay, const DialsGeometry& g, const DialsView& 
             const bool chosen = this_side && i == view.selected;
             const DialPoint p =
                 dial_item_point(g.main, kMainWheel, i, side, chosen ? 0.80f : 0.70f);
+            if (view.flash == DialKind::Main && i == view.flash_selected &&
+                (side < 0) == (view.flash_side == game::NoteSide::Left)) {
+                DrawCircle(p.x, p.y, 0.22f * static_cast<float>(g.main.r),
+                           Fade(kSelected, flash_alpha));
+            }
             if (chosen) {
                 DrawLineEx(vec(g.main.cx, g.main.cy), vec(p.x, p.y),
                            2.0f * static_cast<float>(std::max(1.0, m.scale)), kSelected);
@@ -143,6 +156,11 @@ void DialsDraw::draw(Overlay& overlay, const DialsGeometry& g, const DialsView& 
         last = "última: " + game::note_text(notes.last);
         last_color = kText;
     }
+    if (arrival > 0.0f) {
+        // La nota que acaba de entrar en la cola: la fila se enciende y se apaga.
+        DrawRectangle(g.last_line.x - 2, g.last_line.y - 1, g.last_line.w + 4, m.font + 2,
+                      Fade(kSelected, 0.55f * arrival));
+    }
     overlay.text_fit(Layer::DialsLeft, g.last_line.x, g.last_line.y, last, last_color);
     overlay.text_fit(Layer::DialsLeft, g.pending_line.x, g.pending_line.y,
                      "pendientes: " + std::to_string(net::notes_ahead(notes, car_s)), kText);
@@ -151,10 +169,12 @@ void DialsDraw::draw(Overlay& overlay, const DialsGeometry& g, const DialsView& 
     // contador de la distancia.
     overlay.text(Layer::DialsRight, g.secondary_title.x, g.secondary_title.y, "marcas", kDim);
     wheel(overlay, Layer::DialsRight, g.secondary, kSecondaryWheel, kSecondaryLabels,
-          kSecondaryCount, 1, view.open == DialKind::Secondary, view.selected);
+          kSecondaryCount, 1, view.open == DialKind::Secondary, view.selected, false,
+          view.flash == DialKind::Secondary ? view.flash_selected : -1, flash_alpha);
     overlay.text(Layer::DialsRight, g.hazard_title.x, g.hazard_title.y, "peligros", kDim);
     wheel(overlay, Layer::DialsRight, g.hazard, kRing8Wheel, nullptr, kHazardCount, 1,
-          view.open == DialKind::Hazard, view.selected, true);
+          view.open == DialKind::Hazard, view.selected, true,
+          view.flash == DialKind::Hazard ? view.flash_selected : -1, flash_alpha);
     overlay.text(Layer::DialsRight, g.distance_title.x, g.distance_title.y, "distancia", kDim);
     {
         const CounterGeometry& c = g.counter;
@@ -163,6 +183,10 @@ void DialsDraw::draw(Overlay& overlay, const DialsGeometry& g, const DialsView& 
         centered(overlay, Layer::DialsRight, c.display.x + c.display.w / 2,
                  c.display.y + c.display.h / 2, distance_label(view.counter_m),
                  open ? kSelected : kText, true);
+        if (view.flash == DialKind::Distance) {
+            DrawRectangle(c.display.x, c.display.y, c.display.w, c.display.h,
+                          Fade(kSelected, 0.6f * static_cast<float>(view.flash_fraction)));
+        }
         button(overlay, Layer::DialsRight, c.minus, "-", kButton, kText);
         button(overlay, Layer::DialsRight, c.plus, "+", kButton, kText);
         button(overlay, Layer::DialsRight, c.sing, "cantar", kButton, kStrong);

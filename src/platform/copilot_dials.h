@@ -119,6 +119,32 @@ struct DialsOutput {
     }
 };
 
+// Respuesta al confirmar (lote 9, ajustes-plataforma; Lucas: «echo en falta que, al pulsar los
+// botones, pueda ver una respuesta en pantalla»): la posición elegida del dial da un destello corto
+// y se apaga sola. Es el mismo con el mando, el teclado y el ratón (los tres llegan a update()).
+inline constexpr double kConfirmFlashS = 0.15; // s: de partida, se ajusta jugando
+
+// La fila de la última nota («última: …») se marca cuando entra una nota nueva en la cola del host
+// (lo que el host aplicó, no lo que se envió: la tablet no cuenta con la red). Solo mira la
+// revisión de la cola y cuántas notas hay: una nota nueva o un modificador la marcan; borrar, no.
+class ArrivalFlash {
+public:
+    // Una vez por fotograma con lo que manda el host. La primera observación solo recuerda, y una
+    // generación nueva (otro mundo: la cola vuelve a la revisión 0) también.
+    void observe(std::uint8_t generation, std::uint32_t revision, bool applied_last, int count,
+                 double now_s);
+    // 1 al entrar la nota, 0 a los kConfirmFlashS (y antes de que entre ninguna).
+    double fraction(double now_s) const;
+    void reset() { *this = ArrivalFlash(); }
+
+private:
+    bool seen_ = false;
+    std::uint8_t generation_ = 0;
+    std::uint32_t revision_ = 0;
+    int count_ = 0;
+    double start_s_ = -1.0e9;
+};
+
 // Lo que dibuja la pantalla.
 struct DialsView {
     DialKind open = DialKind::None;
@@ -126,6 +152,12 @@ struct DialsView {
     int selected = -1;                          // posición elegida del dial abierto
     int counter_m = kCounterStartM;
     double erase_progress = 0.0;
+    // El destello de lo que se acaba de confirmar: qué dial, la posición (−1 en la distancia, que
+    // enseña todo el contador), el lado del principal y cuánto queda (1 → 0).
+    DialKind flash = DialKind::None;
+    game::NoteSide flash_side = game::NoteSide::None;
+    int flash_selected = -1;
+    double flash_fraction = 0.0;
 };
 
 class CopilotDials {
@@ -147,9 +179,15 @@ public:
 private:
     void confirm(DialsOutput& out, double anchor_s, bool anchor_valid, bool attach_to_last);
 
+    void start_flash(DialKind kind, game::NoteSide side, int selected);
+
     DialKind open_ = DialKind::None;
     game::NoteSide side_ = game::NoteSide::None;
     int selected_ = -1;
+    DialKind flash_kind_ = DialKind::None;
+    game::NoteSide flash_side_ = game::NoteSide::None;
+    int flash_selected_ = -1;
+    double flash_left_s_ = 0.0;
     bool counter_stepped_ = false;
     DistanceCounter counter_;
     EraseButton erase_;

@@ -23,7 +23,10 @@ namespace rally::platform {
 // muestra hasta 15 Hz (a 20 Hz aún pasa el 53 % de la amplitud: se reduce, no se quita) y lo de
 // encima se doblaría (20 Hz se vería como 10 Hz).
 
-inline constexpr double kShakeIntensity = 1.0;
+// Lote 9 (ajustes-plataforma): la mitad de la ganancia de camara-sacudida (Lucas, prueba del lote
+// 8: «marea más que ayuda», la intensidad, «menos»), con el tope en ±1 cm y ±0,4°. Las ganancias de
+// debajo son las de antes por esta intensidad.
+inline constexpr double kShakeIntensity = 0.5;
 inline constexpr double kShakeHighpass = 4.0;   // Hz
 inline constexpr double kShakeLowpass = 16.0;   // Hz
 inline constexpr double kShakeInputClamp = 4.0; // g: recorte de la aceleración antes de filtrar
@@ -32,8 +35,8 @@ inline constexpr double kShakeInputClamp = 4.0; // g: recorte de la aceleración
 inline constexpr double kShakeGainUp = 0.0032 * kShakeIntensity;           // m/(m/s²)
 inline constexpr double kShakeGainPitch = 1.0 * kDegree * kShakeIntensity; // rad/(m/s)
 inline constexpr double kShakeGainRoll = 1.0 * kDegree * kShakeIntensity;  // rad/(m/s)
-inline constexpr double kShakeLimitUp = 0.015;                             // m
-inline constexpr double kShakeLimitAngle = 0.6 * kDegree;                  // rad
+inline constexpr double kShakeLimitUp = 0.010;                             // m
+inline constexpr double kShakeLimitAngle = 0.4 * kDegree;                  // rad
 
 struct ShakeInput {
     double up_accel = 0.0;    // m/s²: aceleración vertical de la carrocería (en bruto)

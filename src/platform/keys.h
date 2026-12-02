@@ -131,6 +131,17 @@ enum class PadControl : std::uint8_t {
     RightStickPress, // pulsar el stick derecho (R3)
 };
 
+// La familia de mando cuyos nombres de botón se enseñan (lote 9, ajustes-plataforma): Xbox (A, B,
+// X, Y, LB, RB, LT, RT, View, Menu, LS, RS), PlayStation (Cruz, Círculo, Cuadrado, Triángulo, L1,
+// R1, L2, R2, Share/Create, Options, L3, R3) o Switch Pro (B, A, Y, X, L, R, ZL, ZR, -, +, LS, RS).
+// La del mando activo de cada papel; sin mando, Xbox.
+enum class PadFamily : std::uint8_t { Xbox, PlayStation, Switch };
+inline constexpr int kPadFamilyCount = 3;
+// Familia de un tipo de SDL_GetGamepadStringForType («ps4», «ps5», «switchpro», «xboxone»...);
+// nullptr o un tipo que no se reconoce: Xbox.
+PadFamily pad_family_from_type(const char* type);
+std::string_view pad_family_name(PadFamily family);
+
 // Una tecla de una tabla, sin Alt o con él.
 constexpr KeyChord chord(Key key, bool alt = false) { return KeyChord{key, alt}; }
 
@@ -248,12 +259,19 @@ int count_key_conflicts(std::span<const KeyBinding> table);
 
 // Etiquetas de una fila: "A/D o Izquierda/Derecha", "F11 o Alt+Intro"... (short: las cortas).
 std::string keys_text(const KeyBinding& binding, bool short_labels = false);
-// Mando: en el documento, completo; en la ayuda, corto.
-std::string_view pad_text_doc(PadControl pad);
-std::string_view pad_text_short(PadControl pad);
+// Mando: en el documento, la descripción y los nombres de las tres familias; en la ayuda, solo el
+// nombre del botón en la familia dada (los controles que no cambian de nombre, como la cruceta, dan
+// el mismo en las tres). Back y Start se llaman distinto según el modelo y no solo la familia:
+// Back/Start en el Xbox 360, View/Menu en el Xbox One, Select/Start en el PS3, Share/Options en el
+// PS4 y Create/Options en el PS5. `type` es el de SDL_GetGamepadStringForType; nullptr: el nombre
+// de la familia.
+std::string pad_text_doc(PadControl pad);
+std::string_view pad_text_short(PadControl pad, PadFamily family = PadFamily::Xbox,
+                                const char* type = nullptr);
 // "teclas · mando" (sin mando, solo las teclas).
 std::string binding_label_doc(const KeyBinding& binding);
-std::string binding_label_short(const KeyBinding& binding);
+std::string binding_label_short(const KeyBinding& binding, PadFamily family = PadFamily::Xbox,
+                                const char* type = nullptr);
 
 // Tablas de docs/teclas.md, una por bloque con teclas, en el orden de la tabla.
 std::string keys_markdown(std::span<const KeyBinding> table);

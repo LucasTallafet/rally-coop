@@ -376,7 +376,12 @@ HelpGrid help_grid(std::span<const KeyBinding> table, const UiMetrics& m, int ma
     grid.column_gap = m.font * 3 / 2;
     int text_width_max = 0;
     for (const KeyBinding& b : table) {
-        grid.key_width = std::max(grid.key_width, text_width(binding_label_short(b), m.font));
+        // El ancho cabe en las tres familias: la ayuda no cambia de sitio al cambiar de mando.
+        for (int f = 0; f < kPadFamilyCount; ++f) {
+            grid.key_width =
+                std::max(grid.key_width,
+                         text_width(binding_label_short(b, static_cast<PadFamily>(f)), m.font));
+        }
         text_width_max = std::max(text_width_max, text_width(b.text, m.font));
     }
     grid.text_x = grid.key_width + help_text_gap(m);

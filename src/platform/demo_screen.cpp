@@ -115,7 +115,10 @@ void DemoScreen::draw_2d(DemoContext& ctx, const DemoFrame& frame) {
     // La ayuda ocupa el sitio de los paneles de arriba: mientras se ve, no se dibujan
     // (screen_layout, layers_exclusive). Siguen encendidos y vuelven al cerrarla.
     if (help_page_ >= 0) {
-        draw_help(ctx);
+        // Los nombres de los botones, los de la familia del mando activo (con --golden, los de
+        // Xbox).
+        const char* type = ctx.golden != nullptr ? nullptr : frame.driver.gamepads().active_type();
+        draw_help(ctx, pad_family_from_type(type), type);
     } else {
         if (debug_.visible()) {
             draw_debug(ctx, frame);
@@ -249,7 +252,7 @@ void DemoScreen::draw_indicator(DemoContext& ctx, const DemoFrame& frame) {
     ctx.overlay.text(Layer::Indicator, r.x, r.y, text, kStrong, true);
 }
 
-void DemoScreen::draw_help(DemoContext& ctx) {
+void DemoScreen::draw_help(DemoContext& ctx, PadFamily family, const char* type) {
     // Encabezados de bloque en el color de los títulos; las teclas que no valen en el contexto
     // actual, en gris.
     const ScreenLayout& layout = ctx.overlay.layout();
@@ -274,7 +277,7 @@ void DemoScreen::draw_help(DemoContext& ctx) {
         }
         const KeyBinding& b = table[static_cast<std::size_t>(cell.binding)];
         const Color color = (b.contexts & context) != 0 ? kText : kUnavailable;
-        ctx.overlay.text(Layer::Help, x, y, binding_label_short(b), color);
+        ctx.overlay.text(Layer::Help, x, y, binding_label_short(b, family, type), color);
         ctx.overlay.text(Layer::Help, x + grid.text_x, y, b.text, color);
     }
 }
