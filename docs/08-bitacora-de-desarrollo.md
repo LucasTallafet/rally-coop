@@ -175,6 +175,8 @@ Evolución de los tests: 14 → 28 → 39 → 42 → 63 → 82 → 92.
 
 **Lote 9, `ajustes-plataforma`.** La sacudida se bajó a la mitad por la prueba del lote 8 (`05`, 2026-11-27); no se cortó ninguna banda porque el carril no puede medir qué marea. La «N» parpadeante avisa de que bajar en 1.ª rodando deja la caja en N (diagnóstico del manejo); la regla se cambia en la 2.10.
 
+**Lote 9, `mallas-ram`.** Soltar las copias de CPU de las mallas del tramo ahorra unos 120 MB en `sierra` y unos 480 MB en 30 km. Se sube desde nuestros búferes sin copiar en lugar de copiar y liberar. Los índices se quedan; se descartó un puntero de pega de 2 bytes porque depende de detalles internos de raylib. Las mallas de la zona de pruebas y del bosque no se tocan.
+
 ---
 
 ## 5. Problemas esperados y soluciones propuestas
