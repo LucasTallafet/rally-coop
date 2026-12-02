@@ -33,8 +33,8 @@ namespace rally::io {
 //   peligro quita 1)
 //   origin           quién dio la orden: `copiloto` (una persona) o `bot` (CopilotBot). Desde el
 //                    formato 3; un solo archivo por pasada lleva las dos clases de fila.
-// El formato 2 es el mismo sin la columna `origin` (el bot escribía otro archivo,
-// `-notas-bot.csv`). `origin` va al final, detrás de `erased`: el 3 es el 2 con una columna más, y
+// El formato 2 es el mismo sin la columna `origin` (el bot escribía en un archivo aparte, que ya
+// no existe). `origin` va al final, detrás de `erased`: el 3 es el 2 con una columna más, y
 // un lector del 2 por nombre o por posición lee el 3. Un archivo del 2 es todo de personas.
 inline constexpr int kNotesLogFormatVersion = 3;
 
@@ -59,10 +59,10 @@ public:
 
     bool open(const std::string& path, std::string_view header, std::string& error);
     bool is_open() const { return file_.is_open(); }
-    // `origin` por defecto Copilot solo hasta que plataforma pase el origen; luego se quita.
+    // `origin` es obligatorio: quien llama dice si la orden viene de una persona o del bot.
     void append(std::uint64_t step, double car_s, const game::NoteOrder& order,
                 const game::NoteApplied& applied, const std::vector<game::DirectionChange>& changes,
-                NoteOrigin origin = NoteOrigin::Copilot);
+                NoteOrigin origin);
     bool close(std::string& error);
     int rows() const { return rows_; }
 
