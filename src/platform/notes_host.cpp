@@ -6,22 +6,6 @@
 
 namespace rally::platform {
 
-namespace {
-
-// «…-notas.csv» pasa a «…-notas-bot.csv»; si no acaba así, se añade «-bot» antes de la extensión.
-std::string bot_log_name(const std::string& path) {
-    const std::string suffix = "-notas.csv";
-    if (path.size() >= suffix.size() &&
-        path.compare(path.size() - suffix.size(), suffix.size(), suffix) == 0) {
-        return path.substr(0, path.size() - suffix.size()) + "-notas-bot.csv";
-    }
-    const std::size_t dot = path.find_last_of('.');
-    return dot == std::string::npos ? path + "-bot"
-                                    : path.substr(0, dot) + "-bot" + path.substr(dot);
-}
-
-} // namespace
-
 void NotesSession::start_stage(double stage_length, std::vector<game::DirectionChange> changes,
                                std::string stage_name, std::string log_path) {
     close();
@@ -29,7 +13,6 @@ void NotesSession::start_stage(double stage_length, std::vector<game::DirectionC
     changes_ = std::move(changes);
     stage_name_ = std::move(stage_name);
     log_path_ = std::move(log_path);
-    bot_log_path_ = bot_log_name(log_path_);
     stage_ = true;
     // Mundo nuevo: el bot del anterior se tira; attach_bot crea el de este tramo.
     bot_.reset();
@@ -71,20 +54,17 @@ void NotesSession::apply_person_order(const game::NoteOrder& order, std::uint64_
         open_log();
     }
     if (log_.is_open()) {
-        log_.append(step, car_s, order, result, changes_);
+        log_.append(step, car_s, order, result, changes_, io::NoteOrigin::Copilot);
     }
 }
 
 void NotesSession::apply_bot_order(const game::NoteOrder& order, std::uint64_t step, double car_s) {
     const game::NoteApplied result = queue_.apply(order, car_s);
-    if (!bot_log_.is_open() && error_.empty()) {
-        std::string error;
-        if (!bot_log_.open(bot_log_path_, io::notes_log_header(stage_name_), error)) {
-            error_ = "registro de notas del bot: " + error;
-        }
+    if (!log_.is_open() && error_.empty()) {
+        open_log();
     }
-    if (bot_log_.is_open()) {
-        bot_log_.append(step, car_s, order, result, changes_);
+    if (log_.is_open()) {
+        log_.append(step, car_s, order, result, changes_, io::NoteOrigin::Bot);
     }
     if (trace_ != nullptr) {
         trace_->push_back({step, car_s, order});
@@ -180,6 +160,13 @@ int NotesSession::pump(net::Host& host, std::uint64_t step, double car_s) {
     int applied = 0;
     if (stage_) {
         resolve_bot_state(host.copilot_connected(), step, car_s, true);
+        // Lo que el bot cantó antes (pasos k <= step) va antes que las órdenes de la persona y los
+        // vaciados de este fotograma (paso `step`): el paso del registro no decrece al alternar
+        // orígenes. Con un copiloto recién llegado el buzón ya está vacío; al apagarse el bot o
+        // pasar a activo, `resolve_bot_state` lo vacía más abajo, como antes.
+        if (bot_active() && bot_was_active_) {
+            deliver_mailbox();
+        }
     }
     game::NoteOrder order;
     while (host.take_note_order(order)) {
@@ -191,7 +178,6 @@ int NotesSession::pump(net::Host& host, std::uint64_t step, double car_s) {
     }
     if (stage_) {
         resolve_bot_state(copilot_present_, step, car_s, false);
-        deliver_mailbox();
     }
     host.publish_notes(queue_);
     return applied;
@@ -203,9 +189,6 @@ void NotesSession::close() {
     std::string error;
     if (log_.is_open() && !log_.close(error)) {
         error_ = "registro de notas: " + error;
-    }
-    if (bot_log_.is_open() && !bot_log_.close(error)) {
-        error_ = "registro de notas del bot: " + error;
     }
 }
 

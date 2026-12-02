@@ -72,7 +72,7 @@ El test `keys: docs/teclas.md matches the generated table` comprueba que coincid
 | I | Interpolación |
 | N | Ajuste del dt al refresco |
 | 6 | Sonido del deslizamiento: nuevo / el de la 2.7: A/B del sonido de la rueda que desliza o va bloqueada; empieza siempre en el nuevo; no se guarda en ajustes.txt ni va en la grabación |
-| F | Copiloto bot de las notas: sí / no: solo en el modo tramo: canta las notas del tramo a partir de su geometría, por el mismo camino que un copiloto (rally.exe --bot-copiloto lo enciende al arrancar); al encenderlo se vacía la cola; con un copiloto conectado no canta y la pantalla lo dice; las notas quedan en la carpeta grabaciones, con el nombre de la partida y -notas-bot.csv; no se guarda en ajustes.txt |
+| F | Copiloto bot de las notas: sí / no: solo en el modo tramo: canta las notas del tramo a partir de su geometría, por el mismo camino que un copiloto (rally.exe --bot-copiloto lo enciende al arrancar); al encenderlo se vacía la cola; con un copiloto conectado no canta y la pantalla lo dice; las notas quedan en la carpeta grabaciones, en el registro de la partida (-notas.csv), junto a las de un copiloto: la columna origin dice si cada orden fue del bot o de una persona; no se guarda en ajustes.txt |
 
 **General**
 

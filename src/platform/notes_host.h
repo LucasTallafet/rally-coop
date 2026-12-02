@@ -26,7 +26,10 @@ namespace rally::platform {
 // así al encenderlo a media pasada no canta lo que ya pasó). Lo que cambia es su salida: llega a
 // la cola solo si está encendido y no hay un copiloto conectado. Sus órdenes pasan por un buzón de
 // tamaño fijo con su paso y su `s`, y `flush_bot` (una vez por fotograma) las aplica y registra
-// en un archivo aparte (`-notas-bot.csv`).
+// en el mismo registro que las de las personas: un solo archivo por pasada, y cada fila lleva en
+// `origin` quién la mandó (`copiloto` o `bot`). El paso del registro no decrece: las órdenes
+// cantadas del bot llevan el paso de su buzón; las de la persona y los vaciados del bot, el del
+// fotograma, y en `pump` el buzón se aplica antes que las de la persona.
 // Una orden registrada del bot, solo para los tests.
 struct BotApplied {
     std::uint64_t step = 0;
@@ -66,14 +69,15 @@ public:
     int flush_bot(std::uint64_t step, double car_s);
     // Para los tests: copia cada orden aplicada del bot (con su paso y su `s`) en `trace`.
     void set_bot_trace(std::vector<BotApplied>* trace) { trace_ = trace; }
-    bool bot_log_open() const { return bot_log_.is_open(); }
     // Cuántas notas ha empezado a cantar el bot, según el espejo (igual que CopilotBot::started()).
     std::size_t bot_started() const { return mirror_item_ + (mirror_order_ > 0 ? 1 : 0); }
-    // Aplica una orden como si la mandara una persona (la cola y el registro de la persona).
+    // Aplica una orden como si la mandara una persona (la cola y el registro, con origen
+    // `copiloto`).
     void apply_person_order(const game::NoteOrder& order, std::uint64_t step, double car_s);
 
-    // Una vez por fotograma, tras `host.service()`: aplica las órdenes recibidas, las registra,
-    // resuelve el bot (ver flush_bot) y publica el estado de las notas. `step`: pasos de la
+    // Una vez por fotograma, tras `host.service()`: aplica lo que el bot dejó en el buzón, aplica
+    // las órdenes recibidas, las registra, resuelve el bot (ver flush_bot) y publica el estado de
+    // las notas. `step`: pasos de la
     // simulación; `car_s`: `s` del coche (la de SimWorld::stage_run()). Devuelve cuántas órdenes se
     // aplicaron en este fotograma.
     int pump(net::Host& host, std::uint64_t step, double car_s);
@@ -103,8 +107,6 @@ private:
     int deliver_mailbox();
     game::NoteQueue queue_;
     io::NotesLog log_;
-    io::NotesLog bot_log_; // el del bot, aparte: un archivo nunca mezcla las dos fuentes
-    std::string bot_log_path_;
     std::optional<game::CopilotBot> bot_;
     // Espejo de la cuenta privada del bot: cuántas órdenes de la nota en curso ha mandado.
     std::size_t mirror_item_ = 0;
