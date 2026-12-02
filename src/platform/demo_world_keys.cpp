@@ -142,8 +142,9 @@ constexpr KeyBinding kRows[] = {
      "solo en el modo tramo: canta las notas del tramo a partir de su geometría, por el mismo "
      "camino que un copiloto (rally.exe --bot-copiloto lo enciende al arrancar); al encenderlo "
      "se vacía la cola; con un copiloto conectado no canta y la pantalla lo dice; las notas "
-     "quedan en la carpeta grabaciones, con el nombre de la partida y -notas-bot.csv; no se guarda "
-     "en ajustes.txt"},
+     "quedan en la carpeta grabaciones, en el registro de la partida (-notas.csv), junto a las "
+     "de un copiloto: la columna origin dice si cada orden fue del bot o de una persona; no se "
+     "guarda en ajustes.txt"},
 };
 
 } // namespace

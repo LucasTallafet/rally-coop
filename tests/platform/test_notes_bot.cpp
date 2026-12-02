@@ -11,6 +11,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <thread>
@@ -106,6 +107,34 @@ void check_none_behind(const std::vector<BotApplied>& v) {
     }
 }
 
+// Una fila del registro de notas: el paso (primera columna) y el origen (última).
+struct LogRow {
+    std::uint64_t step = 0;
+    std::string origin;
+    std::string order;
+};
+
+// Lee las filas de datos de un registro (sin cabecera ni BOM). Ningún campo lleva comas dentro.
+std::vector<LogRow> read_log_rows(const std::string& path) {
+    std::vector<LogRow> rows;
+    std::ifstream file(path, std::ios::binary);
+    std::string line;
+    while (std::getline(file, line)) {
+        if (line.empty() || line[0] == '#' || line.rfind("\xEF\xBB\xBF", 0) == 0 ||
+            line.rfind("step,", 0) == 0) {
+            continue;
+        }
+        LogRow row;
+        const std::size_t first = line.find(',');
+        const std::size_t second = line.find(',', first + 1);
+        row.step = std::stoull(line.substr(0, first));
+        row.order = line.substr(first + 1, second - first - 1);
+        row.origin = line.substr(line.rfind(',') + 1);
+        rows.push_back(row);
+    }
+    return rows;
+}
+
 } // namespace
 
 TEST_CASE("bot host: one order per frame at most") {
@@ -143,12 +172,17 @@ TEST_CASE("bot host: the queue and the log get what a lone bot sings, at the sam
             CHECK(got[i].order == want[i].order);
         }
         CHECK(session.bot_started() == plan_bot.plan().size());
-        CHECK(session.bot_log_open());
-        CHECK_FALSE(session.log_open()); // el de una persona no se abre
+        CHECK(session.log_open()); // el registro único de la pasada
         CHECK(session.queue().size() > 0);
         session.close();
-        CHECK(std::filesystem::exists(f.dir / "pasada-notas-bot.csv"));
-        CHECK_FALSE(std::filesystem::exists(f.dir / "pasada-notas.csv"));
+        CHECK(std::filesystem::exists(f.dir / "pasada-notas.csv"));
+        CHECK_FALSE(std::filesystem::exists(f.dir / "pasada-notas-bot.csv"));
+        // Un bot solo: todas las filas llevan origen bot.
+        const std::vector<LogRow> rows = read_log_rows(f.log_path);
+        REQUIRE(rows.size() == want.size());
+        for (const LogRow& row : rows) {
+            CHECK(row.origin == "bot");
+        }
     }
 }
 
@@ -175,7 +209,7 @@ TEST_CASE("bot host: switched off, the bot adds no orders but keeps its place") 
     run_session(session, f, 1, [](std::uint64_t) {});
     CHECK(got.empty());
     CHECK(session.queue().size() == 0);
-    CHECK_FALSE(session.bot_log_open());
+    CHECK_FALSE(session.log_open());  // apagado: no se abre ningún registro
     CHECK(session.bot_started() > 0); // corrió igual
 }
 
@@ -549,6 +583,167 @@ TEST_CASE("bot host: a bot switched off by hand does not come back when the copi
     const Visit during = run_visit(true, true);
     CHECK_FALSE(during.active_at_end);
     CHECK(during.all.size() == during.first_after);
+}
+
+namespace {
+
+// Un copiloto se conecta, recibe el mundo y se espera a que el host lo vea.
+std::unique_ptr<net::Copilot> connect_copilot(net::Host& host) {
+    auto copilot = std::make_unique<net::Copilot>();
+    std::string error;
+    REQUIRE_MESSAGE(copilot->connect("127.0.0.1", host.port(), error), error);
+    host.set_world("mundo", "coche", 1);
+    std::optional<net::WorldInfo> info;
+    REQUIRE(pump_until(host, *copilot, [&] {
+        if (!info) {
+            info = copilot->take_world();
+        }
+        return host.copilot_connected() && info.has_value();
+    }));
+    return copilot;
+}
+
+void wait_copilot_gone(net::Host& host) {
+    const auto begin = std::chrono::steady_clock::now();
+    while (host.copilot_connected() &&
+           std::chrono::steady_clock::now() - begin < std::chrono::seconds(10)) {
+        host.service();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    REQUIRE_FALSE(host.copilot_connected());
+}
+
+} // namespace
+
+TEST_CASE("bot host: one log holds the bot and a copilot, each row with its origin") {
+    Fixture f;
+    net::Host host;
+    std::string error;
+    REQUIRE_MESSAGE(host.start(0, error), error);
+    NotesSession session;
+    std::vector<BotApplied> trace;
+    session.set_bot_trace(&trace);
+    f.start(session);
+    session.set_bot_enabled(true);
+    const std::uint64_t n = script_steps(f.length());
+    const std::uint64_t third = n / 3;
+    std::uint64_t i = 0;
+    const auto drive = [&](std::uint64_t until) {
+        for (; i < until; ++i) {
+            session.bot_step(kStep0 + i, script_s(i), kSpeed);
+            if (i % 4 == 3) {
+                host.service();
+                session.pump(host, kStep0 + i, script_s(i));
+            }
+        }
+    };
+    drive(third); // el bot canta solo
+    REQUIRE(!trace.empty());
+
+    // Llega un copiloto: una fila vaciar del bot; después manda dos notas.
+    std::unique_ptr<net::Copilot> copilot = connect_copilot(host);
+    const std::uint64_t arrive = kStep0 + i;
+    session.pump(host, arrive, script_s(i));
+    REQUIRE(session.copilot_present());
+    CHECK(copilot->send_note_order(
+        game::corner_order(script_s(i) + 150.0, game::NoteGrade::G3, game::NoteSide::Left)));
+    CHECK(copilot->send_note_order(
+        game::corner_order(script_s(i) + 250.0, game::NoteGrade::G2, game::NoteSide::Right)));
+    int applied = 0;
+    REQUIRE(pump_until(host, *copilot, [&] {
+        applied += session.pump(host, arrive, script_s(i));
+        return applied == 2;
+    }));
+    drive(2 * third);
+
+    // Se va: otra fila vaciar del bot y el bot vuelve a cantar.
+    copilot.reset();
+    wait_copilot_gone(host);
+    drive(n);
+    session.flush_bot(kStep0 + n, script_s(n));
+    CHECK(session.bot_active());
+    const int rows_written = session.log_rows();
+    session.close();
+
+    CHECK(std::filesystem::exists(f.dir / "pasada-notas.csv"));
+    CHECK_FALSE(std::filesystem::exists(f.dir / "pasada-notas-bot.csv"));
+    const std::vector<LogRow> rows = read_log_rows(f.log_path);
+    CHECK(static_cast<int>(rows.size()) == rows_written);
+    REQUIRE(rows.size() == trace.size() + 2);
+    // Bloques de origen, en orden: bot (con su vaciado), copiloto, bot (con su vaciado).
+    std::vector<std::string> blocks;
+    int person_rows = 0;
+    for (const LogRow& row : rows) {
+        if (blocks.empty() || blocks.back() != row.origin) {
+            blocks.push_back(row.origin);
+        }
+        person_rows += row.origin == "copiloto" ? 1 : 0;
+    }
+    CHECK(blocks == std::vector<std::string>{"bot", "copiloto", "bot"});
+    CHECK(person_rows == 2);
+    // El paso no decrece nunca, y las filas del bot son las de la traza, en su orden.
+    std::size_t next_bot = 0;
+    for (std::size_t k = 0; k < rows.size(); ++k) {
+        if (k > 0) {
+            CHECK(rows[k].step >= rows[k - 1].step);
+        }
+        if (rows[k].origin == "bot") {
+            REQUIRE(next_bot < trace.size());
+            CHECK(rows[k].step == trace[next_bot].step);
+            ++next_bot;
+        } else {
+            CHECK(rows[k].step == arrive);
+        }
+    }
+    CHECK(next_bot == trace.size());
+}
+
+TEST_CASE("bot host: a copilot that comes and goes between two pumps does not drop the step") {
+    Fixture f;
+    const std::vector<BotApplied> want = reference_orders(f);
+    REQUIRE(!want.empty());
+    net::Host host;
+    std::string error;
+    REQUIRE_MESSAGE(host.start(0, error), error);
+    NotesSession session;
+    std::vector<BotApplied> trace;
+    session.set_bot_trace(&trace);
+    f.start(session);
+    session.set_bot_enabled(true);
+    session.flush_bot(kStep0, script_s(0)); // el bot pasa a activo
+    // El bot canta su primera orden (paso k) y se llega a N = k + 10 sin pasar por pump: la orden
+    // queda en el buzón.
+    const std::uint64_t k_index = want[0].step - kStep0;
+    const std::uint64_t now_index = k_index + 10;
+    for (std::uint64_t i = 0; i <= now_index; ++i) {
+        session.bot_step(kStep0 + i, script_s(i), kSpeed);
+    }
+    REQUIRE(trace.empty());
+    // Mientras, un copiloto se conecta, manda una nota y se va, todo entre dos pump: el host la
+    // guarda aunque ya no esté conectado.
+    {
+        std::unique_ptr<net::Copilot> copilot = connect_copilot(host);
+        CHECK(copilot->send_note_order(game::corner_order(
+            script_s(now_index) + 150.0, game::NoteGrade::G3, game::NoteSide::Left)));
+        int polls = 0;
+        pump_until(host, *copilot, [&] { return ++polls >= 100; });
+        copilot.reset();
+        wait_copilot_gone(host);
+    }
+    const std::uint64_t now = kStep0 + now_index;
+    CHECK(session.pump(host, now, script_s(now_index)) == 1);
+    session.close();
+
+    const std::vector<LogRow> rows = read_log_rows(f.log_path);
+    REQUIRE(rows.size() >= 2);
+    // La orden del bot (paso k) va antes que la de la persona (paso N): el paso no decrece.
+    CHECK(rows[0].origin == "bot");
+    CHECK(rows[0].step == want[0].step);
+    CHECK(rows[1].origin == "copiloto");
+    CHECK(rows[1].step == now);
+    for (std::size_t k = 1; k < rows.size(); ++k) {
+        CHECK(rows[k].step >= rows[k - 1].step);
+    }
 }
 
 TEST_CASE("bot host: the bot costs little per step (measured)") {
