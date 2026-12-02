@@ -171,6 +171,8 @@ Evolución de los tests: 14 → 28 → 39 → 42 → 63 → 82 → 92.
 
 **`marcha-atras` (2026-11-24).** El test de coste del seguimiento fallaba con otra copia compilando: pasó a un cociente frente a la carga del propio test, pero la primera versión (bloques largos alternos) también fallaba con los núcleos ocupados, porque la referencia, de 8 ms, cabía en un turno del planificador y el paso, de 100–300 ms, no. Lección: la referencia se mide a la misma escala de tiempo que lo medido (trozos de 1000 pasos emparejados, con el mínimo de 3). La marcha atrás a 6 km/h cambió una sola de las 6 sesiones de Lucas, justo por el gesto que la motivó (1ª → N a 5,7 km/h): se aceptó con `kSimVersion` 7 y la grabación no se reescribe. Al medir el control de tracción en R salió un fallo de antes: con el control encendido y el motor arriba, soltar el embrague a baja velocidad deja el coche casi quieto (lote 9, `tc-baja-velocidad`).
 
+**Lote 9, `ajustes-plataforma`.** La sacudida se bajó a la mitad por la prueba del lote 8 (`05`, 2026-11-27); no se cortó ninguna banda porque el carril no puede medir qué marea. La «N» parpadeante avisa de que bajar en 1.ª rodando deja la caja en N (diagnóstico del manejo); la regla se cambia en la 2.10.
+
 ---
 
 ## 5. Problemas esperados y soluciones propuestas
