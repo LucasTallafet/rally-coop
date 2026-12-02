@@ -1229,7 +1229,9 @@ TEST_CASE("dials flash: the last-note row lights when a note enters the queue, n
     CHECK(r.fraction(21.0) == 0.0);
     ArrivalFlash w;
     w.observe(1, 5, true, 2, 1.0);
-    w.observe(2, 0, true, 0, 2.0); // el cambio de mundo no destella
+    // Otro mundo con la misma cuenta de notas y otra revisión: solo el reinicio por generación
+    // evita el destello falso (la regla de la cuenta no lo cubre).
+    w.observe(2, 3, true, 2, 2.0);
     CHECK(w.fraction(2.0) == 0.0);
 }
 

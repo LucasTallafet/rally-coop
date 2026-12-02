@@ -78,6 +78,11 @@ TEST_CASE("body_shake: transfer table at 0.5, 2, 8 and 20 Hz for 1 m/s2 rms") {
     }
     MESSAGE(table);
     CHECK(mm[0] <= 0.1); // a 0,5 Hz no añade nada a la cabeza de hoy
+    // Lote 9: la mitad de la ganancia y los topes de ±1 cm y ±0,4° (`05:190`).
+    CHECK(kShakeIntensity == 0.5);
+    CHECK(kShakeLimitUp == doctest::Approx(0.010));
+    CHECK(kShakeLimitAngle <= 0.4 * kDegree + 1e-12);
+    CHECK(kShakeLimitAngle >= 0.4 * kDegree - 1e-12);
     CHECK(mm[2] > 1.25); // a 8 Hz: la mitad de los ~3 mm del lote 8 (kShakeIntensity = 0,5)
     CHECK(mm[2] < 2.5);
     CHECK(mm[3] < mm[2]); // el paso bajo
