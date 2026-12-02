@@ -1115,3 +1115,146 @@ TEST_CASE("dials: the logic of a full frame is cheap (measured)") {
     MESSAGE("lógica de los diales por fotograma: ", per_frame_us, " us; órdenes: ", orders);
     CHECK(orders > 0);
 }
+
+// --- Respuesta al confirmar (lote 9, ajustes-plataforma).
+
+TEST_CASE("dials flash: confirming a note flashes its position and ends at 150 ms") {
+    CopilotDials d;
+    CHECK(d.view().flash == DialKind::None);
+    DialsInput hold;
+    hold.main_right = true;
+    hold.direct = 2; // el «4» con el teclado
+    frame(d, hold);
+    CHECK(d.view().flash == DialKind::None); // abierto, sin confirmar: no hay destello
+    DialsOutput o = frame(d, DialsInput{});  // soltar confirma
+    REQUIRE(o.count == 1);
+    DialsView v = d.view();
+    CHECK(v.flash == DialKind::Main);
+    CHECK(v.flash_side == game::NoteSide::Right);
+    CHECK(v.flash_selected == 2);
+    CHECK(v.flash_fraction == doctest::Approx(1.0));
+    // A 140 ms sigue; a 160 ms ya no.
+    // dt = 1/64 s (exacto en binario): 9 pasos = 140,6 ms; 10 pasos = 156,25 ms.
+    for (int i = 0; i < 9; ++i) {
+        d.update(DialsInput{}, 1.0 / 64.0, 123.0, true, false);
+    }
+    CHECK(d.view().flash == DialKind::Main);
+    CHECK(d.view().flash_fraction < 0.1);
+    d.update(DialsInput{}, 1.0 / 64.0, 123.0, true, false);
+    CHECK(d.view().flash == DialKind::None);
+    CHECK(d.view().flash_fraction == 0.0);
+}
+
+TEST_CASE("dials flash: hazards, marks and the distance flash too, and a cancel does not") {
+    // Peligro con el cursor en el sitio.
+    {
+        CopilotDials d;
+        float x, y;
+        vec_at(wheel_center_deg(kRing8Wheel, 3), 0.9f, x, y);
+        DialsInput hold;
+        hold.hazard = true;
+        const DialsOutput o = hold_pick_release(d, hold, x, y);
+        REQUIRE(o.count == 1);
+        CHECK(d.view().flash == DialKind::Hazard);
+        CHECK(d.view().flash_selected == 3);
+    }
+    // Modificador (el secundario).
+    {
+        CopilotDials d;
+        float x, y;
+        vec_at(wheel_center_deg(kSecondaryWheel, 1), 0.9f, x, y);
+        DialsInput hold;
+        hold.secondary = true;
+        const DialsOutput o = hold_pick_release(d, hold, x, y);
+        REQUIRE(o.count == 1);
+        CHECK(d.view().flash == DialKind::Secondary);
+        CHECK(d.view().flash_selected == 1);
+    }
+    // Distancia: con el botón [cantar] (el ratón) y con el dial abierto.
+    {
+        CopilotDials d;
+        DialsInput in;
+        in.sing_pressed = true;
+        REQUIRE(frame(d, in).count == 1);
+        CHECK(d.view().flash == DialKind::Distance);
+        CopilotDials e;
+        DialsInput hold;
+        hold.distance = true;
+        frame(e, hold);
+        REQUIRE(frame(e, DialsInput{}).count == 1);
+        CHECK(e.view().flash == DialKind::Distance);
+    }
+    // Cancelar (soltar en el centro) y sin ancla: ningún destello.
+    {
+        CopilotDials d;
+        DialsInput hold;
+        hold.main_left = true;
+        const DialsOutput o = hold_pick_release(d, hold, 0.0f, 0.0f);
+        CHECK(o.count == 0);
+        CHECK(d.view().flash == DialKind::None);
+        CopilotDials e;
+        float x, y;
+        vec_at(wheel_center_deg(kMainWheel, 1), 0.9f, x, y);
+        hold.analog = true;
+        hold.x = x;
+        hold.y = y;
+        frame(e, hold, 0.0, false);
+        const DialsOutput none = frame(e, DialsInput{}, 0.0, false);
+        CHECK(none.no_anchor);
+        CHECK(e.view().flash == DialKind::None);
+    }
+}
+
+TEST_CASE("dials flash: the last-note row lights when a note enters the queue, not at start") {
+    ArrivalFlash a;
+    a.observe(1, 7, true, 3, 10.0); // la primera observación solo recuerda
+    CHECK(a.fraction(10.0) == 0.0);
+    a.observe(1, 7, true, 3, 10.5);
+    CHECK(a.fraction(10.5) == 0.0);
+    a.observe(1, 8, true, 4, 11.0); // entra una nota
+    CHECK(a.fraction(11.0) == doctest::Approx(1.0));
+    CHECK(a.fraction(11.075) == doctest::Approx(0.5));
+    CHECK(a.fraction(11.149) > 0.0);
+    CHECK(a.fraction(11.15) == 0.0);
+    a.observe(1, 9, true, 4, 12.0); // un modificador: la misma cuenta, otra revisión
+    CHECK(a.fraction(12.0) == doctest::Approx(1.0));
+    a.observe(1, 10, true, 3, 13.0); // borrar la última: no se marca
+    CHECK(a.fraction(13.0) == 0.0);
+    a.observe(1, 11, false, 3, 14.0); // rechazada: no se marca
+    CHECK(a.fraction(14.0) == 0.0);
+    ArrivalFlash r; // la tablet guardada: reset() entre dos revisiones distintas
+    r.observe(1, 1, true, 1, 20.0);
+    r.reset();
+    r.observe(1, 2, true, 2, 21.0);
+    CHECK(r.fraction(21.0) == 0.0);
+    ArrivalFlash w;
+    w.observe(1, 5, true, 2, 1.0);
+    // Otro mundo con la misma cuenta de notas y otra revisión: solo el reinicio por generación
+    // evita el destello falso (la regla de la cuenta no lo cubre).
+    w.observe(2, 3, true, 2, 2.0);
+    CHECK(w.fraction(2.0) == 0.0);
+}
+
+TEST_CASE("dials flash: keyboard and stick flash the same hazard position") {
+    // El teclado: P mantenida y la 4 (índice 3); el mando y el ratón dan la elección analógica.
+    CopilotDials keys;
+    KeyDialReading k;
+    k.hazard = true;
+    k.number_pressed[3] = true;
+    keys.update(dials_from_keys(k), kDt, 123.0, true, false);
+    KeyDialReading held;
+    held.hazard = true;
+    keys.update(dials_from_keys(held), kDt, 123.0, true, false);
+    REQUIRE(keys.update(dials_from_keys(KeyDialReading{}), kDt, 123.0, true, false).count == 1);
+    CopilotDials stick;
+    float x, y;
+    vec_at(wheel_center_deg(kRing8Wheel, 3), 0.9f, x, y);
+    DialsInput hold;
+    hold.hazard = true;
+    REQUIRE(hold_pick_release(stick, hold, x, y).count == 1);
+    CHECK(keys.view().flash == DialKind::Hazard);
+    CHECK(stick.view().flash == DialKind::Hazard);
+    CHECK(keys.view().flash_selected == 3);
+    CHECK(stick.view().flash_selected == 3);
+    CHECK(keys.view().flash_fraction == stick.view().flash_fraction);
+}

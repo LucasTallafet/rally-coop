@@ -78,8 +78,13 @@ TEST_CASE("body_shake: transfer table at 0.5, 2, 8 and 20 Hz for 1 m/s2 rms") {
     }
     MESSAGE(table);
     CHECK(mm[0] <= 0.1); // a 0,5 Hz no añade nada a la cabeza de hoy
-    CHECK(mm[2] > 2.5);  // a 8 Hz: unos 3 mm
-    CHECK(mm[2] < 5.0);
+    // Lote 9: la mitad de la ganancia y los topes de ±1 cm y ±0,4° (`05:190`).
+    CHECK(kShakeIntensity == 0.5);
+    CHECK(kShakeLimitUp == doctest::Approx(0.010));
+    CHECK(kShakeLimitAngle <= 0.4 * kDegree + 1e-12);
+    CHECK(kShakeLimitAngle >= 0.4 * kDegree - 1e-12);
+    CHECK(mm[2] > 1.25); // a 8 Hz: la mitad de los ~3 mm del lote 8 (kShakeIntensity = 0,5)
+    CHECK(mm[2] < 2.5);
     CHECK(mm[3] < mm[2]); // el paso bajo
     CHECK(mm[1] < mm[2]); // el paso alto
 }
@@ -113,7 +118,7 @@ TEST_CASE("body_shake: still input gives exactly zero") {
 }
 
 TEST_CASE("body_shake: 5 g held 50 ms and 100 g in one step stay inside the soft limits") {
-    // Sin el límite suave, 4 g (el recorte) x 3,2 mm/(m/s2) = 125 mm: ocho veces el tope.
+    // Sin el límite suave, 4 g (el recorte) x 1,6 mm/(m/s2) = 63 mm: seis veces el tope.
     CHECK(4.0 * kHeadGravity * kShakeGainUp > 5.0 * kShakeLimitUp);
     BodyShake held;
     double peak = 0.0;

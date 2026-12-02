@@ -148,8 +148,16 @@ TEST_CASE("screen_layout: every help page fits its rectangle and each key shows 
         }
         // Ninguna etiqueta de teclas se sale de su columna.
         for (const rally::platform::KeyBinding& b : table) {
-            CHECK(rally::platform::text_width(rally::platform::binding_label_short(b),
-                                              layout.m.font) <= grid.key_width);
+            for (int f = 0; f < rally::platform::kPadFamilyCount; ++f) {
+                // Cada familia y cada modelo con nombre propio (Back y Start).
+                for (const char* type : {static_cast<const char*>(nullptr), "xbox360", "xboxone",
+                                         "ps3", "ps4", "ps5"}) {
+                    CHECK(rally::platform::text_width(
+                              rally::platform::binding_label_short(
+                                  b, static_cast<rally::platform::PadFamily>(f), type),
+                              layout.m.font) <= grid.key_width);
+                }
+            }
             CHECK(grid.text_x + rally::platform::text_width(b.text, layout.m.font) <=
                   grid.column_width);
         }

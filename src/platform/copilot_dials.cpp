@@ -132,7 +132,40 @@ DialsView CopilotDials::view() const {
     v.selected = selected_;
     v.counter_m = counter_.metres();
     v.erase_progress = erase_.progress();
+    if (flash_left_s_ > 0.0) {
+        v.flash = flash_kind_;
+        v.flash_side = flash_side_;
+        v.flash_selected = flash_selected_;
+        v.flash_fraction = std::min(1.0, flash_left_s_ / kConfirmFlashS);
+    }
     return v;
+}
+
+void CopilotDials::start_flash(DialKind kind, game::NoteSide side, int selected) {
+    flash_kind_ = kind;
+    flash_side_ = side;
+    flash_selected_ = selected;
+    flash_left_s_ = kConfirmFlashS;
+}
+
+void ArrivalFlash::observe(std::uint8_t generation, std::uint32_t revision, bool applied_last,
+                           int count, double now_s) {
+    if (seen_ && generation != generation_) {
+        seen_ = false;
+        start_s_ = -1.0e9;
+    }
+    generation_ = generation;
+    if (seen_ && revision != revision_ && applied_last && count >= count_) {
+        start_s_ = now_s;
+    }
+    seen_ = true;
+    revision_ = revision;
+    count_ = count;
+}
+
+double ArrivalFlash::fraction(double now_s) const {
+    const double elapsed = now_s - start_s_;
+    return elapsed < 0.0 || elapsed >= kConfirmFlashS ? 0.0 : 1.0 - elapsed / kConfirmFlashS;
 }
 
 void CopilotDials::confirm(DialsOutput& out, double anchor_s, bool anchor_valid,
@@ -141,22 +174,27 @@ void CopilotDials::confirm(DialsOutput& out, double anchor_s, bool anchor_valid,
     const int selected = selected_;
     if (kind == DialKind::Distance) {
         out.add(game::distance_order(game::counter_distance(counter_.sing())));
+        start_flash(DialKind::Distance, game::NoteSide::None, -1);
     } else if (selected < 0) {
         // Cancela.
     } else if (kind == DialKind::Main) {
         if (anchor_valid) {
             out.add(game::corner_order(anchor_s, main_dial_grade(selected), side_));
+            start_flash(DialKind::Main, side_, selected);
         } else {
             out.no_anchor = true;
         }
     } else if (kind == DialKind::Secondary) {
         out.add(game::mark_order(secondary_mark(selected)));
+        start_flash(DialKind::Secondary, game::NoteSide::None, selected);
     } else if (kind == DialKind::Hazard) {
         const game::NoteMark mark = hazard_mark(selected);
         if (attach_to_last) {
             out.add(game::mark_order(mark));
+            start_flash(DialKind::Hazard, game::NoteSide::None, selected);
         } else if (anchor_valid) {
             out.add(game::hazard_order(anchor_s, mark));
+            start_flash(DialKind::Hazard, game::NoteSide::None, selected);
         } else {
             out.no_anchor = true;
         }
@@ -164,6 +202,7 @@ void CopilotDials::confirm(DialsOutput& out, double anchor_s, bool anchor_valid,
 }
 
 void CopilotDials::cancel() {
+    flash_left_s_ = 0.0;
     open_ = DialKind::None;
     side_ = game::NoteSide::None;
     selected_ = -1;
@@ -173,6 +212,7 @@ void CopilotDials::cancel() {
 DialsOutput CopilotDials::update(const DialsInput& in, double dt_s, double anchor_s,
                                  bool anchor_valid, bool attach_to_last) {
     DialsOutput out;
+    flash_left_s_ = std::max(0.0, flash_left_s_ - dt_s);
     // Qué control está mantenido: el abierto sigue abierto hasta que se suelta; si no hay ninguno,
     // se abre por prioridad distancia > peligros > secundario > principal.
     const bool main_held = in.main_left || in.main_right;
@@ -235,6 +275,7 @@ DialsOutput CopilotDials::update(const DialsInput& in, double dt_s, double ancho
         counter_.update(in.step_held, dt_s);
         if (in.sing_pressed) {
             out.add(game::distance_order(game::counter_distance(counter_.sing())));
+            start_flash(DialKind::Distance, game::NoteSide::None, -1);
         }
     }
     // Borrar.

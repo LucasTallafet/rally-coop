@@ -104,8 +104,9 @@ constexpr KeyBinding kRows[] = {
      KeyBlock::Tablet,
      40,
      "Dial principal: mantener el lado y elegir la nota",
-     "solo en la ventana del copiloto: la curva a la izquierda (Izquierda o L1) o a la derecha "
-     "(Derecha o R1); "
+     "solo en la ventana del copiloto: la curva a la izquierda (Izquierda o LB/L1/L) o a la "
+     "derecha "
+     "(Derecha o RB/R1/R); "
      "con el teclado se elige con 1-6 o 7 para la horquilla (la última pulsada), con el mando con "
      "el stick izquierdo "
      "(6 arriba, H abajo; el centro cancela) y con el ratón manteniendo el botón sobre la rueda; "
@@ -120,7 +121,8 @@ constexpr KeyBinding kRows[] = {
      41,
      "Dial secundario: mantener y elegir",
      "solo en la ventana del copiloto: se cierra, se abre y larga; con el teclado, S mantenida y "
-     "1-3 en ese orden; con el mando, el gatillo derecho y el stick izquierdo; con el ratón, el "
+     "1-3 en ese orden; con el mando, el gatillo derecho (RT/R2/ZR) y el stick izquierdo; con el "
+     "ratón, el "
      "botón izquierdo sobre la rueda secundaria; al soltar se canta. Siempre van a la última nota"},
     {a(CopilotAction::DialHazard),
      {chord(Key::P), {}},
@@ -132,8 +134,9 @@ constexpr KeyBinding kRows[] = {
      42,
      "Dial de peligros: mantener y elegir",
      "solo en la ventana del copiloto: cresta, salto, cuidado, no cortes, baches, piedras, se "
-     "estrecha y contraperalte; con el teclado, P mantenida y 1-8 en ese orden; con el mando, Sur "
-     "(A en Xbox) mantenido y el stick izquierdo; con el ratón, el botón izquierdo sobre la rueda "
+     "estrecha y contraperalte; con el teclado, P mantenida y 1-8 en ese orden; con el mando, el "
+     "botón de abajo (A/Cruz/B) mantenido y el stick izquierdo; con el ratón, el botón izquierdo "
+     "sobre la rueda "
      "de peligros; al soltar se canta (el centro cancela). Van a la última nota si el cursor no se "
      "ha movido a mano desde que se envió; si no, solos en el cursor"},
     {a(CopilotAction::DialDistance),
@@ -147,7 +150,8 @@ constexpr KeyBinding kRows[] = {
      "Distancia: mantener y contar",
      "solo en la ventana del copiloto: la distancia después de la última nota, con el contador: "
      "parte de 50 m y cambia de 10 en 10, de 0 a 990; 0 se canta «y» (teclado: D mantenida y "
-     "Izquierda y Derecha; mando: gatillo izquierdo y cruceta izquierda y derecha; ratón: los "
+     "Izquierda y Derecha; mando: gatillo izquierdo (LT/L2/ZL) y cruceta izquierda y derecha; "
+     "ratón: los "
      "botones [-], [cantar] y [+]); al soltar se canta, aunque no se haya tocado nada (50 m). "
      "Nunca se rellena con la distancia real"},
     {a(CopilotAction::Erase),

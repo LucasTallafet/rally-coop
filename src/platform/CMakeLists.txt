@@ -7,7 +7,11 @@
 # telemetría, las tablas de teclas de cada componente (*_keys.cpp) y su registro
 # (key_tables.cpp), el diseño de la pantalla (con la medida del texto de la fuente de raylib), el
 # asiento y ajustes.txt. No enlaza raylib ni SDL, para que los tests lo usen sin ventana
-# (cmake/CheckBuildRules.cmake); de rally_sim solo usa el PCG32 para el bosque.
+# (cmake/CheckBuildRules.cmake). De rally_sim, rally_game, rally_io y rally_net sí usa lo que no
+# es de ventana: el PCG32 (el bosque), el mundo (SimWorld: action_driver, copilot_world y el
+# guardián de las teclas de keys.cpp), los datos del coche y la telemetría (cockpit,
+# car_feedback), el tramo (stage_mesh, stage_checked), las acciones y las notas (game), las
+# grabaciones (io) y los mensajes de la tablet (net).
 add_library(rally_loop STATIC
     action_driver.cpp
     body_shake.cpp

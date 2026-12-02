@@ -15,14 +15,18 @@ namespace rally::platform {
 // cuántas notas quedan por delante.
 class DialsDraw {
 public:
-    // `notes`: el estado que manda el host (la última nota y las anclas); `car_s`: la `s` del host.
+    // `notes`: el estado que manda el host (la última nota y las anclas); `car_s`: la `s` del host;
+    // `now_s`: el reloj del dibujo (solo para el destello de la fila «última», que se apaga sola).
     void draw(Overlay& overlay, const DialsGeometry& geometry, const DialsView& view,
-              const net::NotesState& notes, double car_s);
+              const net::NotesState& notes, double car_s, double now_s);
 
     std::int64_t last_draw_ns() const { return draw_ns_; }
+    // La tablet no se dibuja (guardada, sin mundo): lo que entre en la cola mientras no marca nada.
+    void forget_arrival() { arrival_.reset(); }
 
 private:
     std::int64_t draw_ns_ = 0;
+    ArrivalFlash arrival_;
 };
 
 } // namespace rally::platform

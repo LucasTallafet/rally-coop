@@ -554,9 +554,12 @@ private:
             }
             if (!tablet_away && stage_present_ && have_sample_ && tablet_view_.initialized()) {
                 // Los diales, junto a la tablet; su coste entra en «CPU tablet».
-                dials_draw_.draw(overlay, dials_geometry_, dials_.view(), net_.notes(), extra_.s);
+                dials_draw_.draw(overlay, dials_geometry_, dials_.view(), net_.notes(), extra_.s,
+                                 now_s);
                 const std::int64_t now = now_ns();
                 tablet_cost_.add(now, dials_draw_.last_draw_ns());
+            } else {
+                dials_draw_.forget_arrival(); // lo que entre con la tablet guardada no destella
             }
             perf.set_tablet(&tablet_cost_);
             if (debug_.visible()) {
@@ -604,6 +607,9 @@ private:
         const int x0 = overlay.content_x(Layer::Help);
         const int y0 = overlay.content_y(Layer::Help);
         const int page = std::min(help_page_, grid.pages - 1);
+        // Los nombres de los botones, los de la familia del mando de este papel (sin mando, Xbox).
+        const char* type = gamepads_.active_type();
+        const PadFamily family = pad_family_from_type(type);
         overlay.text(Layer::Help, x0, y0, help_title(page, grid.pages), kDim);
         for (const HelpCell& cell : grid.cells) {
             if (cell.page != page) {
@@ -616,7 +622,7 @@ private:
                 continue;
             }
             const KeyBinding& b = table[static_cast<std::size_t>(cell.binding)];
-            overlay.text(Layer::Help, x, y, binding_label_short(b), kText);
+            overlay.text(Layer::Help, x, y, binding_label_short(b, family, type), kText);
             overlay.text(Layer::Help, x + grid.text_x, y, b.text, kText);
         }
     }
