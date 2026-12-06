@@ -82,6 +82,9 @@ ReplayResult replay(const Recording& recording, StepObserver* observer = nullptr
 // hash y completa); desde el formato 3, también el formato actual de la descripción del mundo,
 // con su contenido (sin ayudas si no las llevaba). Solo para grabaciones sintéticas de tests: una
 // grabación real de otra versión no tiene por qué dar el mismo recorrido.
-ReplayResult rewrite_footer(Recording& recording);
+// Con `keep_format` (lote 10) la grabación conserva su formato y su cabecera (mundo, zona y suelo
+// del tramo): solo cambian `sim_version` y el pie. Lo usa la herramienta que reescribe
+// tests/data/recordings cuando cambia la física (tests/io/test_rewrite_recordings.cpp).
+ReplayResult rewrite_footer(Recording& recording, bool keep_format = false);
 
 } // namespace rally::io
