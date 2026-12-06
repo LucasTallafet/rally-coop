@@ -98,9 +98,9 @@ Cada ruta tiene un único dueño. La tabla está en `.claude/hooks/propiedad.jso
    | La sesión principal sin `RALLY_SESION` (el director) | Solo `mensajes/` de la copia principal |
 
    - **Copia principal:** la carpeta del proyecto de la sesión (`CLAUDE_PROJECT_DIR`). **Raíz de la copia en la que se escribe:** `git rev-parse --show-toplevel` del `cwd` de la entrada.
-   - **Un carril o el verificador con la raíz en la copia principal** (comparada con `CLAUDE_PROJECT_DIR` y con la carpeta padre de `git rev-parse --git-common-dir`) no escribe nada: si su copia de trabajo no se hubiera creado, escribiría en `integracion` sin que nadie lo notara.
+   - **Un carril con la raíz en la copia principal** (comparada con `CLAUDE_PROJECT_DIR` y con la carpeta padre de `git rev-parse --git-common-dir`) no escribe nada: si su copia de trabajo no se hubiera creado, escribiría en `integracion` sin que nadie lo notara.
    - **Dónde se crean las copias:** Claude Code las crea en `.claude/worktrees/` de la copia principal de git (la carpeta padre de `git rev-parse --git-common-dir`), no en la carpeta en la que se abrió la sesión. Con el director en la copia principal, las dos son la misma; en una sesión abierta en otra copia (el ensayo de la P1b), no. Por eso el hook acepta como carpeta de copias `.claude/worktrees/` de `CLAUDE_PROJECT_DIR` y la de esa carpeta padre.
-   - **El verificador:** si su raíz es una copia de una de esas dos carpetas, solo escribe en esa copia; si no, en cualquiera de ellas. Nunca en la principal.
+   - **El verificador:** si su raíz es una copia de una de esas dos carpetas, solo escribe en esa copia; si no (también con la raíz en la copia principal, porque el director lo lanza como subagente y hereda su carpeta), en cualquiera de ellas. Nunca en la principal (`05`, 2026-11-28).
    - **El integrador** escribe siempre en la copia principal, sea cual sea su carpeta de trabajo (el `cwd` de la llamada): nunca en una copia de `.claude/worktrees/`. En el lote 3, con el `cwd` en la copia de un carril, `prueba-2.md` acabó en el `mensajes/` de esa copia.
 
    `RALLY_SESION` solo la pone Lucas al lanzar Claude Code (por ejemplo, `$env:RALLY_SESION = "juego"; claude`, para una sesión manual en la copia de un carril). El hook hereda el entorno de Claude Code; un agente no puede cambiarlo desde su consola.
@@ -209,3 +209,8 @@ Cada ruta tiene un único dueño. La tabla está en `.claude/hooks/propiedad.jso
 - **Lucas decide** lo que se juzga jugando (manejo, aspecto, sonido, diversión) y promueve a `master`.
 - **El consultor decide el diseño y las decisiones cerradas.** Escribe los lotes, sus contratos, los prompts y los criterios de revisión, y diagnostica las pruebas de Lucas.
 - **Ningún agente decide un cambio de diseño.**
+
+## 8. Reglas aprendidas en los lotes
+
+- **Un encargo nunca da una vía alternativa si una herramienta se bloquea** (lote 9: mutaciones por Bash para esquivar el hook). Si el hook o el modo automático bloquean algo, el agente para y lo dice, y el director se lo pasa a Lucas o al consultor.
+- **Mientras Lucas juega una prueba, no se compila nada en la copia principal.** El exe con el que juega es el de `build/windows-release/` de esa copia, y una compilación lo bloquea o lo cambia (lote 4 y lote 9).
