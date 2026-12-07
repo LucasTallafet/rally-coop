@@ -5,6 +5,7 @@ rally_add_test_executable(rally_tests_sim
     test_aids.cpp
     test_car.cpp
     test_drivetrain.cpp
+    test_hairpin.cpp
     test_input_smoothing.cpp
     test_jolt.cpp
     test_pcg32.cpp

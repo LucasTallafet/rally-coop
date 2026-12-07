@@ -1,0 +1,296 @@
+// manejo-medida (lote 10), premisa 3: la horquilla de R 17 a la derecha de sierra (s 1263,3–1328,7,
+// de la clotoide de entrada al final de la de salida), guionizada con el coche y las ayudas de
+// Lucas en las cuatro pasadas del 27 de noviembre (mid_awd_turbo, ayuda de dirección, secuencial,
+// sin ABS, control de tracción bajo, suspensión media). El coche es tests/data/cars/reference.car,
+// con la misma física que data/cars/mid_awd_turbo.car (solo cambian cylinders y [cockpit]). Solo
+// informa: la ayuda de dirección se
+// ajusta en manejo-1 con estas cifras (mensajes/lote-10/manejo-medida-revision.md, cambio 3).
+
+#include "car_worlds.h"
+#include "io/recording.h"
+#include "sim/car_data.h"
+#include "sim/jolt_runtime.h"
+#include "sim/sim_world.h"
+#include "sim/stage_track.h"
+#include "sim/steer_assist.h"
+#include "stage_driver.h"
+#include "stage_exits.h"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <string>
+
+namespace {
+
+using rally::sim::kAxisMax;
+using rally::sim::kStepsPerSecond;
+using rally::sim::SimInput;
+using rally::sim::SimWorld;
+using rally::sim::StageTrack;
+using rally::sim::WorldDesc;
+
+constexpr double kPi = 3.14159265358979323846;
+constexpr double kDeg = 180.0 / kPi;
+constexpr double kSpawnS = 1210.0;    // en la recta de 1203–1263
+constexpr double kTurnS = 1263.3;     // inicio de la clotoide de entrada
+constexpr double kExitS = 1328.7;     // fin de la clotoide de salida
+constexpr double kEntryKmh = 80.0;    // las cuatro pasadas: 74,4 / 80,4 / 82,7 / 78,4 km/h
+constexpr double kBrakeDecel = 6.5;   // m/s² para situar la frenada (μ 0,72 de la grava)
+constexpr double kBrakeSeconds = 1.0; // la variante frena 1 s antes del giro
+constexpr double kMaxTurnSeconds = 8.0;
+
+// El de test_stage_sierra.cpp está en el espacio anónimo de otro archivo: no se comparte, y no se
+// mueve a common/ por una función de seis líneas.
+const StageTrack& sierra() {
+    static const StageTrack track = [] {
+        StageTrack t;
+        const rally::sim::StageParseResult r =
+            StageTrack::build(rally::tests::sierra_stage_text(), t);
+        RALLY_CHECK(r.ok, "tests: sierra.stage no vale");
+        return t;
+    }();
+    return track;
+}
+
+struct Hairpin {
+    double entry_kmh = 0.0;     // al girar
+    double brake_seconds = 0.0; // de freno antes del giro
+    double turn_seconds = 0.0;  // desde el giro hasta el corte
+    double min_kmh = 1e9;
+    double end_kmh = 0.0;
+    double entry_rpm = 0.0;
+    // Recorte de la ayuda, 1 − |tras la ayuda|/|objetivo|, con el filtro de analisis.py de
+    // diagnostico-manejo: aplicada > 0,1, v adelante > 3 m/s, ayuda activa y |objetivo| > 0,05.
+    double cut_mean = -1.0; // −1: ningún paso (ayuda apagada)
+    double cut_max = 0.0;
+    int cut_samples = 0;
+    double inner_deg_mean = 0.0; // ángulo aplicado de la rueda interior
+    double inner_deg_max = 0.0;
+    double alpha_front_deg = 0.0; // α relajada media de las delanteras, + hacia el giro
+    double alpha_rear_deg = 0.0;
+    double yaw_mean_dps = 0.0;
+    double yaw_max_dps = 0.0;
+    double front_load = 0.0; // parte de la carga en el eje delantero
+    int samples = 0;
+    bool reached_exit = false;
+    double exit_t = 0.0; // t en kExitS
+    bool left_road = false;
+    double left_s = 0.0; // s y t donde el centro sale de la calzada
+    double left_t = 0.0;
+    double left_kmh = 0.0;     // al dejar la calzada
+    double left_seconds = 0.0; // desde el giro
+    double max_abs_t = 0.0;
+    double end_s = 0.0;
+    bool placed = false;       // la pasada recolocó el coche (atajo): la medida se corta ahí
+    double approach_kmh = 0.0; // a 1 s del giro (sin frenada) o al empezar a frenar
+};
+
+Hairpin run_hairpin(bool assist, bool brake_first) {
+    const StageTrack& track = sierra();
+    WorldDesc desc;
+    desc.stage_text = rally::tests::sierra_stage_text();
+    desc.car = true;
+    desc.car_data = rally::tests::reference_car();
+    desc.car_spawn = rally::sim::stage_spawn(track, kSpawnS, static_cast<float>(kEntryKmh / 3.6));
+    // 2ª a mano (la que daría la velocidad, 7527 rpm a 80 km/h): Lucas pasó el vértice en 1ª,
+    // 1ª, 2ª y 1ª (curvas.csv). Revisión del plan, cambio 4.
+    desc.car_spawn.gear = 2;
+    desc.aids.steer_assist = assist;
+    desc.aids.gearbox = rally::sim::GearboxMode::Sequential;
+    desc.aids.abs = false;
+    desc.aids.traction = rally::sim::TractionControl::Low;
+    desc.aids.suspension = rally::sim::SuspensionSetting::Medium;
+    SimWorld world;
+    world.build(desc);
+    world.seal();
+    world.set_telemetry(true);
+
+    const double v_entry = kEntryKmh / 3.6;
+    const double brake_s =
+        kTurnS - (v_entry * kBrakeSeconds - 0.5 * kBrakeDecel * kBrakeSeconds * kBrakeSeconds);
+    rally::tests::StageDriver driver(track, v_entry);
+    const std::int32_t shortcuts = world.stage_run()->shortcuts;
+    Hairpin h;
+    int brake_steps = 0;
+    bool braking = false;
+    int turn_step = -1;
+    double cut_sum = 0.0;
+    double inner_sum = 0.0;
+    double af_sum = 0.0;
+    double ar_sum = 0.0;
+    double yaw_sum = 0.0;
+    double front_sum = 0.0;
+    const rally::sim::CarData& car = rally::tests::reference_car();
+    for (int step = 0; step < 30 * kStepsPerSecond; ++step) {
+        const rally::sim::BodyPose pose = world.car_pose();
+        const rally::sim::BodyVelocity v = world.car_velocity();
+        const double speed = std::hypot(static_cast<double>(v.vx), static_cast<double>(v.vz));
+        SimInput in = driver.input(pose, v);
+        const double s = driver.s();
+        if (turn_step < 0 && s >= kTurnS) {
+            turn_step = step;
+            h.entry_kmh = speed * 3.6;
+            h.brake_seconds = static_cast<double>(brake_steps) / kStepsPerSecond;
+            h.entry_rpm = world.car_controller().drivetrain().engine_omega * 30.0 / kPi;
+        }
+        if (turn_step < 0) {
+            in.brake = 0;
+            if (brake_first && s >= brake_s && brake_steps < kBrakeSeconds * kStepsPerSecond) {
+                if (!braking) {
+                    h.approach_kmh = speed * 3.6;
+                }
+                braking = true;
+                in.throttle = 0;
+                in.brake = kAxisMax;
+                ++brake_steps;
+            } else if (braking) {
+                in.throttle = 0; // tras el segundo de freno, sin pedales hasta el giro
+            } else {
+                in.throttle = static_cast<std::int16_t>(
+                    std::clamp(0.5 * (v_entry - speed), 0.0, 1.0) * kAxisMax);
+                if (!brake_first && s >= kTurnS - v_entry) {
+                    h.approach_kmh = h.approach_kmh > 0.0 ? h.approach_kmh : speed * 3.6;
+                }
+            }
+        } else {
+            in = SimInput{};
+            in.steer = kAxisMax; // mando a tope a la derecha, sin pedales
+        }
+        world.step(in);
+        if (world.stage_run()->shortcuts != shortcuts) {
+            h.placed = true;
+            break;
+        }
+        if (turn_step < 0) {
+            if (step >= 10 * kStepsPerSecond) {
+                break; // el guion no llega a la curva: h.samples queda en 0
+            }
+            continue;
+        }
+        const rally::sim::CarTelemetry& tel = world.telemetry();
+        const rally::sim::BodyPose after = world.car_pose();
+        const double kmh = static_cast<double>(tel.speed) * 3.6;
+        // s y t tras el paso (driver.s()/t() son los del principio del paso siguiente).
+        const rally::sim::StageProjection p =
+            track.project(after.x, after.z, driver.s() - 20.0, driver.s() + 40.0);
+        h.turn_seconds = static_cast<double>(step + 1 - turn_step) / kStepsPerSecond;
+        h.min_kmh = std::min(h.min_kmh, kmh);
+        h.end_kmh = kmh;
+        h.end_s = p.s;
+        h.max_abs_t = std::max(h.max_abs_t, std::abs(p.t));
+        if (!h.left_road && rally::tests::outside_road_edge(track, after.x, after.z) > 0.0) {
+            h.left_road = true;
+            h.left_s = p.s;
+            h.left_t = p.t;
+            h.left_kmh = kmh;
+            h.left_seconds = h.turn_seconds;
+        }
+        // La parte de la curva con la dirección girada (analisis.py, corner_metrics), mientras el
+        // coche sigue en la calzada (después, la curva ya no cuenta).
+        if (!h.left_road && std::abs(tel.steer) > 0.1f && tel.v_forward > 3.0f) {
+            const double target = static_cast<double>(tel.target.steer) / kAxisMax;
+            if (tel.assist_active && std::abs(target) > 0.05) {
+                const double cut = 1.0 - std::abs(static_cast<double>(tel.steer_aided) / target);
+                cut_sum += cut;
+                h.cut_max = std::max(h.cut_max, cut);
+                ++h.cut_samples;
+            }
+            const double inner =
+                rally::sim::wheel_angle_for_axis(car, std::abs(tel.steer), false) * kDeg;
+            const auto alpha = [&](int i) {
+                // Giro a la derecha: + hacia el giro, como analisis.py con d = +1.
+                return static_cast<double>(tel.wheels[static_cast<std::size_t>(i)].alpha);
+            };
+            const double loads = static_cast<double>(tel.wheels[0].load + tel.wheels[1].load +
+                                                     tel.wheels[2].load + tel.wheels[3].load);
+            inner_sum += inner;
+            h.inner_deg_max = std::max(h.inner_deg_max, inner);
+            af_sum += 0.5 * (alpha(0) + alpha(1)) * kDeg;
+            ar_sum += 0.5 * (alpha(2) + alpha(3)) * kDeg;
+            const double yaw = static_cast<double>(tel.yaw_rate) * kDeg;
+            yaw_sum += yaw;
+            h.yaw_max_dps = std::max(h.yaw_max_dps, yaw);
+            front_sum += loads > 0.0
+                             ? static_cast<double>(tel.wheels[0].load + tel.wheels[1].load) / loads
+                             : 0.0;
+            ++h.samples;
+        }
+        if (p.s >= kExitS) {
+            h.reached_exit = true;
+            h.exit_t = p.t;
+            break;
+        }
+        if (h.turn_seconds >= kMaxTurnSeconds || tel.speed < 1.0f) {
+            break;
+        }
+    }
+    if (h.samples > 0) {
+        h.inner_deg_mean = inner_sum / h.samples;
+        h.alpha_front_deg = af_sum / h.samples;
+        h.alpha_rear_deg = ar_sum / h.samples;
+        h.yaw_mean_dps = yaw_sum / h.samples;
+        h.front_load = front_sum / h.samples;
+    }
+    if (h.cut_samples > 0) {
+        h.cut_mean = cut_sum / h.cut_samples;
+    }
+    return h;
+}
+
+} // namespace
+
+TEST_CASE("hairpin: R 17 of sierra scripted with full lock, the assist on and off, with and "
+          "without braking first") {
+    const rally::sim::JoltRuntime runtime;
+    std::string table;
+    for (const bool brake_first : {false, true}) {
+        for (const bool assist : {true, false}) {
+            const Hairpin h = run_hairpin(assist, brake_first);
+            char where[160];
+            if (h.reached_exit) {
+                std::snprintf(where, sizeof(where), "sale en s 1328,7 con t %.2f m", h.exit_t);
+            } else if (h.left_road) {
+                std::snprintf(where, sizeof(where),
+                              "deja la calzada por %s en s %.1f, t %.2f m, a %.1f km/h y %.2f s "
+                              "del giro",
+                              h.left_t < 0.0 ? "fuera" : "dentro", h.left_s, h.left_t, h.left_kmh,
+                              h.left_seconds);
+            } else {
+                std::snprintf(where, sizeof(where), "no deja la calzada ni llega a la salida");
+            }
+            char row[900];
+            std::snprintf(
+                row, sizeof(row),
+                "ayuda %s, %s: entra a %.1f km/h en 2ª a %.0f rpm (%.1f km/h %s; %.2f s de freno); "
+                "%.2f s desde el giro, mín. %.1f km/h, al final %.1f km/h; hasta dejar la calzada: "
+                "recorte medio %.2f (máx. %.2f, %d pasos); rueda interior %.1f° de media (máx. "
+                "%.1f°); α relajada "
+                "del. %.1f°, tras. %.1f°; "
+                "guiñada media %.1f °/s (máx. %.1f); carga delante %.3f; %s; |t| máx. %.1f m; "
+                "acaba en s %.1f%s\n",
+                assist ? "encendida" : "apagada",
+                brake_first ? "frenando 1 s antes" : "sin pedales", h.entry_kmh, h.entry_rpm,
+                h.approach_kmh, brake_first ? "al empezar a frenar" : "a 1 s del giro",
+                h.brake_seconds, h.turn_seconds, h.min_kmh, h.end_kmh, h.cut_mean, h.cut_max,
+                h.cut_samples, h.inner_deg_mean, h.inner_deg_max, h.alpha_front_deg,
+                h.alpha_rear_deg, h.yaw_mean_dps, h.yaw_max_dps, h.front_load, where, h.max_abs_t,
+                h.end_s, h.placed ? " (recolocado por un atajo)" : "");
+            table += row;
+            if (!brake_first) {
+                // El guion vale: entra a la velocidad de las pasadas de Lucas.
+                CHECK(std::abs(h.entry_kmh - kEntryKmh) <= 3.0);
+            }
+            CHECK(h.samples > 0);
+        }
+    }
+    MESSAGE(
+        "horquilla de R 17 de sierra (s 1263,3), mando a tope a la derecha sin pedales; frente "
+        "a las pasadas de Lucas: recorte 0,40 sin pedales en las curvas lentas y 0,43 en las "
+        "horquillas, y en la R 17 entera 0,31 / 0,21 / 0,55 / 0,33; α relajada del. 14,9 / 16,1 / "
+        "9,4 / 11,8°, tras. 13,9 / 29,3 / 7,5 / 4,6°; carga delante 0,433 / 0,413 / 0,466 / "
+        "0,452 (recorte −1: ayuda apagada):\n",
+        table);
+}
