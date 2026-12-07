@@ -217,10 +217,11 @@ ReplayResult replay(const Recording& recording, StepObserver* observer,
     return result;
 }
 
-ReplayResult rewrite_footer(Recording& recording) {
+ReplayResult rewrite_footer(Recording& recording, bool keep_format) {
     // Desde la versión 3 del formato (el coche), la descripción del mundo pasa al formato actual
-    // con lo que dice la grabación (una de la versión 3 queda sin ayudas, como se grabó).
-    if (recording.header.format_version >= 3 &&
+    // con lo que dice la grabación (una de la versión 3 queda sin ayudas, como se grabó). Con
+    // `keep_format` no se toca: ni el formato ni la descripción del mundo.
+    if (!keep_format && recording.header.format_version >= 3 &&
         recording.header.format_version < kRecordingFormatVersion) {
         sim::WorldDesc desc;
         std::string error;
@@ -234,11 +235,13 @@ ReplayResult rewrite_footer(Recording& recording) {
         return result;
     }
     recording.header.sim_version = sim::kSimVersion;
-    sim::SimWorld world;
-    std::string error;
-    if (build_world(recording, world, error)) {
-        recording.header.zone_hash = world.zone_hash();
-        recording.header.stage_ground_hash = world.stage_ground_hash();
+    if (!keep_format) {
+        sim::SimWorld world;
+        std::string error;
+        if (build_world(recording, world, error)) {
+            recording.header.zone_hash = world.zone_hash();
+            recording.header.stage_ground_hash = world.stage_ground_hash();
+        }
     }
     recording.footer.complete = true;
     recording.footer.total_steps = result.steps;

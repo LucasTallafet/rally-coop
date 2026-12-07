@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -408,106 +409,160 @@ TEST_CASE("stage_v8: another stage text warns that the stage changed and does no
     CHECK(wrong.problem.find("pasada por el tramo distinta") != std::string::npos);
 }
 
-// Lo que se espera del hash de cada grabacion segun kSimVersion. La sesion 20261014-165348 deja de
-// dar su hash desde la version 7: en el paso 20226 (84,275 s) baja de 1a a N en automatico a
-// 5,697 km/h, gesto permitido desde `05` 2026-11-16 ("Marcha atras"). La grabacion no se
-// reescribe. Las otras 5 sesiones y el resto dan su hash con cualquier version. La condicion vive
-// solo en el test; la simulacion no depende de la version.
-static bool expected_hash_ok(const std::string& name, bool listed_ok, int sim_version) {
+// Lo que se espera del hash de cada sesion de docs/manejo segun la version de la simulacion
+// (`sim_version`). La sesion 20261014-165348 deja de dar su hash desde la version 7: en el paso
+// 20226 (84,275 s) baja de 1a a N en automatico a 5,697 km/h, gesto permitido desde `05`
+// 2026-11-16 ("Marcha atras"). Desde la version 9 (`manejo-1`, 2.10) la fisica del coche cambia
+// en la zona y en la carretera y no se fija cuales de las 6 sesiones siguen dando su hash: depende
+// de lo que haga `manejo-1`; no hay hash esperado (nullopt) y se exige que se repitan enteras. Las
+// sesiones de Lucas no se reescriben (`05`, 2026-11-19 y 2026-11-24). La condicion vive solo en el
+// test; la simulacion no depende de la version.
+static std::optional<bool> expected_hash_ok(const std::string& name, int sim_version) {
+    if (sim_version >= 9) {
+        return std::nullopt;
+    }
     if (name == "20261014-165348.rrec") {
         return sim_version <= 6;
     }
-    return listed_ok;
+    return true;
 }
 
-TEST_CASE("stage_v8: only the 165348 session stops giving its hash from version 7") {
-    for (int v = 1; v <= 6; ++v) {
-        CHECK(expected_hash_ok("20261014-165348.rrec", true, v));
-    }
-    for (int v = 7; v <= 9; ++v) {
-        CHECK_FALSE(expected_hash_ok("20261014-165348.rrec", true, v));
-    }
-    for (const char* other :
-         {"20261014-165144.rrec", "20261014-165320.rrec", "20261014-165323.rrec",
-          "20261014-165534.rrec", "20261014-165623.rrec"}) {
-        for (int v = 1; v <= 9; ++v) {
-            CHECK(expected_hash_ok(other, true, v));
+// La repeticion llego hasta el ultimo paso que guarda el pie (no se cortó antes).
+static bool ran_to_the_end(const rally::io::ReplayResult& result, const Recording& recording) {
+    return result.ran && !result.incomplete && result.steps == recording.footer.total_steps;
+}
+
+static const char* const kSessionNames[] = {"20261014-165144.rrec", "20261014-165320.rrec",
+                                            "20261014-165323.rrec", "20261014-165348.rrec",
+                                            "20261014-165534.rrec", "20261014-165623.rrec"};
+
+TEST_CASE("stage_v8: the expected hash of the sessions by version, none from version 9") {
+    for (int v = 1; v <= 10; ++v) {
+        INFO("version " << v);
+        for (const char* name : kSessionNames) {
+            const std::optional<bool> want = expected_hash_ok(name, v);
+            if (v >= 9) {
+                CHECK_FALSE(want.has_value());
+            } else if (std::string(name) == "20261014-165348.rrec") {
+                REQUIRE(want.has_value());
+                CHECK(*want == (v <= 6));
+            } else {
+                REQUIRE(want.has_value());
+                CHECK(*want);
+            }
         }
     }
 }
 
-// Los resultados de hoy, medidos con el build de integracion 1aa3bc4 (rally_replay run): el
-// formato 8 no cambia lo que dan las grabaciones de los formatos anteriores.
-TEST_CASE("stage_v8: the recordings of formats 1 to 7 give what they gave before") {
+// Los resultados se comparan con el pie de la propia grabacion, no con cifras escritas: asi no
+// dependen de la fisica (`manejo-1` la cambia y reescribe las de tests/data con
+// RALLY_REWRITE_RECORDINGS, tests/io/test_rewrite_recordings.cpp). Que se leen, se vuelven a
+// serializar igual y se repiten enteras es lo que prueba este test.
+TEST_CASE("stage_v8: the recordings of formats 1 to 7 read, serialize back and replay to the end") {
     const rally::sim::JoltRuntime runtime;
     struct Expected {
         const char* path;
         bool hash_ok;
-        std::int64_t timed_steps;
-        std::int64_t road_steps;
-        std::uint32_t road_resets;
-        std::uint32_t road_runs;
     };
     constexpr const char* kSessions = RALLY_SOURCE_DIR "/docs/manejo/sesiones/2026-10-14/";
     constexpr const char* kData = RALLY_TEST_DATA_DIR "/recordings/";
-    const std::vector<Expected> expected = {
-        {"20261014-165144.rrec", true, -1, -1, 0, 0},
-        {"20261014-165320.rrec", true, -1, -1, 0, 0},
-        {"20261014-165323.rrec", true, -1, -1, 0, 0},
-        {"20261014-165348.rrec", true, -1, -1, 0, 0},
-        {"20261014-165534.rrec", true, -1, -1, 0, 0},
-        {"20261014-165623.rrec", true, -1, -1, 0, 0},
-        {"actions_v7.rrec", true, -1, -1, 0, 0},
-        {"bench_lap.rrec", true, -1, -1, 0, 0},
-        {"road_off.rrec", true, -1, 16834, 0, 1},
-        {"road_run.rrec", true, -1, 16580, 0, 1},
-        {"zone_lap.rrec", true, 25262, -1, 0, 0},
-        {"zone_lap_other_zone.rrec", false, 25262, -1, 0, 0},
-    };
+    constexpr std::size_t kSessionCount = 6;
+    static_assert(sizeof(kSessionNames) / sizeof(kSessionNames[0]) == kSessionCount);
+    std::vector<Expected> expected;
+    for (const char* name : kSessionNames) {
+        expected.push_back({name, true});
+    }
+    expected.push_back({"actions_v7.rrec", true});
+    expected.push_back({"bench_lap.rrec", true});
+    expected.push_back({"road_off.rrec", true});
+    expected.push_back({"road_run.rrec", true});
+    expected.push_back({"zone_lap.rrec", true});
+    expected.push_back({"zone_lap_other_zone.rrec", false});
     for (std::size_t i = 0; i < expected.size(); ++i) {
         const Expected& e = expected[i];
-        const std::string path = std::string(i < 6 ? kSessions : kData) + e.path;
+        const bool session = i < kSessionCount;
+        const std::string path = std::string(session ? kSessions : kData) + e.path;
         INFO(path);
-        const bool want_ok = expected_hash_ok(e.path, e.hash_ok, rally::sim::kSimVersion);
-        const std::string bytes = read_bytes(path);
+        // Falta un archivo = fallo, no se salta.
+        std::string bytes;
+        std::string read_error;
+        REQUIRE_MESSAGE(rally::io::read_file(path, bytes, read_error), read_error);
         const rally::io::ParseResult parsed = rally::io::parse(bytes);
         REQUIRE_MESSAGE(parsed.ok, parsed.error);
-        CHECK(parsed.recording.header.format_version < 8);
-        CHECK(parsed.recording.header.stage_ground_hash == 0);
-        CHECK(parsed.recording.footer.stage == StageResult{});
-        CHECK(rally::io::serialize(parsed.recording) == bytes);
-        // La versión distinta de la grabada es un aviso, no un motivo para no comparar: se repite
-        // con `compare_other_version`, así el test no depende de kSimVersion.
-        const rally::io::ReplayResult replayed = rally::io::replay(parsed.recording, nullptr, true);
-        CHECK(replayed.ran);
-        CHECK_MESSAGE(replayed.hash_ok == want_ok, replayed.problem);
+        const Recording& recording = parsed.recording;
+        CHECK(recording.header.format_version < 8);
+        CHECK(recording.header.stage_ground_hash == 0);
+        CHECK(recording.footer.stage == StageResult{});
+        CHECK(rally::io::serialize(recording) == bytes);
+        // La version distinta de la grabada es un aviso, no un motivo para no comparar: se repite
+        // con `compare_other_version`, asi el test no depende de kSimVersion.
+        const rally::io::ReplayResult replayed = rally::io::replay(recording, nullptr, true);
+        CHECK(ran_to_the_end(replayed, recording));
         CHECK(replayed.version_mismatch ==
-              (parsed.recording.header.sim_version != rally::sim::kSimVersion));
+              (recording.header.sim_version != rally::sim::kSimVersion));
         CHECK(replayed.warning.empty() == !replayed.version_mismatch);
         if (replayed.version_mismatch) {
             MESSAGE("aviso (" << e.path << "): " << replayed.warning);
         }
-        if (i < 6) {
-            // Sesiones de Lucas (no se reescriben): una copia en memoria con kSimVersion + 1.
-            rally::io::Recording other_version = parsed.recording;
+        CHECK_FALSE(replayed.stage_mismatch);
+        CHECK(replayed.stage == StageResult{});
+        CHECK(replayed.zone_mismatch == !e.hash_ok);
+        const std::optional<bool> want_ok = session
+                                                ? expected_hash_ok(e.path, rally::sim::kSimVersion)
+                                                : std::optional<bool>(e.hash_ok);
+        if (want_ok.has_value()) {
+            CHECK_MESSAGE(replayed.hash_ok == *want_ok, replayed.problem);
+            // Pasos cronometrados y pasada por la carretera: los del pie de la grabacion.
+            CHECK(replayed.timed_steps == recording.footer.timed_steps);
+            CHECK(replayed.road == recording.footer.road);
+        } else {
+            MESSAGE("sin hash esperado (" << e.path << "): hash 0x" << std::hex << replayed.hash
+                                          << std::dec << ", pasos " << replayed.steps);
+            CHECK(replayed.version_mismatch);
+            CHECK_FALSE(replayed.warning.empty());
+        }
+        if (session) {
+            // Sesiones de Lucas (no se reescriben): una copia en memoria con otra version.
+            Recording other_version = recording;
             other_version.header.sim_version = rally::sim::kSimVersion + 1;
             const rally::io::ReplayResult other = rally::io::replay(other_version, nullptr, true);
             CHECK(other.version_mismatch);
             CHECK(other.hash == replayed.hash);
-            CHECK_MESSAGE(other.hash_ok == want_ok, other.problem);
+            CHECK(ran_to_the_end(other, other_version));
+            CHECK(other.hash_ok == replayed.hash_ok);
             CHECK_FALSE(other.warning.empty());
-            MESSAGE("aviso (" << e.path << ", simulado): " << other.warning);
+            // Desde la version 9 no hay hash esperado y se exige que se repitan enteras, con el
+            // aviso de version distinta (lo esperado se evalua con v = 9, sin repetir otra vez).
+            const std::optional<bool> from_9 = expected_hash_ok(e.path, 9);
+            CHECK_FALSE(from_9.has_value());
+            CHECK(ran_to_the_end(replayed, recording));
+            CHECK(replayed.version_mismatch);
+            CHECK_FALSE(replayed.warning.empty());
         }
-        CHECK(replayed.zone_mismatch == !e.hash_ok);
-        CHECK_FALSE(replayed.stage_mismatch);
-        CHECK(replayed.stage == StageResult{});
-        CHECK(replayed.timed_steps == e.timed_steps);
-        CHECK(replayed.road.last_run == e.road_steps);
-        CHECK(replayed.road.last_resets == e.road_resets);
-        CHECK(replayed.road.runs == e.road_runs);
     }
 }
 
+// Mutacion: una repeticion cortada antes del final no cuenta como repetida entera.
+TEST_CASE("stage_v8: a replay cut before the end is not a complete replay") {
+    const rally::sim::JoltRuntime runtime;
+    std::string bytes;
+    std::string error;
+    REQUIRE_MESSAGE(rally::io::read_file(RALLY_SOURCE_DIR
+                                         "/docs/manejo/sesiones/2026-10-14/20261014-165320.rrec",
+                                         bytes, error),
+                    error);
+    const rally::io::ParseResult parsed = rally::io::parse(bytes);
+    REQUIRE_MESSAGE(parsed.ok, parsed.error);
+    Recording cut = parsed.recording;
+    REQUIRE_FALSE(cut.runs.empty());
+    CHECK(ran_to_the_end(rally::io::replay(parsed.recording, nullptr, true), parsed.recording));
+    cut.runs
+        .pop_back(); // sin el ultimo tramo de entradas; el pie sigue diciendo los pasos de antes
+    const rally::io::ReplayResult result = rally::io::replay(cut, nullptr, true);
+    CHECK(result.ran);
+    CHECK(result.steps < cut.footer.total_steps);
+    CHECK_FALSE(ran_to_the_end(result, cut));
+}
 TEST_CASE("stage_v8: recording and stepping a stage world allocate nothing") {
     const rally::sim::JoltRuntime runtime;
     SimWorld world;
@@ -607,8 +662,7 @@ TEST_CASE("stage_v8: write the lazadas recording when RALLY_WRITE_STAGE_REC is s
 // sin `compare_other_version` la versión distinta sigue sin compararse (como rally_replay).
 TEST_CASE("stage_v8: comparing across versions still fails on a different hash") {
     const rally::sim::JoltRuntime runtime;
-    const std::string bytes =
-        read_bytes(RALLY_SOURCE_DIR "/docs/manejo/sesiones/2026-10-14/20261014-165323.rrec");
+    const std::string bytes = read_bytes(RALLY_TEST_DATA_DIR "/recordings/zone_lap.rrec");
     rally::io::ParseResult parsed = rally::io::parse(bytes);
     REQUIRE_MESSAGE(parsed.ok, parsed.error);
     parsed.recording.header.sim_version = rally::sim::kSimVersion + 1;
