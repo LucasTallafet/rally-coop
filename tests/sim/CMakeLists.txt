@@ -5,7 +5,6 @@ rally_add_test_executable(rally_tests_sim
     test_aids.cpp
     test_car.cpp
     test_drivetrain.cpp
-    test_hairpin.cpp
     test_input_smoothing.cpp
     test_jolt.cpp
     test_pcg32.cpp
@@ -41,6 +40,16 @@ add_executable(rally_stage_measure stage_measure.cpp)
 target_include_directories(rally_stage_measure PRIVATE common)
 target_link_libraries(rally_stage_measure PRIVATE rally_sim rally_io rally_warnings)
 target_compile_definitions(rally_stage_measure PRIVATE
+    RALLY_TEST_DATA_DIR="${RALLY_TEST_DATA}"
+    RALLY_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+
+# Horquilla de R 17 de sierra guionizada (manejo-medida, lote 10, premisa 3). No va en ctest: tarda
+# 89 s en Debug. Se lanza a mano en Release
+# (build/windows-release/tests/sim/Release/rally_hairpin_measure.exe).
+add_executable(rally_hairpin_measure hairpin_measure.cpp)
+target_include_directories(rally_hairpin_measure PRIVATE common)
+target_link_libraries(rally_hairpin_measure PRIVATE rally_sim rally_io rally_warnings)
+target_compile_definitions(rally_hairpin_measure PRIVATE
     RALLY_TEST_DATA_DIR="${RALLY_TEST_DATA}"
     RALLY_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 

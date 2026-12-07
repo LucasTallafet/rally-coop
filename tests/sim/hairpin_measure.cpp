@@ -3,8 +3,11 @@
 // Lucas en las cuatro pasadas del 27 de noviembre (mid_awd_turbo, ayuda de dirección, secuencial,
 // sin ABS, control de tracción bajo, suspensión media). El coche es tests/data/cars/reference.car,
 // con la misma física que data/cars/mid_awd_turbo.car (solo cambian cylinders y [cockpit]). Solo
-// informa: la ayuda de dirección se
-// ajusta en manejo-1 con estas cifras (mensajes/lote-10/manejo-medida-revision.md, cambio 3).
+// informa: la ayuda de dirección se ajusta en manejo-1 con estas cifras
+// (mensajes/lote-10/manejo-medida-revision.md, cambio 3). No va en ctest: tarda 89 s en Debug
+// (revisión de la tarea, cambio 6). Se lanza a mano en Release
+// (build/windows-release/tests/sim/Release/rally_hairpin_measure.exe), unos 7 s, y escribe la
+// tabla; devuelve 1 si el guion no vale.
 
 #include "car_worlds.h"
 #include "io/recording.h"
@@ -15,8 +18,6 @@
 #include "sim/steer_assist.h"
 #include "stage_driver.h"
 #include "stage_exits.h"
-
-#include <doctest/doctest.h>
 
 #include <algorithm>
 #include <cmath>
@@ -242,9 +243,9 @@ Hairpin run_hairpin(bool assist, bool brake_first) {
 
 } // namespace
 
-TEST_CASE("hairpin: R 17 of sierra scripted with full lock, the assist on and off, with and "
-          "without braking first") {
+int main() {
     const rally::sim::JoltRuntime runtime;
+    bool valid = true;
     std::string table;
     for (const bool brake_first : {false, true}) {
         for (const bool assist : {true, false}) {
@@ -281,16 +282,23 @@ TEST_CASE("hairpin: R 17 of sierra scripted with full lock, the assist on and of
             table += row;
             if (!brake_first) {
                 // El guion vale: entra a la velocidad de las pasadas de Lucas.
-                CHECK(std::abs(h.entry_kmh - kEntryKmh) <= 3.0);
+                if (std::abs(h.entry_kmh - kEntryKmh) > 3.0) {
+                    std::fprintf(stderr, "el guion no vale: entra a %.1f km/h\n", h.entry_kmh);
+                    valid = false;
+                }
             }
-            CHECK(h.samples > 0);
+            if (h.samples == 0) {
+                std::fprintf(stderr, "el guion no vale: sin muestras en la curva\n");
+                valid = false;
+            }
         }
     }
-    MESSAGE(
+    std::printf(
         "horquilla de R 17 de sierra (s 1263,3), mando a tope a la derecha sin pedales; frente "
         "a las pasadas de Lucas: recorte 0,40 sin pedales en las curvas lentas y 0,43 en las "
         "horquillas, y en la R 17 entera 0,31 / 0,21 / 0,55 / 0,33; α relajada del. 14,9 / 16,1 / "
         "9,4 / 11,8°, tras. 13,9 / 29,3 / 7,5 / 4,6°; carga delante 0,433 / 0,413 / 0,466 / "
-        "0,452 (recorte −1: ayuda apagada):\n",
-        table);
+        "0,452 (recorte −1: ayuda apagada):\n%s",
+        table.c_str());
+    return valid ? 0 : 1;
 }
