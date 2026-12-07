@@ -244,6 +244,7 @@ Las grabaciones de cada pasada quedan en `grabaciones/AAAAMMDD-HHMMSS.rrec` junt
 - `run <archivo> --bench N`: ms por paso, sin y con la captura de la telemetría, alternando las dos en cada repetición, con los 5 pasos más lentos (repetición y paso). Si los pasos más lentos cambian de una repetición a otra, son ruido del sistema y no de la simulación.
 - `run tests/data/recordings/bench_lap.rrec --bench 10`: la medida de referencia del coste por paso (120 s del coche congelado en la zona; presupuesto ≤ 0,5 ms de media en Release).
 - `rewrite <archivo>`: solo para grabaciones sintéticas de tests.
+- Para reescribir el pie de `tests/data/recordings` sin cambiar el formato cuando cambia la física: `RALLY_REWRITE_RECORDINGS=<ruta absoluta de tests/data/recordings> rally_tests_io -tc="rewrite_recordings: tool*"` (Release). Reescribe en su sitio las que no dan su pie (versión de la simulación distinta o cualquier campo del pie), con su formato y su cabecera, y dice cuáles. Nunca escribe en `docs/manejo/`. Antes, `RALLY_WRITE_STAGE_REC` para `stage_lazadas`.
 - `synth <salida.rrec> --car <archivo.car>`: genera `bench_lap.rrec` (120 s de entradas sintéticas deterministas en la zona).
 - `zone --json <archivo> [--blind <superficie>]`: trazado de la zona de pruebas para los scripts de Python.
 - `columns --md [<archivo>]`: la tabla de columnas.
