@@ -4,7 +4,7 @@
 
 | Tarea | Fecha | Horas | Resultado |
 |---|---|---|---|
-| lote-10 `corregir-notas`: órdenes «corregir» y «borrar esta» con el ancla exacta (mm), resultado «ya pasada», protocolo 6, estado de las notas con el contenido de cada una, registro `format=4` | 2026-12-08 | | Lista (ver informe) |
+| lote-10 `corregir-notas`: órdenes «corregir» y «borrar esta» con el ancla exacta (mm), resultado «ya pasada», protocolo 6, estado de las notas con el contenido de cada una, registro `format=4` | 2026-12-08 | | Lista (ver informe; Release 1054/1054, Debug 1027/1027) |
 
 ## Hallazgos
 
