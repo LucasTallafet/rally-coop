@@ -55,6 +55,10 @@ const char* order_text(game::NoteOrderKind kind) {
         return "borrar";
     case game::NoteOrderKind::ClearAll:
         return "vaciar";
+    case game::NoteOrderKind::CorrectNote:
+        return "corregir";
+    case game::NoteOrderKind::EraseThis:
+        return "borrar esta";
     }
     return "";
 }
@@ -67,6 +71,8 @@ const char* result_text(game::NoteResult result) {
         return "sin nota";
     case game::NoteResult::Invalid:
         return "no valida";
+    case game::NoteResult::Passed:
+        return "ya pasada";
     }
     return "";
 }
@@ -93,7 +99,7 @@ std::string notes_log_header(std::string_view stage_name) {
     out += "\n# stage=";
     out += stage_name;
     out += "\nstep,order,result,note_id,anchor_s,note,distance,distance_source,real_distance_m,"
-           "car_s,erased,origin\n";
+           "car_s,erased,old_note_id,old_note,origin\n";
     return out;
 }
 
@@ -108,14 +114,18 @@ void append_notes_log_row(std::uint64_t step, double car_s, const game::NoteOrde
         note = applied.note;
     } else if (applied.result != game::NoteResult::Applied &&
                (order.kind == game::NoteOrderKind::Corner ||
-                order.kind == game::NoteOrderKind::Hazard) &&
+                order.kind == game::NoteOrderKind::Hazard ||
+                order.kind == game::NoteOrderKind::CorrectNote ||
+                order.kind == game::NoteOrderKind::EraseThis) &&
                (order.s - order.s) == 0.0) {
+        // Rechazada: lo pedido. «Borrar esta» sin nota solo lleva el ancla.
         has_note = true;
         note.s = order.s;
-        if (order.kind == game::NoteOrderKind::Corner) {
+        if (order.kind == game::NoteOrderKind::Corner ||
+            order.kind == game::NoteOrderKind::CorrectNote) {
             note.grade = order.grade;
             note.side = order.side;
-        } else {
+        } else if (order.kind == game::NoteOrderKind::Hazard) {
             note.marks = game::mark_bit(order.mark);
         }
     }
@@ -152,6 +162,14 @@ void append_notes_log_row(std::uint64_t step, double car_s, const game::NoteOrde
     append_real(car_s, out);
     out += ',';
     append_uint(static_cast<std::uint64_t>(applied.erased), out);
+    out += ',';
+    if (applied.has_old) {
+        append_uint(applied.old_note.id, out);
+    }
+    out += ',';
+    if (applied.has_old) {
+        out += game::note_text(applied.old_note);
+    }
     out += ',';
     out += note_origin_text(origin);
     out += '\n';

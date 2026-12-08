@@ -1,4 +1,4 @@
-// Notas por ENet de verdad, por 127.0.0.1 y en un solo proceso (protocolo 5). Cada fase tiene un
+// Notas por ENet de verdad, por 127.0.0.1 y en un solo proceso (protocolo 6). Cada fase tiene un
 // máximo de 5 s. La cola vive fuera de net::Host: aquí la aplica el test, como hará la plataforma.
 
 #include "car_worlds.h"
@@ -65,14 +65,21 @@ NoteOrder random_order(rally::sim::Pcg32& rng) {
     if (pick < 85) {
         return distance_order(counter_distance(static_cast<int>(rng.next_u32() % 100) * 10));
     }
-    if (pick < 96) {
+    if (pick < 91) {
         return erase_last_order();
+    }
+    if (pick < 94) {
+        return correct_order(s, NoteGrade::G2, NoteSide::Right);
+    }
+    if (pick < 97) {
+        return erase_this_order(s);
     }
     return clear_all_order();
 }
 
 NoteOrder arrived(NoteOrder o) {
-    if (o.kind == NoteOrderKind::Corner || o.kind == NoteOrderKind::Hazard) {
+    if (o.kind == NoteOrderKind::Corner || o.kind == NoteOrderKind::Hazard ||
+        o.kind == NoteOrderKind::CorrectNote || o.kind == NoteOrderKind::EraseThis) {
         o.s = from_mm(to_mm(o.s));
     }
     return o;
@@ -151,6 +158,95 @@ TEST_CASE(
     }
     // Una orden que no es válida no sale.
     CHECK_FALSE(copilot->send_note_order(corner_order(1.0, NoteGrade::None, NoteSide::Left)));
+}
+
+TEST_CASE("net_notes: correct and erase this go by the anchor the copilot saw") {
+    auto host = start_host();
+    HostSide side;
+    side.host = host.get();
+    side.queue.reset(2000.0);
+    auto copilot = start_copilot(host->port());
+    connect_with_world(side, *copilot);
+    // Dos notas, a 100 y 300 m; la segunda lleva una distancia.
+    REQUIRE(copilot->send_note_order(corner_order(100.0004, NoteGrade::G3, NoteSide::Left)));
+    REQUIRE(copilot->send_note_order(corner_order(300.0, NoteGrade::G5, NoteSide::Right)));
+    REQUIRE(copilot->send_note_order(distance_order(counter_distance(60))));
+    REQUIRE(pump(host.get(), {copilot.get()}, [&] {
+        side.frame();
+        return copilot->notes().revision == 3;
+    }));
+    REQUIRE(copilot->notes().count == 2);
+    // La tablet pide con el ancla que recibió.
+    const double anchor = copilot->notes().anchors[0];
+    CHECK(anchor == 100.0);
+    REQUIRE(copilot->send_note_order(correct_order(anchor, NoteGrade::G1, NoteSide::Left)));
+    REQUIRE(pump(host.get(), {copilot.get()}, [&] {
+        side.frame();
+        return copilot->notes().revision == 4;
+    }));
+    CHECK(copilot->notes().last_result == NoteResult::Applied);
+    CHECK(side.queue.size() == 2);
+    CHECK(side.queue.last().grade == NoteGrade::G1);
+    CHECK(side.queue.last().s == 100.0); // la orden llega cuantizada a mm
+    CHECK(copilot->notes().notes[1].grade == NoteGrade::G1);
+    CHECK(copilot->notes().notes[0].grade == NoteGrade::G5);
+    CHECK(copilot->notes().notes[0].distance.metres == 60);
+    CHECK(copilot->notes() == notes_state_from(side.queue, copilot->notes().generation));
+
+    // Sin nota con ese ancla.
+    REQUIRE(copilot->send_note_order(erase_this_order(150.0)));
+    REQUIRE(pump(host.get(), {copilot.get()}, [&] {
+        side.frame();
+        return copilot->notes().revision == 5;
+    }));
+    CHECK(copilot->notes().last_result == NoteResult::NoNote);
+    CHECK(side.queue.size() == 2);
+
+    // El coche pasa el ancla de 300 m: corregir se rechaza como «ya pasada»; borrar esta, no.
+    side.car_s = 310.0;
+    REQUIRE(copilot->send_note_order(correct_order(300.0, NoteGrade::G2, NoteSide::Left)));
+    REQUIRE(pump(host.get(), {copilot.get()}, [&] {
+        side.frame();
+        return copilot->notes().revision == 6;
+    }));
+    CHECK(copilot->notes().last_result == NoteResult::Passed);
+    CHECK(side.queue.size() == 2);
+    CHECK(copilot->notes().notes[0].grade == NoteGrade::G5);
+    REQUIRE(copilot->send_note_order(erase_this_order(300.0)));
+    REQUIRE(pump(host.get(), {copilot.get()}, [&] {
+        side.frame();
+        return copilot->notes().revision == 7;
+    }));
+    CHECK(copilot->notes().last_result == NoteResult::Applied);
+    CHECK(copilot->notes().count == 1);
+    CHECK(copilot->notes() == notes_state_from(side.queue, copilot->notes().generation));
+    CHECK(host->stats().orders_dropped == 0);
+}
+
+TEST_CASE("net_notes: a state of 256 notes (2074 B, more than one ENet fragment) arrives whole") {
+    auto host = start_host();
+    HostSide side;
+    side.host = host.get();
+    side.queue.reset(5000.0);
+    auto copilot = start_copilot(host->port());
+    connect_with_world(side, *copilot);
+    for (int i = 0; i < kMaxNotes; ++i) {
+        side.queue.apply(corner_order(i * 3.0 + 0.0004, static_cast<NoteGrade>(1 + i % 7),
+                                      i % 2 == 0 ? NoteSide::Left : NoteSide::Right),
+                         0.0);
+        if (i % 3 == 0) {
+            side.queue.apply(mark_order(NoteMark::Bumps), 0.0);
+            side.queue.apply(distance_order(counter_distance((i % 100) * 10)), 0.0);
+        }
+    }
+    REQUIRE(side.queue.size() == kMaxNotes);
+    const NotesState expected = notes_state_from(side.queue, 0);
+    CHECK(encode_notes_state(expected).size() == 2074);
+    REQUIRE(pump(host.get(), {copilot.get()}, [&] {
+        side.frame();
+        return copilot->notes().count == kMaxNotes;
+    }));
+    CHECK(copilot->notes() == notes_state_from(side.queue, copilot->notes().generation));
 }
 
 TEST_CASE("net_notes: with the bad link the orders still arrive, because they go reliable") {
@@ -432,7 +528,7 @@ TEST_CASE("net_notes: cost of the notes in a host frame") {
         std::uint32_t erased = 0;
     };
     // `full`: la cola empieza con 256 notas y solo llegan curvas y peligros, así que cada orden
-    // echa a la primera y publica el estado de 1050 B.
+    // echa a la primera y publica el estado de 2074 B.
     auto run = [](int orders_per_second, bool full) {
         auto host = start_host();
         HostSide side;

@@ -1,9 +1,11 @@
 #pragma once
 
-// Protocolo de red 5 (1: lote 3 §2.5; 2: lote 5 §2.4, el mundo lleva el hash del suelo del
+// Protocolo de red 6 (1: lote 3 §2.5; 2: lote 5 §2.4, el mundo lleva el hash del suelo del
 // tramo; 3: lote 6 §2.2, el estado del coche lleva s, t y «en carretera»; 4: lote 7 §2.2, los
 // mensajes de notas de net/notes_wire.h; 5: lote 8, mensajes 7 y 8 de la tablet
-// (net/tablet_wire.h), las marcas de la nota son u16, hay 8 peligros y «vaciar» quita todas):
+// (net/tablet_wire.h), las marcas de la nota son u16, hay 8 peligros y «vaciar» quita todas; 6:
+// lote 10, órdenes «corregir» y «borrar esta» con el ancla en mm, resultado «ya pasada» y el
+// estado de las notas lleva grado, lado, marcas y distancia de cada una):
 // constantes y mensajes de control. Little-endian, campo a campo; cada mensaje empieza por un u8
 // con su tipo. El estado del coche (tipo 1) está en net/car_state.h. Sin ENet.
 
@@ -15,7 +17,7 @@
 
 namespace rally::net {
 
-inline constexpr std::uint16_t kProtocolVersion = 5;
+inline constexpr std::uint16_t kProtocolVersion = 6;
 inline constexpr std::uint16_t kDefaultPort = 29470;
 inline constexpr int kStateEverySteps = 8;           // 30 Hz a 240 Hz
 inline constexpr double kStepRate = 240.0;           // pasos por segundo de la simulación

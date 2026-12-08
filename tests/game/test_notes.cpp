@@ -27,7 +27,20 @@ struct Model {
     std::uint32_t next_id = 1;
     double length = 0.0;
 
-    NoteResult apply(const NoteOrder& o, double /*car_s*/) {
+    // El ancla en mm, redondeada aparte de game::anchor_mm: el modelo no usa lo que prueba.
+    static long long mm(double s) { return static_cast<long long>(std::floor(s * 1000.0 + 0.5)); }
+
+    // Índice de la última nota llegada con ese ancla en mm, o -1.
+    int find(double s) const {
+        for (int i = static_cast<int>(notes.size()) - 1; i >= 0; --i) {
+            if (mm(notes[static_cast<std::size_t>(i)].s) == mm(s)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    NoteResult apply(const NoteOrder& o, double car_s) {
         if (!valid(o)) {
             return NoteResult::Invalid;
         }
@@ -70,6 +83,33 @@ struct Model {
             erased_ids.push_back(notes.back().id);
             notes.pop_back();
             return NoteResult::Applied;
+        case NoteOrderKind::CorrectNote: {
+            const int i = find(o.s);
+            if (i < 0) {
+                return NoteResult::NoNote;
+            }
+            const Note old = notes[static_cast<std::size_t>(i)];
+            if (old.s < car_s) {
+                return NoteResult::Passed;
+            }
+            notes.erase(notes.begin() + i);
+            Note n;
+            n.id = next_id++;
+            n.s = old.s;
+            n.grade = o.grade;
+            n.side = o.side;
+            notes.push_back(n);
+            return NoteResult::Applied;
+        }
+        case NoteOrderKind::EraseThis: {
+            const int i = find(o.s);
+            if (i < 0) {
+                return NoteResult::NoNote;
+            }
+            erased_ids.push_back(notes[static_cast<std::size_t>(i)].id);
+            notes.erase(notes.begin() + i);
+            return NoteResult::Applied;
+        }
         case NoteOrderKind::ClearAll: {
             if (notes.empty()) {
                 return NoteResult::NoNote;
@@ -140,6 +180,30 @@ NoteOrder random_order(rally::sim::Pcg32& rng, double length) {
 NoteOrder filling_order(rally::sim::Pcg32& rng, double length) {
     NoteOrder o = random_order(rng, length);
     while (o.kind == NoteOrderKind::EraseLast || o.kind == NoteOrderKind::ClearAll) {
+        o = random_order(rng, length);
+    }
+    return o;
+}
+
+// Como random_order, y además «corregir» y «borrar esta» (un 15 %): la mitad con el ancla de una
+// nota que existe (si no, solo se vería «sin nota»). `destructive` = false deja fuera «borrar
+// esta».
+NoteOrder ref_order(rally::sim::Pcg32& rng, double length, const std::vector<Note>& notes,
+                    bool destructive) {
+    if (rng.next_u32() % 100 < 15) {
+        double s = static_cast<double>(rng.next_u32() % 100000) / 100000.0 * length;
+        if (!notes.empty() && rng.next_u32() % 2 == 0) {
+            s = notes[rng.next_u32() % notes.size()].s;
+        }
+        if (destructive && rng.next_u32() % 2 == 0) {
+            return erase_this_order(s);
+        }
+        return corner_order(s, static_cast<NoteGrade>(1 + rng.next_u32() % 7),
+                            rng.next_u32() % 2 == 0 ? NoteSide::Left : NoteSide::Right);
+    }
+    NoteOrder o = random_order(rng, length);
+    while (!destructive &&
+           (o.kind == NoteOrderKind::EraseLast || o.kind == NoteOrderKind::ClearAll)) {
         o = random_order(rng, length);
     }
     return o;
@@ -588,6 +652,13 @@ TEST_CASE("notes: applying orders and asking the queue make no allocations") {
         q.apply(orders[static_cast<std::size_t>(i)], static_cast<double>(i % 2000));
         ahead += q.view(static_cast<double>((i * 7) % 2000)).ahead;
         ahead += static_cast<int>(q.erased_total() & 1u);
+        if (q.size() > 0 && i % 5 == 0) {
+            const double anchor = q.at(i % q.size()).s;
+            const NoteOrder extra = i % 2 == 0
+                                        ? correct_order(anchor, NoteGrade::G3, NoteSide::Left)
+                                        : erase_this_order(anchor);
+            q.apply(extra, static_cast<double>(i % 1000));
+        }
     }
     // Con la cola llena cada curva o peligro desaloja y desplaza 255 notas: tampoco reserva.
     q.reset(2000.0);
@@ -611,7 +682,7 @@ TEST_CASE("notes: the game never changes a note (300 random orders against a ref
         double car_s = 0.0;
         for (int i = 0; i < 300; ++i) {
             car_s = static_cast<double>(rng.next_u32() % 1500);
-            const NoteOrder o = random_order(rng, 1500.0);
+            const NoteOrder o = ref_order(rng, 1500.0, m.notes, true);
             const NoteResult expected = m.apply(o, car_s);
             const NoteApplied got = q.apply(o, car_s);
             REQUIRE(got.result == expected);
@@ -642,7 +713,7 @@ TEST_CASE("notes: a full queue matches the reference (600 orders without clearin
     q.reset(1500.0);
     m.length = 1500.0;
     for (int i = 0; i < 600; ++i) {
-        const NoteOrder o = filling_order(rng, 1500.0);
+        const NoteOrder o = ref_order(rng, 1500.0, m.notes, false);
         const NoteResult expected = m.apply(o, 0.0);
         REQUIRE(q.apply(o, 0.0).result == expected);
         check_same(q, m);
@@ -727,4 +798,257 @@ TEST_CASE("notes: real distance in lazadas against the plan by hand") {
     CHECK(std::abs(metres - 140.0) <= 1e-6);
     // Sin cambios no hay distancia real.
     CHECK_FALSE(real_distance_after(std::vector<DirectionChange>{}, 10.0, metres));
+}
+
+// ---- Corregir una nota y borrar esta (lote 10) ----
+
+namespace {
+
+NoteQueue three_notes() {
+    NoteQueue q;
+    q.reset(1000.0);
+    q.apply(corner(100.0, NoteGrade::G3, NoteSide::Left), 0.0);
+    q.apply(corner(200.0, NoteGrade::G4, NoteSide::Right), 0.0);
+    q.apply(corner(300.0, NoteGrade::G5, NoteSide::Left), 0.0);
+    q.apply(mark_order(NoteMark::Long), 0.0);
+    q.apply(distance_order(counter_distance(80)), 0.0);
+    return q;
+}
+
+} // namespace
+
+TEST_CASE("notes: correct changes that note, sends it to the end and nothing else") {
+    NoteQueue q = three_notes();
+    const Note first = q.at(0);
+    const Note second = q.at(1);
+    const Note third = q.at(2);
+    REQUIRE(third.id == 3);
+    CHECK(q.erased_total() == 0);
+
+    const NoteApplied a = q.apply(correct_order(200.0, NoteGrade::G1, NoteSide::Left), 50.0);
+    CHECK(a.result == NoteResult::Applied);
+    CHECK(a.erased == 0);
+    REQUIRE(a.has_note);
+    REQUIRE(a.has_old);
+    CHECK(a.old_note == second);
+    CHECK(a.note.id == 4); // llegada nueva: el id siguiente
+    CHECK(a.note.s == 200.0);
+    CHECK(a.note.grade == NoteGrade::G1);
+    CHECK(a.note.side == NoteSide::Left);
+    CHECK(a.note.marks == 0);
+    CHECK(a.note.distance.kind == DistanceKind::None);
+    REQUIRE(q.size() == 3);
+    CHECK(q.at(0) == first);
+    CHECK(q.at(1) == third);
+    CHECK(q.at(2) == a.note);
+    CHECK(q.erased_total() == 0); // no es un borrado
+    CHECK(q.last_result() == NoteResult::Applied);
+
+    // Un modificador y una distancia que se canten despuÃ©s van a la corregida.
+    q.apply(mark_order(NoteMark::Opens), 50.0);
+    q.apply(distance_order(counter_distance(40)), 50.0);
+    CHECK(q.last().id == 4);
+    CHECK(q.last().marks == mark_bit(NoteMark::Opens));
+    CHECK(q.last().distance.metres == 40);
+    CHECK(q.at(1) == third);
+}
+
+TEST_CASE("notes: correct turns a hazard-only note into a corner and keeps the anchor") {
+    NoteQueue q;
+    q.reset(500.0);
+    q.apply(hazard_order(123.4567, NoteMark::Crest), 0.0);
+    const NoteApplied a = q.apply(correct_order(123.457, NoteGrade::G2, NoteSide::Right), 0.0);
+    CHECK(a.result == NoteResult::Applied);
+    CHECK(a.note.s == 123.4567); // conserva su ancla sin cuantizar
+    CHECK(a.note.marks == 0);
+    CHECK(note_text(a.note) == "2 derecha");
+}
+
+TEST_CASE("notes: erase this removes that note and counts as erased") {
+    NoteQueue q = three_notes();
+    const NoteApplied a = q.apply(erase_this_order(200.0), 0.0);
+    CHECK(a.result == NoteResult::Applied);
+    CHECK(a.erased == 1);
+    REQUIRE(a.has_note);
+    CHECK(a.note.id == 2);
+    REQUIRE(q.size() == 2);
+    CHECK(q.at(0).id == 1);
+    CHECK(q.at(1).id == 3);
+    CHECK(q.erased_total() == 1);
+    CHECK(q.erased(0).id == 2);
+    // Â«Borrar la ÃºltimaÂ» sigue quitando la Ãºltima.
+    q.apply(erase_last_order(), 0.0);
+    REQUIRE(q.size() == 1);
+    CHECK(q.at(0).id == 1);
+    CHECK(q.erased(1).id == 3);
+}
+
+TEST_CASE("notes: erase this of the last note sends the next modifier to the new last") {
+    NoteQueue q = three_notes();
+    q.apply(erase_this_order(300.0), 0.0);
+    const NoteApplied a = q.apply(mark_order(NoteMark::Caution), 0.0);
+    CHECK(a.result == NoteResult::Applied);
+    CHECK(q.last().id == 2);
+    CHECK(q.last().marks == mark_bit(NoteMark::Caution));
+}
+
+TEST_CASE("notes: erase last right after a correction removes the corrected note") {
+    NoteQueue q = three_notes();
+    const NoteApplied c = q.apply(correct_order(100.0, NoteGrade::G6, NoteSide::Right), 0.0);
+    const NoteApplied e = q.apply(erase_last_order(), 0.0);
+    CHECK(e.note.id == c.note.id);
+    CHECK(q.size() == 2);
+}
+
+TEST_CASE("notes: no note with that anchor, an empty queue, and a cleared queue") {
+    NoteQueue q;
+    q.reset(1000.0);
+    CHECK(q.apply(correct_order(10.0, NoteGrade::G1, NoteSide::Left), 0.0).result ==
+          NoteResult::NoNote);
+    CHECK(q.apply(erase_this_order(10.0), 0.0).result == NoteResult::NoNote);
+    q = three_notes();
+    // La mÃ¡s cercana no cuenta: 2 mm mÃ¡s allÃ¡ no es la misma ancla en mm.
+    CHECK(q.apply(correct_order(100.002, NoteGrade::G1, NoteSide::Left), 0.0).result ==
+          NoteResult::NoNote);
+    CHECK(q.apply(erase_this_order(150.0), 0.0).result == NoteResult::NoNote);
+    CHECK(q.size() == 3);
+    q.apply(clear_all_order(), 0.0);
+    CHECK(q.apply(correct_order(100.0, NoteGrade::G1, NoteSide::Left), 0.0).result ==
+          NoteResult::NoNote);
+    CHECK(q.apply(erase_this_order(100.0), 0.0).result == NoteResult::NoNote);
+    // Sin nota, el coche pasado no cambia el resultado: sin nota, no Â«ya pasadaÂ».
+    CHECK(q.apply(correct_order(100.0, NoteGrade::G1, NoteSide::Left), 500.0).result ==
+          NoteResult::NoNote);
+}
+
+TEST_CASE("notes: correct of a passed note is refused, with the edge cases") {
+    NoteQueue q = three_notes(); // 100, 200, 300
+    const Note before = q.at(1);
+    // Coche en el ancla: se aplica. Un milÃ­metro mÃ¡s allÃ¡: ya pasada.
+    NoteApplied a = q.apply(correct_order(200.0, NoteGrade::G2, NoteSide::Left), 200.0);
+    CHECK(a.result == NoteResult::Applied);
+    q = three_notes();
+    a = q.apply(correct_order(200.0, NoteGrade::G2, NoteSide::Left), 200.001);
+    CHECK(a.result == NoteResult::Passed);
+    CHECK_FALSE(a.has_note);
+    REQUIRE(a.has_old);
+    CHECK(a.old_note == before);
+    CHECK(q.at(1) == before); // no cambia nada
+    CHECK(q.size() == 3);
+    CHECK(q.last_result() == NoteResult::Passed);
+    CHECK(q.erased_total() == 0);
+    // Coche recolocado por detrÃ¡s: vuelve a aplicarse.
+    a = q.apply(correct_order(200.0, NoteGrade::G2, NoteSide::Left), 50.0);
+    CHECK(a.result == NoteResult::Applied);
+    // Â«Borrar estaÂ» quita tambiÃ©n una nota ya pasada.
+    q = three_notes();
+    a = q.apply(erase_this_order(100.0), 900.0);
+    CHECK(a.result == NoteResult::Applied);
+    CHECK(q.size() == 2);
+}
+
+TEST_CASE("notes: results are checked in order: invalid, no note, passed") {
+    NoteQueue q = three_notes();
+    // Grado o lado None sobre un ancla que existe: no vÃ¡lida.
+    CHECK(q.apply(correct_order(200.0, NoteGrade::None, NoteSide::Left), 0.0).result ==
+          NoteResult::Invalid);
+    CHECK(q.apply(correct_order(200.0, NoteGrade::G3, NoteSide::None), 0.0).result ==
+          NoteResult::Invalid);
+    CHECK(q.apply(correct_order(std::numeric_limits<double>::quiet_NaN(), NoteGrade::G3,
+                                NoteSide::Left),
+                  0.0)
+              .result == NoteResult::Invalid);
+    CHECK(q.apply(erase_this_order(std::numeric_limits<double>::infinity()), 0.0).result ==
+          NoteResult::Invalid);
+    // Sin nota con ese ancla y el coche pasado: sin nota.
+    CHECK(q.apply(correct_order(250.0, NoteGrade::G3, NoteSide::Left), 900.0).result ==
+          NoteResult::NoNote);
+    CHECK(q.size() == 3);
+}
+
+TEST_CASE("notes: with several notes on one anchor the last to arrive is the one") {
+    NoteQueue q;
+    q.reset(1000.0);
+    q.apply(corner(100.0001, NoteGrade::G1, NoteSide::Left), 0.0);  // id 1
+    q.apply(corner(300.0, NoteGrade::G2, NoteSide::Left), 0.0);     // id 2
+    q.apply(corner(100.0004, NoteGrade::G3, NoteSide::Right), 0.0); // id 3, mismo mm
+    NoteApplied a = q.apply(correct_order(100.0, NoteGrade::G6, NoteSide::Left), 0.0);
+    CHECK(a.result == NoteResult::Applied);
+    CHECK(a.old_note.id == 3);
+    CHECK(q.at(0).id == 1);
+    CHECK(q.at(0).grade == NoteGrade::G1); // la primera no se toca
+    CHECK(q.at(1).id == 2);
+    q.apply(erase_this_order(100.0), 0.0); // quita la corregida (id 4)
+    CHECK(q.size() == 2);
+    a = q.apply(erase_this_order(100.0), 0.0);
+    CHECK(a.note.id == 1);
+    CHECK(q.size() == 1);
+}
+
+TEST_CASE("notes: anchors clamped to the stage compare in mm like on the wire") {
+    NoteQueue q;
+    q.reset(1234.5678);
+    q.apply(corner(5000.0, NoteGrade::G2, NoteSide::Left), 0.0); // acotada a 1234.5678
+    q.apply(corner(-7.0, NoteGrade::G3, NoteSide::Right), 0.0);  // acotada a 0
+    CHECK(q.at(0).s == 1234.5678);
+    // La tablet recibe 1234.568 y pide con eso.
+    CHECK(q.apply(correct_order(1234.568, NoteGrade::G1, NoteSide::Right), 0.0).result ==
+          NoteResult::Applied);
+    CHECK(q.apply(erase_this_order(0.0), 0.0).result == NoteResult::Applied);
+    CHECK(q.size() == 1);
+    CHECK(anchor_mm(1234.5678) == 1234568);
+    CHECK(anchor_mm(0.0005) == 1);
+    CHECK(anchor_mm(-0.0004) == 0);
+}
+
+TEST_CASE("notes: with a full queue, correct sends the first to the end and evicts nothing") {
+    NoteQueue q;
+    q.reset(2000.0);
+    for (int i = 0; i < kMaxNotes; ++i) {
+        q.apply(corner(static_cast<double>(i) * 7.0, NoteGrade::G3, NoteSide::Left), 0.0);
+    }
+    REQUIRE(q.size() == kMaxNotes);
+    const std::uint32_t second_id = q.at(1).id;
+    const NoteApplied a = q.apply(correct_order(0.0, NoteGrade::G5, NoteSide::Right), 0.0);
+    CHECK(a.result == NoteResult::Applied);
+    CHECK(a.erased == 0);
+    CHECK(q.erased_total() == 0);
+    CHECK(q.size() == kMaxNotes);
+    CHECK(q.at(0).id == second_id);
+    CHECK(q.last().id == a.note.id);
+    // La siguiente curva echa a la que ahora es primera por llegada: la segunda de antes.
+    const NoteApplied b = q.apply(corner(1900.0, NoteGrade::G1, NoteSide::Left), 0.0);
+    CHECK(b.erased == 1);
+    CHECK(q.erased(0).id == second_id);
+    // Â«Borrar estaÂ» con la cola llena: quita esa y nada mÃ¡s.
+    const NoteApplied c = q.apply(erase_this_order(7.0 * 100.0), 0.0);
+    CHECK(c.result == NoteResult::Applied);
+    CHECK(c.erased == 1);
+    CHECK(q.size() == kMaxNotes - 1);
+}
+
+TEST_CASE("notes: two passes with the same orders leave the same queue") {
+    auto run = [] {
+        rally::sim::Pcg32 rng(404, 8);
+        NoteQueue q;
+        q.reset(1500.0);
+        for (int i = 0; i < 2000; ++i) {
+            std::vector<Note> notes;
+            for (int k = 0; k < q.size(); ++k) {
+                notes.push_back(q.at(k));
+            }
+            const NoteOrder o = ref_order(rng, 1500.0, notes, true);
+            q.apply(o, static_cast<double>(rng.next_u32() % 1500));
+        }
+        std::vector<Note> out;
+        for (int k = 0; k < q.size(); ++k) {
+            out.push_back(q.at(k));
+        }
+        return std::make_pair(out, q.erased_total());
+    };
+    const auto a = run();
+    const auto b = run();
+    CHECK(a.first == b.first);
+    CHECK(a.second == b.second);
+    CHECK_FALSE(a.first.empty());
 }

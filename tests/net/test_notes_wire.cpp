@@ -1,4 +1,4 @@
-// Mensajes de notas del protocolo 5: ida y vuelta y rechazo de lo mal formado. Sin ENet.
+// Mensajes de notas del protocolo 6: ida y vuelta y rechazo de lo mal formado. Sin ENet.
 
 #include "game/notes.h"
 #include "net/notes_wire.h"
@@ -50,7 +50,8 @@ NoteOrder random_order(rally::sim::Pcg32& rng) {
 
 // La orden tal como llega: el ancla pasa por milímetros.
 NoteOrder arrived(NoteOrder o) {
-    if (o.kind == NoteOrderKind::Corner || o.kind == NoteOrderKind::Hazard) {
+    if (o.kind == NoteOrderKind::Corner || o.kind == NoteOrderKind::Hazard ||
+        o.kind == NoteOrderKind::CorrectNote || o.kind == NoteOrderKind::EraseThis) {
         o.s = from_mm(to_mm(o.s));
     }
     return o;
@@ -88,6 +89,10 @@ TEST_CASE("net_notes_wire: every kind of order makes the round trip") {
         distance_order(counter_distance(300)),
         erase_last_order(),
         clear_all_order(),
+        correct_order(123.4567, NoteGrade::G4, NoteSide::Left),
+        correct_order(0.0, NoteGrade::Hairpin, NoteSide::Right),
+        erase_this_order(88.8888),
+        erase_this_order(0.0),
     };
     for (const NoteOrder& o : orders) {
         const std::string msg = encode_note_order(o, 7);
@@ -145,7 +150,7 @@ TEST_CASE("net_notes_wire: the state of the notes makes the round trip with 0, 1
         const NotesState state = notes_state_from(q, 3);
         CHECK(state.count == count);
         const std::string msg = encode_notes_state(state);
-        CHECK(msg.size() == 26 + 4 * static_cast<std::size_t>(count));
+        CHECK(msg.size() == 26 + 8 * static_cast<std::size_t>(count));
         NotesState back;
         REQUIRE(decode_notes_state(bytes_of(msg), back));
         CHECK(back == state);
@@ -158,13 +163,13 @@ TEST_CASE("net_notes_wire: the state of the notes makes the round trip with 0, 1
         }
         CHECK(back.revision == q.revision());
     }
-    // 1050 B con 256 notas.
+    // 2074 B con 256 notas (26 + 8 por nota).
     NoteQueue q;
     q.reset(3000.0);
     for (int i = 0; i < kMaxNotes; ++i) {
         q.apply(corner_order(i, NoteGrade::G3, NoteSide::Left), 0.0);
     }
-    CHECK(encode_notes_state(notes_state_from(q, 0)).size() == 1050);
+    CHECK(encode_notes_state(notes_state_from(q, 0)).size() == 2074);
 }
 
 TEST_CASE("net_notes_wire: pending notes and the anchors the host has") {
@@ -223,7 +228,7 @@ TEST_CASE("net_notes_wire: malformed orders are rejected") {
     CHECK_FALSE(decode_note_order(bytes_of(with(0, 99)), o, g));             // tipo desconocido
     CHECK_FALSE(decode_note_order(bytes_of(with(0, kMsgNotesState)), o, g)); // tipo de otro mensaje
     CHECK_FALSE(decode_note_order(bytes_of(with(2, 0)), o, g));              // clase 0
-    CHECK_FALSE(decode_note_order(bytes_of(with(2, 7)), o, g));              // clase 7
+    CHECK_FALSE(decode_note_order(bytes_of(with(2, 9)), o, g));              // clase 9
     CHECK_FALSE(decode_note_order(bytes_of(with(7, 8)), o, g));              // grado fuera de rango
     CHECK_FALSE(decode_note_order(bytes_of(with(7, 0)), o, g));              // curva sin grado
     CHECK_FALSE(decode_note_order(bytes_of(with(8, 3)), o, g));              // lado fuera de rango
@@ -289,7 +294,7 @@ TEST_CASE("net_notes_wire: malformed states are rejected") {
     // Layout: 0 tipo, 1 generación, 2..5 revisión, 6 resultado, 7 hay última, 8..23 nota (id, s,
     // grado 16, lado 17, marcas 18..19, distancia 20..22, forma 23), 24..25 n.
     CHECK_FALSE(decode_notes_state(bytes_of(with(0, kMsgNoteOrder)), s));
-    CHECK_FALSE(decode_notes_state(bytes_of(with(6, 3)), s));  // resultado fuera de rango
+    CHECK_FALSE(decode_notes_state(bytes_of(with(6, 4)), s));  // resultado fuera de rango
     CHECK_FALSE(decode_notes_state(bytes_of(with(7, 2)), s));  // «hay última» no es 0 ni 1
     CHECK_FALSE(decode_notes_state(bytes_of(with(7, 0)), s));  // sin última pero con notas
     CHECK_FALSE(decode_notes_state(bytes_of(with(16, 9)), s)); // grado de la última fuera de rango
@@ -300,7 +305,7 @@ TEST_CASE("net_notes_wire: malformed states are rejected") {
     CHECK_FALSE(decode_notes_state(bytes_of(with(24, 5)), s));    // n que no cuadra con el tamaño
     std::string many = good;
     many[25] = 2; // n = 0x0200 = 512 > 256
-    many.resize(26 + 4 * 512, '\0');
+    many.resize(26 + 8 * 512, '\0');
     CHECK_FALSE(decode_notes_state(bytes_of(many), s));
 }
 
@@ -339,4 +344,164 @@ TEST_CASE("net_notes_wire: 10000 random messages are rejected or come back ident
         }
     }
     MESSAGE("aceptados: ", accepted_orders, " órdenes y ", accepted_states, " estados");
+}
+
+TEST_CASE("net_notes_wire: the two new orders keep their fields and reject the unused ones") {
+    NoteOrder o;
+    std::uint8_t g = 0;
+    // Layout como arriba: 2 clase, 3..6 s, 7 grado, 8 lado, 9 marca, 10 clase de distancia.
+    const std::string c = encode_note_order(correct_order(10.0, NoteGrade::G3, NoteSide::Left), 1);
+    REQUIRE(decode_note_order(bytes_of(c), o, g));
+    CHECK(o.kind == NoteOrderKind::CorrectNote);
+    CHECK(c[2] == 7);
+    CHECK_FALSE(decode_note_order(bytes_of([&] {
+                                      std::string m = c;
+                                      m[7] = 0;
+                                      return m;
+                                  }()),
+                                  o, g));
+    CHECK_FALSE(decode_note_order(bytes_of([&] {
+                                      std::string m = c;
+                                      m[8] = 0;
+                                      return m;
+                                  }()),
+                                  o, g));
+    CHECK_FALSE(decode_note_order(bytes_of([&] {
+                                      std::string m = c;
+                                      m[9] = 1;
+                                      return m;
+                                  }()),
+                                  o, g));
+    CHECK_FALSE(decode_note_order(bytes_of([&] {
+                                      std::string m = c;
+                                      m[10] = 1;
+                                      return m;
+                                  }()),
+                                  o, g));
+    const std::string e = encode_note_order(erase_this_order(10.0), 1);
+    REQUIRE(decode_note_order(bytes_of(e), o, g));
+    CHECK(o.kind == NoteOrderKind::EraseThis);
+    CHECK(e[2] == 8);
+    CHECK(o.s == 10.0);
+    CHECK_FALSE(decode_note_order(bytes_of([&] {
+                                      std::string m = e;
+                                      m[7] = 1;
+                                      return m;
+                                  }()),
+                                  o, g));
+    CHECK_FALSE(decode_note_order(bytes_of([&] {
+                                      std::string m = e;
+                                      m[8] = 1;
+                                      return m;
+                                  }()),
+                                  o, g));
+    CHECK_FALSE(decode_note_order(bytes_of([&] {
+                                      std::string m = e;
+                                      m[9] = 1;
+                                      return m;
+                                  }()),
+                                  o, g));
+    CHECK_FALSE(decode_note_order(bytes_of([&] {
+                                      std::string m = e;
+                                      m[2] = 9;
+                                      return m;
+                                  }()),
+                                  o, g));
+    // «Borrar la última» y «vaciar» siguen sin ancla.
+    std::string last = encode_note_order(erase_last_order(), 1);
+    last[3] = 1;
+    CHECK_FALSE(decode_note_order(bytes_of(last), o, g));
+}
+
+TEST_CASE("net_notes_wire: the state carries the content of every note") {
+    NoteQueue q;
+    q.reset(3000.0);
+    q.apply(corner_order(100.0, NoteGrade::G3, NoteSide::Left), 0.0);
+    q.apply(mark_order(NoteMark::Tightens), 0.0);
+    q.apply(distance_order(counter_distance(990)), 0.0);
+    q.apply(hazard_order(250.5, NoteMark::AdverseCamber), 0.0);
+    q.apply(distance_order(counter_distance(0)), 0.0);
+    q.apply(corner_order(400.0, NoteGrade::Hairpin, NoteSide::Right), 0.0);
+    const NotesState s = notes_state_from(q, 4);
+    REQUIRE(s.count == 3);
+    CHECK(s.notes[0].grade == NoteGrade::G3);
+    CHECK(s.notes[0].side == NoteSide::Left);
+    CHECK(s.notes[0].marks == mark_bit(NoteMark::Tightens));
+    CHECK(s.notes[0].distance.metres == 990);
+    CHECK(s.notes[1].grade == NoteGrade::None);
+    CHECK(s.notes[1].marks == mark_bit(NoteMark::AdverseCamber));
+    CHECK(s.notes[1].distance.kind == DistanceKind::Metres);
+    CHECK(s.notes[1].distance.metres == 0);
+    CHECK(s.notes[2].grade == NoteGrade::Hairpin);
+    for (int i = 0; i < 3; ++i) {
+        CHECK(s.notes[static_cast<std::size_t>(i)].id == 0);
+        CHECK(s.notes[static_cast<std::size_t>(i)].s == s.anchors[static_cast<std::size_t>(i)]);
+    }
+    // La última de la cola es la última nota, salvo el id.
+    Note same = s.notes[2];
+    same.id = s.last.id;
+    CHECK(same == s.last);
+    NotesState back;
+    const std::string msg = encode_notes_state(s);
+    REQUIRE(decode_notes_state(bytes_of(msg), back));
+    CHECK(back == s);
+    // Nada pasado de la cuenta: las posiciones de las notas son las de las anclas.
+    CHECK(notes_ahead(back, 300.0) == 1);
+}
+
+TEST_CASE("net_notes_wire: a note of the state is rejected field by field") {
+    NoteQueue q;
+    q.reset(3000.0);
+    q.apply(corner_order(100.0, NoteGrade::G3, NoteSide::Left), 0.0);
+    q.apply(distance_order(counter_distance(80)), 0.0);
+    const std::string good = encode_notes_state(notes_state_from(q, 1));
+    REQUIRE(good.size() == 26 + 8);
+    NotesState s;
+    REQUIRE(decode_notes_state(bytes_of(good), s));
+    // Layout de la nota 0: 26..29 ancla, 30 grado (bits 0..3) y lado (4..5), 31..32 marcas,
+    // 33 distancia (0 ninguna, 1 + metros/10).
+    auto with = [&](std::size_t index, std::uint8_t value) {
+        std::string msg = good;
+        msg[index] = static_cast<char>(value);
+        return msg;
+    };
+    CHECK(static_cast<std::uint8_t>(good[30]) == (3 | (1 << 4)));
+    CHECK(static_cast<std::uint8_t>(good[33]) == 9);
+    for (unsigned grade = 8; grade <= 15; ++grade) {
+        CHECK_FALSE(
+            decode_notes_state(bytes_of(with(30, static_cast<std::uint8_t>(grade | 0x10))), s));
+    }
+    CHECK_FALSE(decode_notes_state(bytes_of(with(30, 3 | (3 << 4))), s)); // lado 3
+    CHECK_FALSE(decode_notes_state(bytes_of(with(30, 3 | 0x40)), s));     // bit 6
+    CHECK_FALSE(decode_notes_state(bytes_of(with(30, 3 | 0x80)), s));     // bit 7
+    CHECK_FALSE(decode_notes_state(bytes_of(with(30, 3)), s));            // grado sin lado
+    CHECK_FALSE(decode_notes_state(bytes_of(with(30, 0x10)), s));         // lado sin grado
+    CHECK_FALSE(decode_notes_state(bytes_of(with(30, 0)), s));            // nota vacía
+    CHECK_FALSE(decode_notes_state(bytes_of(with(32, 0x08)), s));         // marca bit 11
+    CHECK_FALSE(decode_notes_state(bytes_of(with(32, 0x80)), s));         // marca bit 15
+    CHECK_FALSE(decode_notes_state(bytes_of(with(33, 101)), s));          // distancia > 990 m
+    CHECK_FALSE(decode_notes_state(bytes_of(with(33, 255)), s));
+    CHECK(decode_notes_state(bytes_of(with(33, 100)), s)); // 990 m
+    CHECK(decode_notes_state(bytes_of(with(33, 0)), s));   // sin distancia
+}
+
+TEST_CASE("net_notes_wire: game anchor_mm gives what the wire does") {
+    for (const double x : {0.0, 0.0005, 0.0015, -0.0004, -0.0005, 123.4567, 1234.5678, -7.25, 1e7,
+                           -1e7, 1e12, -1e12}) {
+        CHECK(rally::game::anchor_mm(x) == to_mm(x));
+    }
+}
+
+TEST_CASE("net_notes_wire: a state with the result already passed makes the round trip") {
+    NoteQueue q;
+    q.reset(1000.0);
+    q.apply(corner_order(100.0, NoteGrade::G3, NoteSide::Left), 0.0);
+    q.apply(correct_order(100.0, NoteGrade::G2, NoteSide::Right), 500.0);
+    const NotesState s = notes_state_from(q, 2);
+    CHECK(s.last_result == NoteResult::Passed);
+    NotesState back;
+    const std::string msg = encode_notes_state(s);
+    REQUIRE(decode_notes_state(bytes_of(msg), back));
+    CHECK(back.last_result == NoteResult::Passed);
+    CHECK(back == s);
 }
