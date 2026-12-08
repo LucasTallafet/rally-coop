@@ -43,6 +43,16 @@ target_compile_definitions(rally_stage_measure PRIVATE
     RALLY_TEST_DATA_DIR="${RALLY_TEST_DATA}"
     RALLY_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 
+# Horquilla de R 17 de sierra guionizada (manejo-medida, lote 10, premisa 3). No va en ctest: tarda
+# 89 s en Debug. Se lanza a mano en Release
+# (build/windows-release/tests/sim/Release/rally_hairpin_measure.exe).
+add_executable(rally_hairpin_measure hairpin_measure.cpp)
+target_include_directories(rally_hairpin_measure PRIVATE common)
+target_link_libraries(rally_hairpin_measure PRIVATE rally_sim rally_io rally_warnings)
+target_compile_definitions(rally_hairpin_measure PRIVATE
+    RALLY_TEST_DATA_DIR="${RALLY_TEST_DATA}"
+    RALLY_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+
 # Salidas guionizadas de formato-2 (lote 6, criterios 1 y 11): la tabla del lote 5 por bandas de
 # distancia al borde, en lazadas. No va en ctest: se lanza a mano en Release
 # (build/windows-release/tests/sim/Release/rally_stage_exits.exe).
