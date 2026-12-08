@@ -37,7 +37,6 @@ constexpr int kRequestStep = 1400; // la petición de prueba_parado que el coche
 constexpr int kPrepareMs = 100;    // fases de prueba_parado (texto de acciones de abajo)
 constexpr int kExecuteMs = 1000;   // larga a propósito: da margen si el arranque cambia
 constexpr int kCollectMs = 100;
-constexpr int kActionSteps = (kPrepareMs + kExecuteMs + kCollectMs) * 240 / 1000;
 constexpr int kMinMarginSteps = 60; // 0,25 s entre la cancelación del coche y el fin
 
 // data/game/actions.txt tal cual (guardar_tablet = 0, sacar_tablet = 1) más una acción de prueba
@@ -50,8 +49,23 @@ std::string actions_text(const char* car_requirement = "stopped") {
     bytes += "\naction = prueba_parado\ncar = ";
     bytes += car_requirement;
     bytes += "\ntablet_requires = any\ntablet_result = unchanged\nbranch = driver\nhands = 1\n"
-             "position = driver_seat\nprepare_ms = 100\nexecute_ms = 200\ncollect_ms = 100\n";
+             "position = driver_seat\n";
+    bytes += "prepare_ms = " + std::to_string(kPrepareMs) +
+             "\nexecute_ms = " + std::to_string(kExecuteMs) +
+             "\ncollect_ms = " + std::to_string(kCollectMs) + "\n";
     return bytes;
+}
+
+// Duración de prueba_parado en pasos, leída de la tabla que usa la máquina (la del texto de
+// arriba).
+int test_action_steps() {
+    const rally::game::ActionParseResult parsed = rally::game::parse_actions(actions_text());
+    REQUIRE_MESSAGE(parsed.ok, parsed.message);
+    const int index = parsed.table.find("prueba_parado");
+    REQUIRE(index >= 0);
+    const rally::game::BranchDef& branch =
+        parsed.table.actions[static_cast<std::size_t>(index)].branches[0];
+    return branch.steps[0] + branch.steps[1] + branch.steps[2];
 }
 
 ActionEvent request(std::uint64_t step, Player player, std::uint8_t action) {
@@ -219,10 +233,10 @@ TEST_CASE(
     // Con margen: el coche cancela bien antes de que la acción acabe sola, y solo por la
     // velocidad (el umbral es 2 km/h; el paso del cruce da unas centésimas por encima).
     CHECK(session.car_cancel_step >= kThrottleFrom);
-    CHECK(session.car_cancel_step + kMinMarginSteps <= kRequestStep + kActionSteps);
+    CHECK(session.car_cancel_step + kMinMarginSteps <= kRequestStep + test_action_steps());
     CHECK(session.car_cancel_kmh > 2.0);
     MESSAGE("el coche cancela en el paso ", session.car_cancel_step, " a ", session.car_cancel_kmh,
-            " km/h; la acción acabaría en el ", kRequestStep + kActionSteps);
+            " km/h; la acción acabaría en el ", kRequestStep + test_action_steps());
 
     const Recording back = reparsed(session.recording);
     CHECK(rally::io::serialize(back) == rally::io::serialize(session.recording));
