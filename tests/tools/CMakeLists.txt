@@ -93,13 +93,14 @@ else()
 endif()
 
 # rally_replay info (lote 2): las ayudas de la descripción del mundo y, con el formato 7, las
-# acciones, el número de eventos (12 en actions_v7.rrec) y el hash de la línea de tiempo. Una
+# acciones, el número de eventos (12 en actions_v7.rrec) y el hash de la línea de tiempo (solo su
+# forma (CMake no admite {n}: 16 clases seguidas): su valor depende de la física y lo comprueban los tests de tests/io). Una
 # grabación anterior a la 7 enseña las ayudas por defecto y nada de acciones.
 add_test(NAME replay.info_actions_v7
     COMMAND rally_replay info ${RALLY_TEST_DATA}/recordings/actions_v7.rrec)
 set_tests_properties(replay.info_actions_v7 PROPERTIES
     PASS_REGULAR_EXPRESSION
-    "ayuda de dirección: +sí.*caja de cambios: +automática.*ABS: +sí.*control de tracción: +alto.*suspensión: +blanda.*action = guardar_tablet.*action = prueba_parado.*eventos: 12\n  paso 0, copiloto, petición, acción 0 \\(guardar_tablet\\).*y 2 más\nhash línea de tiempo: 0xf3fdf0407b175af8")
+    "ayuda de dirección: +sí.*caja de cambios: +automática.*ABS: +sí.*control de tracción: +alto.*suspensión: +blanda.*action = guardar_tablet.*action = prueba_parado.*eventos: 12\n  paso 0, copiloto, petición, acción 0 \\(guardar_tablet\\).*y 2 más\nhash línea de tiempo: 0x[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]")
 add_test(NAME replay.info_zone_lap_no_actions
     COMMAND rally_replay info ${RALLY_TEST_DATA}/recordings/zone_lap.rrec)
 set_tests_properties(replay.info_zone_lap_no_actions PROPERTIES
