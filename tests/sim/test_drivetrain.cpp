@@ -2699,3 +2699,116 @@ TEST_CASE("drivetrain: a single braked wheel through the LCP spins like step_tir
     MESSAGE("rueda sola: |Δω| máximo entre step_tire y el LCP ", worst, " rad/s");
     CHECK(worst < 1e-3);
 }
+
+namespace {
+
+// Una línea «clave = valor» de un .car de data/cars, sin el comentario ni los espacios, y su
+// clave (manejo-1, revisión del plan, cambio 8: no hay utilidad para comparar dos .car y CarData
+// no tiene operator==).
+struct CarLine {
+    std::string key;
+    std::string text;
+};
+
+std::string data_car_bytes(const std::string& name) {
+    std::string bytes;
+    std::string error;
+    REQUIRE(rally::io::read_file(std::string(RALLY_SOURCE_DIR "/data/cars/") + name + ".car", bytes,
+                                 error));
+    return bytes;
+}
+
+// Las líneas con contenido de un .car, en orden: sin comentarios, sin espacios y sin las vacías.
+std::vector<CarLine> car_lines(const std::string& name) {
+    const std::string bytes = data_car_bytes(name);
+    std::vector<CarLine> lines;
+    std::size_t start = 0;
+    while (start < bytes.size()) {
+        std::size_t end = bytes.find('\n', start);
+        if (end == std::string::npos) {
+            end = bytes.size();
+        }
+        std::string line = bytes.substr(start, end - start);
+        start = end + 1;
+        const std::size_t comment = line.find('#');
+        if (comment != std::string::npos) {
+            line.resize(comment);
+        }
+        std::string text;
+        for (const char c : line) {
+            if (c != ' ' && c != '\t' && c != '\r') {
+                text += c;
+            }
+        }
+        if (text.empty()) {
+            continue;
+        }
+        const std::size_t equals = text.find('=');
+        lines.push_back(
+            {equals == std::string::npos ? std::string{} : text.substr(0, equals), text});
+    }
+    return lines;
+}
+
+// km/h con el motor a `rpm` en la relación total `ratio`.
+double kmh_at(const CarData& car, double rpm, double ratio) {
+    return rpm * kRpm / ratio * car.wheel_radius / kKmh;
+}
+
+} // namespace
+
+// manejo-1, parte 5 (05, 2026-12-01, «Turbo (umbral)»; mensajes/lote-10/manejo-medida-
+// respuesta.md §3, parte 5): las variantes del A/B de Lucas son mid_awd_turbo.car línea a línea
+// salvo sus dos claves (y lo mismo la del alabeo de antes de la parte 4). Con el CarData cargado:
+// umbral3000, el turbo empieza en 2ª a 31,9 km/h ± 0,1 (hoy, 37,2); marchas_cortas (1ª y 2ª ×
+// 1,15), 3000 rpm en 2ª a 27,7 km/h ± 0,1, y un cambio a 6000 rpm de 2ª a 3ª cae por encima del
+// umbral del turbo (6000 × 8,2 / 12,65 = 3889 rpm > 3500).
+TEST_CASE("drivetrain: the manejo-1 car variants are mid_awd_turbo except their keys") {
+    struct Variant {
+        const char* name;
+        std::array<const char*, 2> keys;
+    };
+    const std::vector<CarLine> base = car_lines("mid_awd_turbo");
+    for (const Variant& v :
+         {Variant{"mid_awd_turbo_umbral3000", {"threshold_rpm", "full_rpm"}},
+          Variant{"mid_awd_turbo_marchas_cortas", {"gear_1", "gear_2"}},
+          Variant{"mid_awd_turbo_alabeo_antes", {"antiroll_front", "antiroll_rear"}}}) {
+        INFO(v.name);
+        const std::vector<CarLine> lines = car_lines(v.name);
+        REQUIRE(lines.size() == base.size());
+        int changed = 0;
+        for (std::size_t i = 0; i < lines.size(); ++i) {
+            INFO(lines[i].text, " frente a ", base[i].text);
+            CHECK(lines[i].key == base[i].key);
+            if (lines[i].text != base[i].text) {
+                ++changed;
+                CHECK((lines[i].key == v.keys[0] || lines[i].key == v.keys[1]));
+            }
+        }
+        CHECK(changed == 2);
+    }
+    const auto load = [](const char* name) {
+        return rally::sim::load_car_or_abort(data_car_bytes(name), name, rally::sim::CarKeys::Full);
+    };
+    const CarData today = load("mid_awd_turbo");
+    const CarData threshold = load("mid_awd_turbo_umbral3000");
+    const double threshold_rpm = threshold.boost_threshold_speed / kRpm;
+    CHECK(threshold_rpm == doctest::Approx(3000.0).epsilon(1.0e-4));
+    CHECK(threshold.boost_full_speed / kRpm == doctest::Approx(4500.0).epsilon(1.0e-4));
+    const double threshold_kmh = kmh_at(threshold, threshold_rpm, threshold.gear_ratio_2);
+    CHECK(std::abs(threshold_kmh - 31.9) <= 0.1);
+    const double today_kmh = kmh_at(today, today.boost_threshold_speed / kRpm, today.gear_ratio_2);
+    CHECK(std::abs(today_kmh - 37.2) <= 0.1);
+
+    const CarData short_gears = load("mid_awd_turbo_marchas_cortas");
+    CHECK(short_gears.gear_ratio_1 == doctest::Approx(today.gear_ratio_1 * 1.15).epsilon(1.0e-3));
+    CHECK(short_gears.gear_ratio_2 == doctest::Approx(today.gear_ratio_2 * 1.15).epsilon(1.0e-3));
+    const double short_kmh = kmh_at(short_gears, 3000.0, short_gears.gear_ratio_2);
+    CHECK(std::abs(short_kmh - 27.7) <= 0.1);
+    const double after_shift = 6000.0 * short_gears.gear_ratio_3 / short_gears.gear_ratio_2;
+    CHECK(after_shift == doctest::Approx(3889.0).epsilon(1.0e-3));
+    CHECK(after_shift > short_gears.boost_threshold_speed / kRpm);
+    MESSAGE("turbo en 2ª desde ", today_kmh, " km/h hoy y ", threshold_kmh,
+            " km/h con umbral3000; marchas_cortas: 3000 rpm en 2ª a ", short_kmh,
+            " km/h, y de 2ª a 3ª a 6000 rpm cae a ", after_shift, " rpm");
+}
