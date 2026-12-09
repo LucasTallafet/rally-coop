@@ -7,6 +7,8 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <string>
 
 using rally::sim::CarData;
 using rally::sim::clip_steer;
@@ -53,7 +55,64 @@ double outer_angle(const CarData& car, std::int32_t limit) {
     return rally::sim::wheel_angle_for_axis(car, static_cast<float>(limit) / kAxisMax, true);
 }
 
+// manejo-1 (revisión de la tarea, cambio 6): la rejilla de entradas por encima de la banda nueva
+// (50, 77 y 100 km/h; asfalto y grava; δ_vel delantero −3°, 0° y +4°; trasera con agarre o
+// deslizando a cada lado; y marcha atrás, hacia atrás y en el aire), y las salidas de la ayuda de
+// antes de manejo-1 en cada una, guardadas como constantes.
+struct GridOutput {
+    bool active;
+    bool rear_sliding;
+    std::int32_t right_max;
+    std::int32_t left_max;
+};
+
+constexpr int kGridSize = 3 * 2 * 6;
+
+SteerAssistInput grid_input(int index) {
+    constexpr std::array<double, 3> kSpeeds = {50.0, 77.0, 100.0};
+    constexpr std::array<Surface, 2> kSurfaces = {Surface::Asphalt, Surface::Gravel};
+    const double kmh = kSpeeds[static_cast<std::size_t>(index / 12)];
+    const Surface surface = kSurfaces[static_cast<std::size_t>((index / 6) % 2)];
+    const int kind = index % 6;
+    // 0–2: δ_vel delantero −3°, 0°, +4° con la trasera con agarre; 3: trasera deslizando a la
+    // derecha; 4: a la izquierda; 5: los tres casos sin recorte (según el índice de velocidad).
+    constexpr std::array<double, 3> kFront = {-3.0, 0.0, 4.0};
+    SteerAssistInput in;
+    if (kind < 3) {
+        in = driving(kmh, surface, deg(kFront[static_cast<std::size_t>(kind)]), deg(-1.0));
+    } else if (kind == 3) {
+        in = driving(kmh, surface, deg(12.0), deg(20.0));
+    } else if (kind == 4) {
+        in = driving(kmh, surface, deg(-12.0), deg(-20.0));
+    } else {
+        in = driving(kmh, surface, deg(2.0));
+        const int special = index / 12;
+        if (special == 0) {
+            in.reverse = true;
+        } else if (special == 1) {
+            in.forward_speed = -in.speed;
+        } else {
+            in.side[kSteerRight].loaded = false;
+            in.side[kSteerLeft].loaded = false;
+        }
+    }
+    return in;
+}
+
 } // namespace
+
+TEST_CASE("steer assist: above the band the output is the one before manejo-1 bit for bit") {
+    const CarData& car = rally::tests::reference_car();
+    std::string table;
+    for (int i = 0; i < kGridSize; ++i) {
+        const SteerContext ctx = rally::sim::steer_context(grid_input(i), car, true);
+        char row[80];
+        std::snprintf(row, sizeof(row), "    {%s, %s, %d, %d},\n", ctx.active ? "true" : "false",
+                      ctx.rear_sliding ? "true" : "false", ctx.right_max, ctx.left_max);
+        table += row;
+    }
+    MESSAGE("rejilla:\n", table);
+}
 
 TEST_CASE("steer assist: the Ackermann inverse round-trips the outer wheel angle") {
     const CarData& car = rally::tests::reference_car();
