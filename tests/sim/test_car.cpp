@@ -2221,74 +2221,91 @@ TEST_CASE("car: with the assist, full countersteer with the rear sliding reaches
 // la ayuda está activa: 0 inversiones del tope de un paso al siguiente de más de un 0,5 % de
 // kAxisMax en los dos pasos (un ciclo de periodo 2). Comprueba que mide: al menos 0,5 s con lo
 // pedido por encima del tope. Informa del rango del alivio por guiñada.
-TEST_CASE("car: in the assist band at full lock the yaw relief does not make the limit "
-          "oscillate") {
+// A fondo y girando, el alivio sale saturado (r = 1). El tramo con r a medias es la entrada en la
+// curva (manejo-1-respuesta-2.md): con giro parcial (70 % y 50 %) desde la recta a los 0,5 s, se
+// comprueba lo mismo desde el golpe de volante, más que mide: en cada superficie, al menos 0,05 s
+// con lo pedido por encima del tope y 0 < r < 1 (la guiñada crece deprisa: 41 pasos en asfalto y
+// 16 en grava al escribirlo).
+TEST_CASE("car: in the assist band at full and partial lock the yaw relief does not make the "
+          "limit oscillate") {
     const rally::sim::JoltRuntime runtime;
     const CarData& car = reference_car();
     constexpr std::int32_t kThreshold = kAxisMax / 200;
     std::string table;
     for (const Surface surface : {Surface::Asphalt, Surface::Gravel}) {
-        for (const double kmh : {30.0, 37.5, 45.0}) {
-            INFO(name(surface), " a ", kmh, " km/h");
-            SimWorld world;
-            world.build(assist_world(surface, kmh, true));
-            world.seal();
-            world.set_telemetry(true);
-            SpeedHold hold{kmh / 3.6};
-            constexpr int kSettle = kStepsPerSecond / 2;
-            constexpr int kSteps = 3 * kStepsPerSecond;
-            int reversals = 0;
-            int clipped_steps = 0;
-            int active_steps = 0;
-            std::int32_t previous = -1;
-            std::int32_t previous_delta = 0;
-            double r_min = 1.0e9;
-            double r_max = -1.0e9;
-            std::int32_t limit_min = kAxisMax;
-            std::int32_t limit_max = 0;
-            for (int s = 0; s < kSteps; ++s) {
-                world.step(axes_input(1.0, hold.throttle(world), 0.0));
-                const rally::sim::SteerContext& context = world.steer_context();
-                if (s < kSettle || !context.active) {
-                    previous = -1;
-                    continue;
-                }
-                ++active_steps;
-                const std::int32_t limit = context.right_max;
-                limit_min = std::min(limit_min, limit);
-                limit_max = std::max(limit_max, limit);
-                if (limit < kAxisMax) {
-                    ++clipped_steps;
-                }
-                const double yaw = world.telemetry().yaw_rate;
-                const double r = std::clamp(
-                    2.0 * yaw * context.speed / (car.tire(surface).mu_peak * kGravity), 0.0, 1.0);
-                r_min = std::min(r_min, r);
-                r_max = std::max(r_max, r);
-                if (previous >= 0) {
-                    const std::int32_t delta = limit - previous;
-                    if (std::abs(delta) > kThreshold && std::abs(previous_delta) > kThreshold &&
-                        (delta > 0) != (previous_delta > 0)) {
-                        ++reversals;
+        int partial_steps = 0; // giro parcial: recortando con 0 < r < 1
+        for (const double steer : {1.0, 0.7, 0.5}) {
+            for (const double kmh : {30.0, 37.5, 45.0}) {
+                INFO(name(surface), " a ", kmh, " km/h, dirección ", steer);
+                SimWorld world;
+                world.build(assist_world(surface, kmh, true));
+                world.seal();
+                world.set_telemetry(true);
+                SpeedHold hold{kmh / 3.6};
+                constexpr int kSettle = kStepsPerSecond / 2;
+                constexpr int kSteps = 3 * kStepsPerSecond;
+                int reversals = 0;
+                int clipped_steps = 0;
+                int active_steps = 0;
+                std::int32_t previous = -1;
+                std::int32_t previous_delta = 0;
+                double r_min = 1.0e9;
+                double r_max = -1.0e9;
+                std::int32_t limit_min = kAxisMax;
+                std::int32_t limit_max = 0;
+                for (int s = 0; s < kSteps; ++s) {
+                    world.step(axes_input(steer < 1.0 && s < kSettle ? 0.0 : steer,
+                                          hold.throttle(world), 0.0));
+                    const rally::sim::SteerContext& context = world.steer_context();
+                    if (s < kSettle || !context.active) {
+                        previous = -1;
+                        continue;
                     }
-                    previous_delta = delta;
+                    ++active_steps;
+                    const std::int32_t limit = context.right_max;
+                    limit_min = std::min(limit_min, limit);
+                    limit_max = std::max(limit_max, limit);
+                    const double yaw = world.telemetry().yaw_rate;
+                    const double r = std::clamp(2.0 * yaw * context.speed /
+                                                    (car.tire(surface).mu_peak * kGravity),
+                                                0.0, 1.0);
+                    if (static_cast<std::int32_t>(steer * kAxisMax) > limit) {
+                        ++clipped_steps;
+                        if (steer < 1.0 && r > 0.0 && r < 1.0) {
+                            ++partial_steps;
+                        }
+                    }
+                    r_min = std::min(r_min, r);
+                    r_max = std::max(r_max, r);
+                    if (previous >= 0) {
+                        const std::int32_t delta = limit - previous;
+                        if (std::abs(delta) > kThreshold && std::abs(previous_delta) > kThreshold &&
+                            (delta > 0) != (previous_delta > 0)) {
+                            ++reversals;
+                        }
+                        previous_delta = delta;
+                    }
+                    previous = limit;
                 }
-                previous = limit;
+                char row[240];
+                std::snprintf(row, sizeof(row),
+                              "%s %.1f km/h, dirección %.0f %%: %.2f s activa, %.2f s recortando, "
+                              "tope %d–%d, alivio por guiñada %.2f–%.2f, %d inversiones\n",
+                              name(surface).c_str(), kmh, 100.0 * steer,
+                              active_steps / static_cast<double>(kStepsPerSecond),
+                              clipped_steps / static_cast<double>(kStepsPerSecond), limit_min,
+                              limit_max, r_min, r_max, reversals);
+                table += row;
+                if (steer == 1.0) {
+                    CHECK(clipped_steps >= kStepsPerSecond / 2);
+                }
+                CHECK(reversals == 0);
             }
-            char row[240];
-            std::snprintf(row, sizeof(row),
-                          "%s %.1f km/h: %.2f s activa, %.2f s recortando, tope %d–%d, alivio "
-                          "por guiñada %.2f–%.2f, %d inversiones\n",
-                          name(surface).c_str(), kmh,
-                          active_steps / static_cast<double>(kStepsPerSecond),
-                          clipped_steps / static_cast<double>(kStepsPerSecond), limit_min,
-                          limit_max, r_min, r_max, reversals);
-            table += row;
-            CHECK(clipped_steps >= kStepsPerSecond / 2);
-            CHECK(reversals == 0);
         }
+        INFO(name(surface));
+        CHECK(partial_steps >= kStepsPerSecond / 20);
     }
-    MESSAGE("giro a fondo dentro de la banda, con el alivio por guiñada:\n", table);
+    MESSAGE("giro dentro de la banda, con el alivio por guiñada:\n", table);
 }
 
 // manejo-1, parte 3 (revisión del plan, cambio 3): el alivio por el freno de mano lee el aplicado
