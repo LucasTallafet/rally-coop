@@ -3,6 +3,7 @@
 #include "sim/check.h"
 #include "sim/layers.h"
 #include "sim/rmath.h"
+#include "sim/sim_world.h"
 #include "sim/stage_ground.h"
 #include "sim/stage_track.h"
 #include "sim/steer_assist.h"
@@ -965,6 +966,10 @@ JPH::Ref<JPH::VehicleConstraint> make_car_constraint(JPH::Body& body, const CarD
                                                      float gravity, const DriverAids& aids,
                                                      bool explicit_wheels) {
     const float max_length = kMinSuspensionLength + car.travel;
+    // Muelle y amortiguador de cada eje tal como los recibe Jolt (0: delante, 1: detrás), para la
+    // barra estabilizadora.
+    std::array<float, 2> axle_stiffness{};
+    std::array<float, 2> axle_damping{};
     // Dureza: la media no lee los multiplicadores (ni un ×1 pasa por el código).
     const SuspensionScale* scale = nullptr;
     if (aids.suspension == SuspensionSetting::Soft) {
@@ -1030,19 +1035,28 @@ JPH::Ref<JPH::VehicleConstraint> make_car_constraint(JPH::Body& body, const CarD
                 wheel->mSuspensionMaxLength = max_length - (sag - scaled_sag);
             }
         }
+        const std::size_t axle = front ? 0 : 1;
+        axle_stiffness[axle] = wheel->mSuspensionSpring.mStiffness;
+        axle_damping[axle] = wheel->mSuspensionSpring.mDamping;
         settings.mWheels.push_back(wheel);
     }
+    // Barras estabilizadoras (manejo-1, parte 4; mensajes/lote-10/manejo-medida-respuesta.md): Jolt
+    // pasa el impulso de la barra, K·Δx·dt, como sesgo de la parte blanda del muelle, que lo toma
+    // como velocidad; en equilibrio la barra efectiva es K·dt·(c + dt·k), con k y c los del muelle
+    // de ese eje y dt el paso. Para que la barra efectiva sea la K del archivo (con el
+    // multiplicador del ajuste), se le pasa K / (dt·(c + dt·k)).
+    const float antiroll_scale = scale != nullptr ? scale->antiroll : 1.0f;
+    const auto jolt_bar = [&](float k_file, std::size_t axle) {
+        return k_file * antiroll_scale /
+               (kStepSeconds * (axle_damping[axle] + kStepSeconds * axle_stiffness[axle]));
+    };
     settings.mAntiRollBars.resize(2);
     settings.mAntiRollBars[0].mLeftWheel = kFrontLeft;
     settings.mAntiRollBars[0].mRightWheel = kFrontRight;
-    settings.mAntiRollBars[0].mStiffness = car.antiroll_front;
+    settings.mAntiRollBars[0].mStiffness = jolt_bar(car.antiroll_front, 0);
     settings.mAntiRollBars[1].mLeftWheel = kRearLeft;
     settings.mAntiRollBars[1].mRightWheel = kRearRight;
-    settings.mAntiRollBars[1].mStiffness = car.antiroll_rear;
-    if (scale != nullptr) {
-        settings.mAntiRollBars[0].mStiffness = car.antiroll_front * scale->antiroll;
-        settings.mAntiRollBars[1].mStiffness = car.antiroll_rear * scale->antiroll;
-    }
+    settings.mAntiRollBars[1].mStiffness = jolt_bar(car.antiroll_rear, 1);
 
     auto* controller = new CarControllerSettings;
     controller->car = car;
