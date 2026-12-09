@@ -1399,22 +1399,19 @@ void write_tc_log(const std::string& name, const std::string& rows) {
 // manejo-medida (lote 10, premisa 1): el tiempo hasta 0,5 m/s, frente al del control apagado del
 // mismo caso; el de 3 m/s, frente al del mismo control desde parado (revisión de la tarea, cambio
 // 4).
-// manejo-1 (lote 10; mensajes/lote-10/manejo-medida-respuesta.md §3, parte 1): con la carcasa sin
-// amortiguamiento en el subpaso recortado (A) y el control sin corte contra la marcha (B), se
-// comprueban los criterios 1, 2, 4 y 5 (revisión de la tarea, cambio 3):
+// manejo-1 (lote 10; mensajes/lote-10/manejo-1-respuesta.md §2): con la carcasa amortiguada solo
+// en adherencia y sin recorte (tire.h) y el control sin corte contra la marcha (B), se comprueban
+// los criterios 1, 2, 4 y 5 (revisión de la tarea, cambio 3):
 // 1. con el control bajo y alto, 3 m/s en el sentido de la marcha en menos de 2,0 s;
 // 2. contra la marcha (1,9 a 13,9 km/h), hasta 0,5 m/s el bajo tarda lo mismo que el apagado
 //    ±20 %;
-// 4. 0 pasos nulos (por F_x) con el control encendido contra la marcha a 5,9 y 13,9 km/h, salvo un
-//    caso (1ª en asfalto a 5,9 km/h) con 17 como mucho (revisión de la tarea, cambio 2);
+// 4. como mucho 1 paso nulo (por F_x) por pasada con el control encendido contra la marcha a 5,9 y
+//    13,9 km/h;
 // 5. ninguna rueda a 0 N.
 TEST_CASE("drivetrain: traction control engaging against the motion at low speed has no trap and "
           "the time of off") {
     const rally::sim::JoltRuntime runtime;
     std::string table;
-    int null_cases = 0;    // criterio 4: pasadas con pasos nulos (solo vale el caso excluido)
-    int null_excluded = 0; // y su peor valor
-    std::string null_where;
     constexpr std::array kControls = {TractionControl::Off, TractionControl::Low,
                                       TractionControl::High};
     const auto percent = [](double value, double reference) {
@@ -1474,15 +1471,8 @@ TEST_CASE("drivetrain: traction control engaging against the motion at low speed
                         CHECK(r.min_load > 0.0); // criterio 5
                         if (t != TractionControl::Off) {
                             CHECK(r.going_time < 2.0); // criterio 1
-                            if (kmh >= 5.9 && r.null_force_steps > 0) {
-                                ++null_cases;
-                                const bool excluded = first && surface == Surface::Asphalt &&
-                                                      kmh == 5.9 && gas == ReverseGas::Held;
-                                if (excluded) {
-                                    null_excluded = std::max(null_excluded, r.null_force_steps);
-                                } else {
-                                    null_where += row;
-                                }
+                            if (kmh >= 5.9) {
+                                CHECK(r.null_force_steps <= 1); // criterio 4
                             }
                         }
                         if (t == TractionControl::Low && kmh > 0.0) {
@@ -1512,11 +1502,6 @@ TEST_CASE("drivetrain: traction control engaging against the motion at low speed
         "por debajo del 10 % de la pura deslizando > 1 m/s (todos y contra la marcha) y con el "
         "módulo por debajo del 50 % del de la pura (≥ 300 N) deslizando > 1 m/s:\n",
         table);
-    // Criterio 4: el único caso con pasos nulos es el excluido, con 17 como mucho.
-    INFO(null_where);
-    CHECK(null_where.empty());
-    CHECK(null_cases <= 2); // el excluido, con el control bajo y con el alto
-    CHECK(null_excluded <= 17);
 }
 
 namespace {
@@ -1552,6 +1537,11 @@ struct ClutchRun {
     // (0 si alguna se levanta) y veces que v adelante cruza −0,1 m/s (la condición del control).
     double min_load = 1e9;
     int crossings = 0;
+    // Hasta 3 m/s hacia delante: tiempo con el control cortando, su corte medio (N·m) y el
+    // deslizamiento medio hacia delante de las motrices con carga (ω·r − v_x) en esos pasos.
+    double cut_seconds = 0.0;
+    double mean_cut = 0.0;
+    double mean_cut_slip = 0.0;
 };
 
 ClutchRun clutch_run(int gear, double spawn_kmh, ClutchEvent event, double brake_kmh,
@@ -1602,6 +1592,7 @@ ClutchRun clutch_run(int gear, double spawn_kmh, ClutchEvent event, double brake
     std::array<double, kWindow> recent{};
     double previous_rpm = r.release_rpm;
     bool was_against = v0 < -0.1;
+    int cut_steps = 0;
     for (int step = 0; step < 8 * kStepsPerSecond; ++step) {
         world.step(input(1.0));
         const rally::sim::CarTelemetry& tel = world.telemetry();
@@ -1631,6 +1622,21 @@ ClutchRun clutch_run(int gear, double spawn_kmh, ClutchEvent event, double brake
             ++r.crossings;
         }
         was_against = against_now;
+        if (r.forward_seconds < 0.0 && d.traction_torque_cut > 0.0f) {
+            double slip = 0.0;
+            int loaded = 0;
+            for (int i = 0; i < kWheelCount; ++i) {
+                const rally::sim::WheelOutput& w = world.car_controller().wheel(i);
+                if (w.contact) {
+                    slip += w.slip_x;
+                    ++loaded;
+                }
+            }
+            r.cut_seconds += 1.0 / kStepsPerSecond;
+            r.mean_cut += d.traction_torque_cut;
+            r.mean_cut_slip += loaded > 0 ? slip / loaded : 0.0;
+            ++cut_steps;
+        }
         previous_rpm = now_rpm;
         const std::size_t slot = static_cast<std::size_t>(step % kWindow);
         if (step >= kWindow) {
@@ -1646,6 +1652,10 @@ ClutchRun clutch_run(int gear, double spawn_kmh, ClutchEvent event, double brake
         if (r.gain_seconds >= 0.0 && (event != ClutchEvent::Spun || r.forward_seconds >= 0.0)) {
             break;
         }
+    }
+    if (cut_steps > 0) {
+        r.mean_cut /= cut_steps;
+        r.mean_cut_slip /= cut_steps;
     }
     check_lcp(world);
     return r;
@@ -1742,12 +1752,13 @@ TEST_CASE("drivetrain: rolling clutch diagnosis, handbrake or hard braking and t
     MESSAGE("embrague rodando (grava, secuencial, gas a fondo al soltar):\n", table);
 }
 
-// manejo-1 (lote 10; mensajes/lote-10/manejo-medida-respuesta.md §3, parte 1, y revisión de la
-// tarea, cambios 1 y 3): trompos con una marcha adelante, el guion de `rolling clutch diagnosis`
-// (hacia atrás con la marcha puesta, freno de mano y gas a fondo 0,25 s, y suelta con el gas), en
-// asfalto y en grava. Desde que suelta: con el control bajo, 3 m/s hacia delante en 1,2 veces lo
-// que tarda apagado como mucho (criterio 3); con el bajo y el alto, llega dentro de los 8 s del
-// guion («ninguna trampa», criterio 1 en los trompos); ninguna rueda a 0 N (criterio 5).
+// manejo-1 (lote 10; mensajes/lote-10/manejo-1-respuesta.md §2, y revisión de la tarea, cambios 1
+// y 3): trompos con una marcha adelante, el guion de `rolling clutch diagnosis` (hacia atrás con la
+// marcha puesta, freno de mano y gas a fondo 0,25 s, y suelta con el gas), en asfalto y en grava.
+// Desde que suelta: con el control bajo, 3 m/s hacia delante en 1,3 veces lo que tarda apagado
+// como mucho (criterio 3); con el bajo y el alto, llega dentro de los 8 s del guion («ninguna
+// trampa», criterio 1 en los trompos). Se informa, sin comprobarlo: la carga mínima (el criterio 5
+// no cuenta en los trompos) y, con el control, cuánto corta y con qué deslizamiento hacia delante.
 TEST_CASE("drivetrain: after a spin with a forward gear the traction control does not delay the "
           "way out") {
     const rally::sim::JoltRuntime runtime;
@@ -1772,21 +1783,22 @@ TEST_CASE("drivetrain: after a spin with a forward gear the traction control doe
                 if (t == TractionControl::Off) {
                     off = r.forward_seconds;
                 }
-                std::snprintf(row, sizeof(row),
-                              " %s: suelta a %.1f km/h, 3 m/s en %.3f s (%.2f × apagado), %d "
-                              "cruces de −0,1 m/s, carga mín. %.0f N;",
-                              t == TractionControl::Off   ? "apagado"
-                              : t == TractionControl::Low ? "bajo"
-                                                          : "alto",
-                              r.release_kmh, r.forward_seconds,
-                              off > 0.0 ? r.forward_seconds / off : 0.0, r.crossings, r.min_load);
+                std::snprintf(
+                    row, sizeof(row),
+                    " %s: suelta a %.1f km/h, 3 m/s en %.3f s (%.2f × apagado), %d "
+                    "cruces de −0,1 m/s, carga mín. %.0f N; corta %.2f s, %.0f N·m de "
+                    "media, deslizamiento hacia delante %.2f m/s de media mientras corta;",
+                    t == TractionControl::Off   ? "apagado"
+                    : t == TractionControl::Low ? "bajo"
+                                                : "alto",
+                    r.release_kmh, r.forward_seconds, off > 0.0 ? r.forward_seconds / off : 0.0,
+                    r.crossings, r.min_load, r.cut_seconds, r.mean_cut, r.mean_cut_slip);
                 line += row;
                 INFO(line);
                 CHECK(r.release_kmh < 0.0);
                 CHECK(r.forward_seconds > 0.0);
-                CHECK(r.min_load > 0.0);
                 if (t == TractionControl::Low) {
-                    CHECK(r.forward_seconds <= 1.2 * off);
+                    CHECK(r.forward_seconds <= 1.3 * off);
                 }
             }
             table += line;
