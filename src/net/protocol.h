@@ -19,10 +19,13 @@ namespace rally::net {
 
 inline constexpr std::uint16_t kProtocolVersion = 6;
 inline constexpr std::uint16_t kDefaultPort = 29470;
-inline constexpr int kStateEverySteps = 8;           // 30 Hz a 240 Hz
-inline constexpr double kStepRate = 240.0;           // pasos por segundo de la simulación
-inline constexpr double kInterpolationDelay = 0.100; // s (24 pasos)
-inline constexpr double kMaxExtrapolation = 0.100;   // s; después, quieto
+inline constexpr int kStateEverySteps = 8; // 30 Hz a 240 Hz
+inline constexpr double kStepRate = 240.0; // pasos por segundo de la simulación
+inline constexpr double kInterpolationDelay =
+    0.100; // s (24 pasos); búfer local, ver buffer_policy.h
+// MTU de ENet: 1200 + 28 B de IP/UDP caben en los 1280 B de Tailscale sin fragmentar en IP.
+inline constexpr std::uint32_t kEnetMtu = 1200;
+inline constexpr double kMaxExtrapolation = 0.100; // s; después, quieto
 
 inline constexpr std::uint8_t kMsgWorld = 2;
 inline constexpr std::uint8_t kMsgHello = 3;
@@ -55,6 +58,13 @@ struct Reply {
 struct LinkStats {
     bool connected = false;
     double rtt_s = 0.0;
+    // La variación del RTT tal como la da ENet: una desviación media suavizada (ganancia 1/4),
+    // no una σ; con el RTT, incluye hasta un fotograma de cada lado (cada extremo atiende ENet
+    // una vez por fotograma).
+    double rtt_variance_s = 0.0;
+    // Contadores de ENet de este extremo (todo el host, sin las cabeceras IP/UDP de 28 B por
+    // datagrama): para medir el ancho de banda.
+    std::uint64_t bytes_out = 0, datagrams_out = 0, bytes_in = 0, datagrams_in = 0;
     std::uint64_t sent = 0;     // mensajes de estado enviados (host) o 0 (copiloto)
     std::uint64_t received = 0; // estados recibidos (copiloto) o mensajes de control (host)
     // Host: órdenes de notas descartadas (de otro mundo o mal formadas). Una orden que cruza un

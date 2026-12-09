@@ -31,6 +31,7 @@ void send_reliable(ENetPeer* peer, const std::string& bytes) {
 struct Host::Impl {
     ENetHost* host = nullptr;
     std::uint16_t port = 0;
+    Ipv4 listen = kLoopback;
     ENetPeer* active = nullptr;
 
     bool has_world = false;
@@ -102,9 +103,9 @@ struct Host::Impl {
             return;
         }
         active = peer;
-        // Los estados son datos que se renuevan 30 veces por segundo: por 127.0.0.1 no hay
-        // congestión que regular, y la regulación de ENet tiraría estados por culpa de un RTT
-        // alto momentáneo (el mundo en vuelo, un fotograma largo).
+        // Los estados son datos que se renuevan 30 veces por segundo y se mandan sin fiabilidad:
+        // la regulación de ENet tiraría estados por culpa de un RTT alto momentáneo (el mundo en
+        // vuelo, un fotograma largo), también por una red de verdad.
         enet_peer_throttle_configure(peer, ENET_PEER_PACKET_THROTTLE_INTERVAL,
                                      ENET_PEER_PACKET_THROTTLE_ACCELERATION, 0);
         Reply reply;
@@ -175,25 +176,30 @@ Host::~Host() {
     enet_host_destroy(impl_->host);
 }
 
-bool Host::start(std::uint16_t port, std::string& error) {
+bool Host::start(std::uint16_t port, std::string& error, bool open) {
     if (impl_->host != nullptr) {
         error = "el host ya está iniciado";
         return false;
     }
     ensure_enet_initialized();
+    const Ipv4 listen = net::listen_address(open);
     ENetAddress address{};
-    enet_address_set_host_ip(&address, "127.0.0.1");
+    address.host = enet_host_from_ipv4(listen);
     address.port = port;
     impl_->host = enet_host_create(&address, kEnetPeers, 2, 0, 0);
     if (impl_->host == nullptr) {
-        error = "no se puede escuchar en 127.0.0.1:" + std::to_string(port);
+        error = "no se puede escuchar en " + to_string(listen) + ":" + std::to_string(port);
         return false;
     }
+    impl_->host->mtu = kEnetMtu;
+    impl_->listen = listen;
     impl_->port = impl_->host->address.port;
     return true;
 }
 
 std::uint16_t Host::port() const { return impl_->port; }
+
+Ipv4 Host::listen_address() const { return impl_->listen; }
 
 void Host::set_world(std::string world_bytes, std::string car_text, std::uint64_t zone_hash,
                      std::uint64_t stage_ground_hash) {
@@ -321,10 +327,22 @@ void Host::publish_tablet(const TabletState& state) {
 
 bool Host::copilot_connected() const { return impl_->active != nullptr; }
 
+bool Host::copilot_local() const {
+    return impl_->active != nullptr &&
+           is_loopback(ipv4_from_enet_host(impl_->active->address.host));
+}
+
 LinkStats Host::stats() const {
     LinkStats stats;
     stats.connected = impl_->active != nullptr;
     stats.rtt_s = stats.connected ? impl_->active->roundTripTime / 1000.0 : 0.0;
+    stats.rtt_variance_s = stats.connected ? impl_->active->roundTripTimeVariance / 1000.0 : 0.0;
+    if (impl_->host != nullptr) {
+        stats.bytes_out = impl_->host->totalSentData;
+        stats.datagrams_out = impl_->host->totalSentPackets;
+        stats.bytes_in = impl_->host->totalReceivedData;
+        stats.datagrams_in = impl_->host->totalReceivedPackets;
+    }
     stats.sent = impl_->sent;
     stats.received = impl_->received;
     stats.orders_dropped = impl_->orders_dropped;

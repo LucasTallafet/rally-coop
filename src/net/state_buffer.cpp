@@ -10,9 +10,11 @@ namespace rally::net {
 
 namespace {
 
-constexpr double kDelaySteps = kInterpolationDelay * kStepRate; // 24
-constexpr double kOffsetWindow = 2.0;                           // s
-constexpr double kRecentWindow = 0.5;                           // s
+// Si el mínimo de los últimos 0,5 s supera al de la ventana en más de esto, el host se paró. No
+// depende del búfer en uso: con él, la detección de pausas cambiaría con la red.
+constexpr double kPauseThresholdSteps = kInterpolationDelay * kStepRate; // 24
+constexpr double kOffsetWindow = 2.0;                                    // s
+constexpr double kRecentWindow = 0.5;                                    // s
 
 Pose pose_of(const CarState& s) { return Pose{s.x, s.y, s.z, s.qx, s.qy, s.qz, s.qw}; }
 
@@ -165,7 +167,7 @@ double StateBuffer::host_step_estimate(double now_s) const {
     double offset = min_all;
     if (min_window < kInf) {
         offset = min_window;
-        if (min_recent < kInf && min_recent - min_window > kDelaySteps) {
+        if (min_recent < kInf && min_recent - min_window > kPauseThresholdSteps) {
             offset = min_recent;
         }
     }
@@ -173,7 +175,7 @@ double StateBuffer::host_step_estimate(double now_s) const {
 }
 
 double StateBuffer::target_step(double now_s) const {
-    return host_step_estimate(now_s) - kDelaySteps;
+    return host_step_estimate(now_s) - delay_s_ * kStepRate;
 }
 
 bool StateBuffer::sample(double now_s, Pose& out) const {
@@ -235,10 +237,56 @@ BufferStats StateBuffer::stats(double now_s) const {
         const double newest =
             static_cast<double>(ring_[static_cast<std::size_t>(count_ - 1)].state.step);
         s.delay_s = (est - newest) / kStepRate;
-        s.extrapolating = est - kDelaySteps > newest;
+        s.extrapolating = est - delay_s_ * kStepRate > newest;
         s.host_step = est > 0.0 ? static_cast<std::uint32_t>(est) : 0;
     }
     return s;
+}
+
+int StateBuffer::delay_steps() const { return static_cast<int>(delay_s_ * kStepRate + 0.5); }
+
+LinkQuality StateBuffer::quality(double now_s, double window_s) const {
+    LinkQuality q;
+    double sum = 0.0;
+    double min_v = std::numeric_limits<double>::infinity();
+    std::int64_t min_index = std::numeric_limits<std::int64_t>::max();
+    std::int64_t max_index = -1;
+    int n = 0;
+    for (int i = 0; i < count_; ++i) {
+        const Entry& e = ring_[static_cast<std::size_t>(i)];
+        if (e.arrival < now_s - window_s || e.arrival > now_s) {
+            continue;
+        }
+        const double v = e.arrival * kStepRate - static_cast<double>(e.state.step);
+        sum += v;
+        min_v = rmath::min(min_v, v);
+        const std::int64_t index = e.state.step / static_cast<std::uint32_t>(kStateEverySteps);
+        min_index = rmath::min(min_index, index);
+        max_index = rmath::max(max_index, index);
+        ++n;
+    }
+    q.samples = n;
+    if (n == 0) {
+        return q;
+    }
+    // Dos pasadas: v lleva dentro el desfase de los relojes (muy grande frente a σ), y
+    // E[v²] − E[v]² perdería la precisión.
+    const double mean = sum / n;
+    double sq = 0.0;
+    for (int i = 0; i < count_; ++i) {
+        const Entry& e = ring_[static_cast<std::size_t>(i)];
+        if (e.arrival < now_s - window_s || e.arrival > now_s) {
+            continue;
+        }
+        const double d = e.arrival * kStepRate - static_cast<double>(e.state.step) - mean;
+        sq += d * d;
+    }
+    q.arrival_mean_s = (mean - min_v) / kStepRate;
+    q.arrival_sigma_s = rmath::sqrt(sq / n) / kStepRate;
+    const std::int64_t expected = max_index - min_index + 1;
+    q.loss = expected > n ? static_cast<double>(expected - n) / static_cast<double>(expected) : 0.0;
+    q.valid = n >= kQualityMinSamples;
+    return q;
 }
 
 std::uint32_t StateBuffer::newest_step() const {

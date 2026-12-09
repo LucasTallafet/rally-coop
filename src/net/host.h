@@ -1,10 +1,12 @@
 #pragma once
 
-// Host: el juego que conduce. Escucha en 127.0.0.1, acepta un solo copiloto y le manda el
-// mundo (canal fiable) y el estado del coche a 30 Hz (canal no fiable, protocolo 2). No lee la
-// simulación salvo en after_steps, y solo la lee. Sin enet.h en este encabezado.
+// Host: el juego que conduce. Escucha en 127.0.0.1 (o en todas las interfaces si se pide), acepta
+// un solo copiloto y le manda el mundo (canal fiable) y el estado del coche a 30 Hz (canal no
+// fiable, protocolo 2). No lee la simulación salvo en after_steps, y solo la lee. Sin enet.h en
+// este encabezado.
 
 #include "game/notes.h"
+#include "net/address.h"
 #include "net/protocol.h"
 #include "net/tablet_wire.h"
 #include "sim/sim_world.h"
@@ -22,9 +24,11 @@ public:
     Host(const Host&) = delete;
     Host& operator=(const Host&) = delete;
 
-    // 127.0.0.1; port 0 = uno libre (tests; port() dice cuál).
-    bool start(std::uint16_t port, std::string& error);
+    // Escucha en 127.0.0.1 (sin aviso del cortafuegos en una sesión en un PC) y, con `open`, en
+    // todas las interfaces (jugar desde otra casa). port 0 = uno libre (tests; port() dice cuál).
+    bool start(std::uint16_t port, std::string& error, bool open = false);
     std::uint16_t port() const;
+    Ipv4 listen_address() const;
 
     // Mundo nuevo (cada build()): la generación sube en 1 (u8, con vuelta de 255 a 0) y se manda
     // al copiloto conectado; si se conecta después, se manda al aceptarlo.
@@ -70,6 +74,9 @@ public:
     void publish_tablet(const TabletState& state);
 
     bool copilot_connected() const;
+    // El copiloto aceptado está en 127.0.0.0/8 (por la dirección de su par). Una dirección del
+    // propio PC que no sea de bucle local (LAN, Tailscale) cuenta como remota. false sin copiloto.
+    bool copilot_local() const;
     LinkStats stats() const;
 
 private:
