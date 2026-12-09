@@ -60,11 +60,15 @@ Relax relax(float a, float h) {
     return r;
 }
 
+// Deslizamiento normalizado de la huella deformada en u y w.
+float footprint_rho(const TireSurface& t, float u, float w) {
+    return magnitude(u / (t.relaxation_long * t.slip_ratio_peak),
+                     w / (t.relaxation_lat * t.tan_alpha_peak));
+}
+
 // Recorte de la huella: escala u y w para que ρ ≤ rho_max. Devuelve true si ha recortado.
 bool limit_footprint(const TireSurface& t, float rho_max, float& u, float& w) {
-    const float rho_x = u / (t.relaxation_long * t.slip_ratio_peak);
-    const float rho_y = w / (t.relaxation_lat * t.tan_alpha_peak);
-    const float rho = magnitude(rho_x, rho_y);
+    const float rho = footprint_rho(t, u, w);
     if (rho <= rho_max) {
         return false;
     }
@@ -72,6 +76,19 @@ bool limit_footprint(const TireSurface& t, float rho_max, float& u, float& w) {
     u *= scale;
     w *= scale;
     return true;
+}
+
+// Factor del amortiguamiento de la carcasa en el subpaso (manejo-1, tire.h): fade en adherencia,
+// con la rampa a 0 entre kCarcassAdhesionStart y kCarcassAdhesionEnd de ρ, y 0 con la huella
+// recortada.
+float carcass_factor(const TireSurface& t, float fade, bool clipped, float u, float w) {
+    if (clipped) {
+        return 0.0f;
+    }
+    const float adhesion = rmath::clamp((kCarcassAdhesionEnd - footprint_rho(t, u, w)) /
+                                            (kCarcassAdhesionEnd - kCarcassAdhesionStart),
+                                        0.0f, 1.0f);
+    return fade * adhesion;
 }
 
 // ∂F_x/∂u de la fuerza elástica, con la dirección normalizada (la del régimen de adherencia,
@@ -234,9 +251,14 @@ TirePrediction predict_tire(const CarData& car, const TireInput& in, float h, bo
     const bool limited = limit_footprint(t, rho_max, u_p, w_p);
     const TireForce elastic0 =
         tire_force(t, u_p / sigma_x, w_p / sigma_y, in.load, car.nominal_load);
-    float fx0 = elastic0.fx + c_x * fade * (u_p - u0) * inv_h;
-    const float fy0 = elastic0.fy + c_y * fade * (w_p - w0) * inv_h;
-    // ∂F_x/∂ω: la huella recortada no responde al giro.
+    // Amortiguamiento de la carcasa solo en adherencia y sin recorte (carcass_factor).
+    const float damp = carcass_factor(t, fade, limited, u_p, w_p);
+    float fx0 = elastic0.fx + c_x * damp * (u_p - u0) * inv_h;
+    const float fy0 = elastic0.fy + c_y * damp * (w_p - w0) * inv_h;
+    // ∂F_x/∂ω: la huella recortada no responde al giro. El término de la carcasa sigue con fade
+    // también deslizando: es la rigidez que estabiliza el giro semi-implícito de la rueda, y con el
+    // factor de adherencia el trompo de 1ª a 13 km/h en grava tardaba 1,30 × lo apagado en lugar de
+    // 1,29 y quedaban 2 pasos nulos en una pasada (manejo-1, informe).
     float slope =
         limited ? 0.0f : (elastic_slope_x(t, u_p, w_p, limit) + c_x * fade * inv_h) * r * rx.phi;
     const float predicted = magnitude(fx0, fy0);
@@ -286,12 +308,14 @@ TireForce finish_tire(const CarData& car, const TireInput& in, float h,
     const float s_x = state.omega * in.radius - in.vx;
     state.u = state.u * prediction.rx_e + s_x * prediction.rx_phi;
     state.w = state.w * prediction.ry_e + s_y * prediction.ry_phi;
-    limit_footprint(t, prediction.rho_max, state.u, state.w);
+    // El amortiguamiento de la carcasa, como en predict_tire.
+    const bool clipped = limit_footprint(t, prediction.rho_max, state.u, state.w);
+    const float damp = carcass_factor(t, prediction.fade, clipped, state.u, state.w);
     const TireForce elastic = tire_force(t, state.u / t.relaxation_long, state.w / t.relaxation_lat,
                                          in.load, car.nominal_load);
     force = elastic;
-    force.fx = elastic.fx + prediction.c_x * prediction.fade * (state.u - u0) * inv_h;
-    force.fy = elastic.fy + prediction.c_y * prediction.fade * (state.w - w0) * inv_h;
+    force.fx = elastic.fx + prediction.c_x * damp * (state.u - u0) * inv_h;
+    force.fy = elastic.fy + prediction.c_y * damp * (state.w - w0) * inv_h;
     const float total = magnitude(force.fx, force.fy);
     if (total > prediction.limit) {
         force.fx *= prediction.limit / total;

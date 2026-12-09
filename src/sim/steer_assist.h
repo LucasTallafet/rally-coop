@@ -22,6 +22,13 @@ namespace rally::sim {
 // el tope del objetivo hacia ese lado. Entre kAssistStartSpeed y kAssistFullSpeed el tope se
 // mezcla con el giro completo; por debajo, giro completo.
 //
+// Alivio dentro de la banda (manejo-1, lote 10; docs/05-decisiones.md, «Dirección»): si el coche
+// ya gira hacia ese lado o lleva el freno de mano echado, la mezcla deja más giro. Por lado,
+//   r = max(r_guiñada, freno de mano), con r_guiñada = clamp(2·guiñada·v/(μ_pico·g), 0, 1)
+// (la guiñada hacia ese lado frente a la mitad de la que da el agarre, μ_pico·g/v), y la
+// fracción de la mezcla t pasa a (1 − r)·t + r·t⁴: continua en t = 1, y con r = 1 a media banda
+// deja un 6 % del recorte. Desde kAssistFullSpeed, la ventana de antes sin cambios.
+//
 // Contravolante: la trasera desliza (|δ_vel,tras| > α_pico,tras, con alguna trasera con carga)
 // y la entrada va hacia el lado al que se va la trasera (signo de δ_vel,tras). Ese lado no
 // recorta. En todos los demás casos (recta, giro con agarre, cambio de lado en una chicane)
@@ -30,8 +37,10 @@ namespace rally::sim {
 // Sin recorte: ayuda desactivada, por debajo de kAssistStartSpeed, marcha atrás puesta o
 // velocidad hacia atrás, y las dos delanteras sin carga (en el aire).
 
-inline constexpr float kAssistStartSpeed = 15.0f / 3.6f; // m/s: desde aquí, mezcla
-inline constexpr float kAssistFullSpeed = 30.0f / 3.6f;  // m/s: desde aquí, la ventana entera
+// manejo-1 (lote 10): la banda pasa de 15–30 a 25–50 km/h (la horquilla de R 17 a 51 km/h sin
+// ABS recortaba 0,38 de media; mensajes/lote-10/manejo-medida-respuesta.md, parte 3).
+inline constexpr float kAssistStartSpeed = 25.0f / 3.6f; // m/s: desde aquí, mezcla
+inline constexpr float kAssistFullSpeed = 50.0f / 3.6f;  // m/s: desde aquí, la ventana entera
 
 // Control de tracción (tarea 2.8; sim/car_controller.h): deslizamiento permitido de las
 // motrices, kTractionLowLimit o kTractionHighLimit × κ pico.
@@ -58,6 +67,7 @@ struct SteerSide {
     bool outer = true;      // la exterior del giro; false: la interior (la exterior en el aire)
     float vel_angle = 0.0f; // rad: δ_vel de esa rueda, + derecha
     float tan_alpha_peak = 0.0f; // de la superficie que pisa
+    float mu_peak = 0.0f;        // μ pico de esa superficie (el alivio por guiñada)
 };
 
 // Estado del coche al principio del paso que usa la ayuda.
@@ -69,6 +79,8 @@ struct SteerAssistInput {
     bool rear_loaded = false;         // alguna trasera con carga
     float rear_vel_angle = 0.0f;      // rad: δ_vel del centro del eje trasero, + derecha
     float rear_tan_alpha_peak = 0.0f; // el mayor de las traseras con carga
+    float yaw_rate = 0.0f;            // rad/s: guiñada del cuerpo, + derecha
+    float handbrake = 0.0f;           // freno de mano aplicado en [0, 1] (ControlState)
 };
 
 inline constexpr int kSteerRight = 0;

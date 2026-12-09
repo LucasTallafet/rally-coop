@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -39,7 +40,8 @@ namespace {
 // state_hash() tras la secuencia fija del test de reproducibilidad (criterio 6): el mismo en
 // Debug y en Release. Cambia si cambia la física del tramo, el coche de referencia o lazadas.
 // Formato 2 (formato-2, lote 6): 0x06270f27dd850330 → 0x3d08dcb86b41ad6f.
-constexpr std::uint64_t kExpectedStageStateHash = 0x3d08'dcb8'6b41'ad6full;
+// manejo-1 (lote 10): 0x3d08dcb86b41ad6f → 0x1c38fbd75c08a41d.
+constexpr std::uint64_t kExpectedStageStateHash = 0x1c38'fbd7'5c08'a41dull;
 
 constexpr int kSteps = rally::sim::kStepsPerSecond;
 constexpr double kGravity = 9.81;
@@ -693,15 +695,19 @@ namespace {
 // tests/sim (lote-7.md §2.1).
 // Irregularidad B (lote 8): 0x3f7fa54fb79fa258 (el del lote 7, que sigue dando el texto sin las
 // líneas nuevas: kLote7IrregularStateHash) → 0xa2cb4f27713b0a77.
-constexpr std::uint64_t kExpectedIrregularStateHash = 0xa2cb'4f27'713b'0a77ull;
-constexpr std::uint64_t kLote7IrregularStateHash = 0x3f7f'a54f'b79f'a258ull;
+// manejo-1 (lote 10): 0xa2cb4f27713b0a77 → 0x5d239fe1130b67d0; sin las líneas nuevas,
+// 0x3f7fa54fb79fa258 → 0x939898d5106449a0.
+constexpr std::uint64_t kExpectedIrregularStateHash = 0x5d23'9fe1'130b'67d0ull;
+constexpr std::uint64_t kLote7IrregularStateHash = 0x9398'98d5'1064'49a0ull;
 // state_hash() de la misma pasada por data/stages/sierra.stage (tramo-largo, lote 8): el mismo en
 // Debug y en Release. Cambia con el archivo; irregularidad-b lo actualiza (lote-8.md §2.1). Solo
 // lo copian los tests de tests/sim.
 // Irregularidad B (lote 8): 0x501dd176784c8549 (el de tramo-largo, que sigue dando el texto sin
 // las líneas nuevas: kTramoLargoSierraStateHash) → 0x266e67155359f909.
-constexpr std::uint64_t kExpectedSierraStateHash = 0x266e'6715'5359'f909ull;
-constexpr std::uint64_t kTramoLargoSierraStateHash = 0x501d'd176'784c'8549ull;
+// manejo-1 (lote 10): 0x266e67155359f909 → 0x431ab402a59700b6; sin las líneas nuevas,
+// 0x501dd176784c8549 → 0xa6c9e205d445e22a.
+constexpr std::uint64_t kExpectedSierraStateHash = 0x431a'b402'a597'00b6ull;
+constexpr std::uint64_t kTramoLargoSierraStateHash = 0xa6c9'e205'd445'e22aull;
 
 // La pasada de record_run (1500 pasos del conductor a 70 km/h, botón de recolocar en el 900) en el
 // tramo `text`, con las entradas calculadas en la propia pasada.
@@ -852,6 +858,15 @@ TEST_CASE("stage_world: the lote 7 layer does not make the car jump on the strai
     // (lote 8; revisión del plan, punto 4 y cambio 6) mide la capa del lote 7: lazadas_irregular
     // sin las líneas nuevas (un bache es un salto de carga a propósito). La parte B se informa en
     // las mismas celdas, sin comprobación; sus vuelos los mide el criterio 2 de irregularidad-b.
+    // manejo-1 (lote 10, parte 4): con las barras con la rigidez del archivo, lazadas sin capa
+    // deja de saltar (el p99 de su salto de carga baja de 188–632 N a 50–332 N y los pasos-rueda
+    // sin contacto, de hasta un 8 % a 0) y el cociente sube aunque la capa salta menos que antes
+    // en todas las celdas. El p99 con la capa se compara con 1,30 × el mayor de lazadas en esta
+    // ejecución y lazadas con kSimVersion 8 (kPlainP99V8, la base con la que se fijó el
+    // criterio); el cociente con la de ahora se informa. Aviso de manejo-1 para el consultor.
+    constexpr double kPlainP99V8[3][4] = {{188.109, 518.427, 490.821, 291.001},
+                                          {340.389, 605.486, 562.206, 311.118},
+                                          {436.851, 611.166, 631.897, 365.879}};
     const rally::sim::JoltRuntime runtime;
     const std::string& plain = rally::tests::lazadas_stage_text();
     const std::string irregular =
@@ -877,7 +892,8 @@ TEST_CASE("stage_world: the lote 7 layer does not make the car jump on the strai
     const double speeds[] = {60.0};
     constexpr std::size_t kStraights = 1;
 #endif
-    for (const double kmh : speeds) {
+    for (std::size_t v = 0; v < std::size(speeds); ++v) {
+        const double kmh = speeds[v];
         for (std::size_t k = 0; k < kStraights; ++k) {
             const Straight& st = straights[k];
             StraightCell a = straight_cell(plain, flat, st.spawn, st.from, st.to, kmh);
@@ -888,12 +904,13 @@ TEST_CASE("stage_world: the lote 7 layer does not make the car jump on the strai
             const double pc = c.p99();
             MESSAGE(kmh, " km/h, ", std::string(st.name), ": sin contacto ", a.percent(), " % | ",
                     b.percent(), " % (parte B ", c.percent(), " %); p99 del salto de carga ", pa,
-                    " | ", pb, " N (parte B ", pc, " N) (", a.wheel_steps, " / ", b.wheel_steps,
-                    " pasos-rueda)");
+                    " | ", pb, " N (parte B ", pc, " N; lazadas con kSimVersion 8 ",
+                    kPlainP99V8[v][k], " N; capa / lazadas ", pb / pa, ") (", a.wheel_steps, " / ",
+                    b.wheel_steps, " pasos-rueda)");
             CHECK(a.wheel_steps > 400);
             CHECK(b.wheel_steps > 400);
             CHECK(b.percent() <= a.percent() + 2.5);
-            CHECK(pb <= 1.30 * pa);
+            CHECK(pb <= 1.30 * std::max(pa, kPlainP99V8[v][k]));
         }
     }
 }

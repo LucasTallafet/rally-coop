@@ -8,6 +8,15 @@
 // (revisión de la tarea, cambio 6). Se lanza a mano en Release
 // (build/windows-release/tests/sim/Release/rally_hairpin_measure.exe), unos 7 s, y escribe la
 // tabla; devuelve 1 si el guion no vale.
+// manejo-1 (lote 10; mensajes/lote-10/manejo-medida-respuesta.md §3, parte 3): tres casos más
+// sobre la misma salida, cada uno con la ayuda encendida y apagada en la misma pasada: con ABS,
+// frenando para llegar al giro a 25–35 km/h, como Lucas; el mismo con un tirón de freno de mano de
+// 0,5 s al girar; y el de hoy sin ABS frenando 1 s antes (51 km/h). Escribe «pasa» o «no pasa» por
+// criterio (1: sin ABS, recorte medio ≤ 0,25 y rueda interior ≥ 22°; 2: con el freno de mano, el
+// recorte no pasa del caso con ABS; 3: con la ayuda, deja la calzada por el mismo lado y a ±5 m de
+// s que sin ella, y si sin ella llega a la salida, con ella también) y devuelve 1 si alguno falla
+// (revisión de la tarea, cambio 8). El caso de 77 km/h sin pedales solo informa (0,66 antes del
+// alabeo; revisión de la tarea, cambio 9).
 
 #include "car_worlds.h"
 #include "io/recording.h"
@@ -20,6 +29,7 @@
 #include "stage_exits.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -35,12 +45,17 @@ using rally::sim::WorldDesc;
 
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kDeg = 180.0 / kPi;
-constexpr double kSpawnS = 1210.0;    // en la recta de 1203–1263
-constexpr double kTurnS = 1263.3;     // inicio de la clotoide de entrada
-constexpr double kExitS = 1328.7;     // fin de la clotoide de salida
-constexpr double kEntryKmh = 80.0;    // las cuatro pasadas: 74,4 / 80,4 / 82,7 / 78,4 km/h
-constexpr double kBrakeDecel = 6.5;   // m/s² para situar la frenada (μ 0,72 de la grava)
-constexpr double kBrakeSeconds = 1.0; // la variante frena 1 s antes del giro
+constexpr double kSpawnS = 1210.0;     // en la recta de 1203–1263
+constexpr double kTurnS = 1263.3;      // inicio de la clotoide de entrada
+constexpr double kExitS = 1328.7;      // fin de la clotoide de salida
+constexpr double kEntryKmh = 80.0;     // las cuatro pasadas: 74,4 / 80,4 / 82,7 / 78,4 km/h
+constexpr double kBrakeDecel = 6.5;    // m/s² para situar la frenada (μ 0,72 de la grava)
+constexpr double kBrakeSeconds = 1.0;  // la variante frena 1 s antes del giro
+constexpr double kAbsTargetKmh = 30.0; // con ABS, frena hasta aquí antes del giro (P3: 25–35)
+// Con ABS, la frenada se sitúa con la deceleración medida (de 77,2 a 30 km/h en 1,75 s en la
+// grava): con la de 6,5 m/s² llegaba a 30 km/h antes y entraba a 24,5 km/h, fuera de P3.
+constexpr double kAbsDecel = 7.5;
+constexpr double kHandbrakeSeconds = 0.5;
 constexpr double kMaxTurnSeconds = 8.0;
 
 // El de test_stage_sierra.cpp está en el espacio anónimo de otro archivo: no se comparte, y no se
@@ -87,9 +102,39 @@ struct Hairpin {
     double end_s = 0.0;
     bool placed = false;       // la pasada recolocó el coche (atajo): la medida se corta ahí
     double approach_kmh = 0.0; // a 1 s del giro (sin frenada) o al empezar a frenar
+    // Revisión de la tarea, cambio 8: la media del recorte contando como 0 los pasos con la
+    // dirección girada y la ayuda inactiva (sobre `samples`).
+    double cut_mean_all = 0.0;
 };
 
-Hairpin run_hairpin(bool assist, bool brake_first) {
+enum class Entry : std::uint8_t {
+    NoPedals,     // 77 km/h sin pedales
+    BrakeNoAbs,   // freno a fondo sin ABS 1 s antes (51 km/h)
+    Abs,          // freno a fondo con ABS hasta 30 km/h
+    AbsHandbrake, // el anterior, con 0,5 s de freno de mano al girar
+};
+
+const char* entry_name(Entry e) {
+    switch (e) {
+    case Entry::NoPedals:
+        return "sin pedales";
+    case Entry::BrakeNoAbs:
+        return "frenando 1 s antes sin ABS";
+    case Entry::Abs:
+        return "frenando con ABS hasta 30 km/h";
+    case Entry::AbsHandbrake:
+        return "con ABS y 0,5 s de freno de mano al girar";
+    }
+    return "";
+}
+
+const char* brake_first_name(Entry e) {
+    return e == Entry::NoPedals ? "a 1 s del giro" : "al empezar a frenar";
+}
+
+Hairpin run_hairpin(bool assist, Entry entry) {
+    const bool brake_first = entry != Entry::NoPedals;
+    const bool abs = entry == Entry::Abs || entry == Entry::AbsHandbrake;
     const StageTrack& track = sierra();
     WorldDesc desc;
     desc.stage_text = rally::tests::sierra_stage_text();
@@ -101,7 +146,7 @@ Hairpin run_hairpin(bool assist, bool brake_first) {
     desc.car_spawn.gear = 2;
     desc.aids.steer_assist = assist;
     desc.aids.gearbox = rally::sim::GearboxMode::Sequential;
-    desc.aids.abs = false;
+    desc.aids.abs = abs;
     desc.aids.traction = rally::sim::TractionControl::Low;
     desc.aids.suspension = rally::sim::SuspensionSetting::Medium;
     SimWorld world;
@@ -110,15 +155,20 @@ Hairpin run_hairpin(bool assist, bool brake_first) {
     world.set_telemetry(true);
 
     const double v_entry = kEntryKmh / 3.6;
+    const double v_target = kAbsTargetKmh / 3.6;
     const double brake_s =
-        kTurnS - (v_entry * kBrakeSeconds - 0.5 * kBrakeDecel * kBrakeSeconds * kBrakeSeconds);
+        abs ? kTurnS - (v_entry * v_entry - v_target * v_target) / (2.0 * kAbsDecel)
+            : kTurnS -
+                  (v_entry * kBrakeSeconds - 0.5 * kBrakeDecel * kBrakeSeconds * kBrakeSeconds);
     rally::tests::StageDriver driver(track, v_entry);
     const std::int32_t shortcuts = world.stage_run()->shortcuts;
     Hairpin h;
     int brake_steps = 0;
     bool braking = false;
+    bool brake_done = false;
     int turn_step = -1;
     double cut_sum = 0.0;
+    double cut_all_sum = 0.0;
     double inner_sum = 0.0;
     double af_sum = 0.0;
     double ar_sum = 0.0;
@@ -139,7 +189,13 @@ Hairpin run_hairpin(bool assist, bool brake_first) {
         }
         if (turn_step < 0) {
             in.brake = 0;
-            if (brake_first && s >= brake_s && brake_steps < kBrakeSeconds * kStepsPerSecond) {
+            // Sin ABS, 1 s de freno; con ABS, hasta v_target la primera vez (después, sin pedales).
+            const bool brake_more = abs ? speed > v_target && !brake_done
+                                        : brake_steps < kBrakeSeconds * kStepsPerSecond;
+            if (abs && braking && speed <= v_target) {
+                brake_done = true;
+            }
+            if (brake_first && s >= brake_s && brake_more) {
                 if (!braking) {
                     h.approach_kmh = speed * 3.6;
                 }
@@ -159,6 +215,10 @@ Hairpin run_hairpin(bool assist, bool brake_first) {
         } else {
             in = SimInput{};
             in.steer = kAxisMax; // mando a tope a la derecha, sin pedales
+            if (entry == Entry::AbsHandbrake &&
+                step - turn_step < kHandbrakeSeconds * kStepsPerSecond) {
+                in.buttons = rally::sim::kButtonHandbrake;
+            }
         }
         world.step(in);
         if (world.stage_run()->shortcuts != shortcuts) {
@@ -196,6 +256,7 @@ Hairpin run_hairpin(bool assist, bool brake_first) {
             if (tel.assist_active && std::abs(target) > 0.05) {
                 const double cut = 1.0 - std::abs(static_cast<double>(tel.steer_aided) / target);
                 cut_sum += cut;
+                cut_all_sum += cut;
                 h.cut_max = std::max(h.cut_max, cut);
                 ++h.cut_samples;
             }
@@ -234,6 +295,7 @@ Hairpin run_hairpin(bool assist, bool brake_first) {
         h.alpha_rear_deg = ar_sum / h.samples;
         h.yaw_mean_dps = yaw_sum / h.samples;
         h.front_load = front_sum / h.samples;
+        h.cut_mean_all = cut_all_sum / h.samples;
     }
     if (h.cut_samples > 0) {
         h.cut_mean = cut_sum / h.cut_samples;
@@ -241,15 +303,36 @@ Hairpin run_hairpin(bool assist, bool brake_first) {
     return h;
 }
 
+// Dónde acaba la curva: 0 llega a la salida, −1 deja la calzada por fuera, +1 por dentro, 2 ni
+// lo uno ni lo otro (se para o se acaba el tiempo). Y la s de ese punto.
+int outcome(const Hairpin& h) {
+    if (h.reached_exit) {
+        return 0;
+    }
+    if (h.left_road) {
+        return h.left_t < 0.0 ? -1 : 1;
+    }
+    return 2;
+}
+
+double outcome_s(const Hairpin& h) { return h.left_road ? h.left_s : h.end_s; }
+
 } // namespace
 
 int main() {
     const rally::sim::JoltRuntime runtime;
     bool valid = true;
+    bool pass = true;
     std::string table;
-    for (const bool brake_first : {false, true}) {
+    std::string verdicts;
+    constexpr std::array kEntries = {Entry::NoPedals, Entry::BrakeNoAbs, Entry::Abs,
+                                     Entry::AbsHandbrake};
+    std::array<std::array<Hairpin, 2>, kEntries.size()> runs{}; // [caso][0: encendida, 1: apagada]
+    for (std::size_t e = 0; e < kEntries.size(); ++e) {
+        const Entry entry = kEntries[e];
         for (const bool assist : {true, false}) {
-            const Hairpin h = run_hairpin(assist, brake_first);
+            const Hairpin h = run_hairpin(assist, entry);
+            runs[e][assist ? 0 : 1] = h;
             char where[160];
             if (h.reached_exit) {
                 std::snprintf(where, sizeof(where), "sale en s 1328,7 con t %.2f m", h.exit_t);
@@ -262,30 +345,26 @@ int main() {
             } else {
                 std::snprintf(where, sizeof(where), "no deja la calzada ni llega a la salida");
             }
-            char row[900];
+            char row[1000];
             std::snprintf(
                 row, sizeof(row),
                 "ayuda %s, %s: entra a %.1f km/h en 2ª a %.0f rpm (%.1f km/h %s; %.2f s de freno); "
                 "%.2f s desde el giro, mín. %.1f km/h, al final %.1f km/h; hasta dejar la calzada: "
-                "recorte medio %.2f (máx. %.2f, %d pasos); rueda interior %.1f° de media (máx. "
-                "%.1f°); α relajada "
-                "del. %.1f°, tras. %.1f°; "
-                "guiñada media %.1f °/s (máx. %.1f); carga delante %.3f; %s; |t| máx. %.1f m; "
-                "acaba en s %.1f%s\n",
-                assist ? "encendida" : "apagada",
-                brake_first ? "frenando 1 s antes" : "sin pedales", h.entry_kmh, h.entry_rpm,
-                h.approach_kmh, brake_first ? "al empezar a frenar" : "a 1 s del giro",
-                h.brake_seconds, h.turn_seconds, h.min_kmh, h.end_kmh, h.cut_mean, h.cut_max,
-                h.cut_samples, h.inner_deg_mean, h.inner_deg_max, h.alpha_front_deg,
-                h.alpha_rear_deg, h.yaw_mean_dps, h.yaw_max_dps, h.front_load, where, h.max_abs_t,
-                h.end_s, h.placed ? " (recolocado por un atajo)" : "");
+                "recorte medio %.2f (máx. %.2f, %d de %d pasos; contando 0 sin la ayuda activa, "
+                "%.2f); rueda interior %.1f° de media (máx. %.1f°); α relajada del. %.1f°, tras. "
+                "%.1f°; guiñada media %.1f °/s (máx. %.1f); carga delante %.3f; %s; |t| máx. %.1f "
+                "m; acaba en s %.1f%s\n",
+                assist ? "encendida" : "apagada", entry_name(entry), h.entry_kmh, h.entry_rpm,
+                h.approach_kmh, brake_first_name(entry), h.brake_seconds, h.turn_seconds, h.min_kmh,
+                h.end_kmh, h.cut_mean, h.cut_max, h.cut_samples, h.samples, h.cut_mean_all,
+                h.inner_deg_mean, h.inner_deg_max, h.alpha_front_deg, h.alpha_rear_deg,
+                h.yaw_mean_dps, h.yaw_max_dps, h.front_load, where, h.max_abs_t, h.end_s,
+                h.placed ? " (recolocado por un atajo)" : "");
             table += row;
-            if (!brake_first) {
+            if (entry == Entry::NoPedals && std::abs(h.entry_kmh - kEntryKmh) > 3.0) {
                 // El guion vale: entra a la velocidad de las pasadas de Lucas.
-                if (std::abs(h.entry_kmh - kEntryKmh) > 3.0) {
-                    std::fprintf(stderr, "el guion no vale: entra a %.1f km/h\n", h.entry_kmh);
-                    valid = false;
-                }
+                std::fprintf(stderr, "el guion no vale: entra a %.1f km/h\n", h.entry_kmh);
+                valid = false;
             }
             if (h.samples == 0) {
                 std::fprintf(stderr, "el guion no vale: sin muestras en la curva\n");
@@ -293,12 +372,54 @@ int main() {
             }
         }
     }
+    char line[400];
+    const auto verdict = [&](bool ok, const char* text) {
+        std::snprintf(line, sizeof(line), "%s: %s\n", ok ? "pasa" : "no pasa", text);
+        verdicts += line;
+        pass = pass && ok;
+    };
+    // P3: con ABS entra a 25–35 km/h (la ajusta el carril; no es un criterio).
+    for (const std::size_t e : {std::size_t{2}, std::size_t{3}}) {
+        const double kmh = runs[e][0].entry_kmh;
+        std::snprintf(line, sizeof(line), "P3, %s: entra a %.1f km/h (25–35: %s)\n",
+                      entry_name(kEntries[e]), kmh, kmh >= 25.0 && kmh <= 35.0 ? "sí" : "no");
+        verdicts += line;
+    }
+    const Hairpin& no_abs = runs[1][0];
+    char text[300];
+    std::snprintf(text, sizeof(text),
+                  "criterio 1, sin ABS a %.1f km/h: recorte medio %.3f (≤ 0,25) y rueda interior "
+                  "%.1f° (≥ 22°)",
+                  no_abs.entry_kmh, no_abs.cut_mean, no_abs.inner_deg_mean);
+    verdict(no_abs.cut_mean <= 0.25 && no_abs.inner_deg_mean >= 22.0, text);
+    std::snprintf(text, sizeof(text),
+                  "criterio 2, con el freno de mano: recorte medio %.3f, con ABS sin él %.3f; "
+                  "rueda interior %.1f° y %.1f°",
+                  runs[3][0].cut_mean, runs[2][0].cut_mean, runs[3][0].inner_deg_mean,
+                  runs[2][0].inner_deg_mean);
+    verdict(runs[3][0].cut_mean <= runs[2][0].cut_mean, text);
+    for (const std::size_t e : {std::size_t{1}, std::size_t{2}, std::size_t{3}}) {
+        const Hairpin& on = runs[e][0];
+        const Hairpin& off = runs[e][1];
+        const bool same = outcome(on) == outcome(off) &&
+                          (outcome(on) == 0 || std::abs(outcome_s(on) - outcome_s(off)) <= 5.0);
+        std::snprintf(text, sizeof(text),
+                      "criterio 3, %s: con la ayuda acaba %d en s %.1f, sin ella %d en s %.1f "
+                      "(0 salida, −1 fuera, +1 dentro, 2 ni lo uno ni lo otro)",
+                      entry_name(kEntries[e]), outcome(on), outcome_s(on), outcome(off),
+                      outcome_s(off));
+        verdict(same, text);
+    }
+    std::snprintf(line, sizeof(line),
+                  "informa, sin pedales a 77 km/h: recorte medio %.3f (0,66 antes de manejo-1)\n",
+                  runs[0][0].cut_mean);
+    verdicts += line;
     std::printf(
         "horquilla de R 17 de sierra (s 1263,3), mando a tope a la derecha sin pedales; frente "
         "a las pasadas de Lucas: recorte 0,40 sin pedales en las curvas lentas y 0,43 en las "
         "horquillas, y en la R 17 entera 0,31 / 0,21 / 0,55 / 0,33; α relajada del. 14,9 / 16,1 / "
         "9,4 / 11,8°, tras. 13,9 / 29,3 / 7,5 / 4,6°; carga delante 0,433 / 0,413 / 0,466 / "
-        "0,452 (recorte −1: ayuda apagada):\n%s",
-        table.c_str());
-    return valid ? 0 : 1;
+        "0,452 (recorte −1: ayuda apagada):\n%s\n%s",
+        table.c_str(), verdicts.c_str());
+    return valid && pass ? 0 : 1;
 }

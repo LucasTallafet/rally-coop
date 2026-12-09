@@ -732,7 +732,8 @@ namespace {
 // de la tarea, cambio 1): VehicleConstraint.cpp calcula el impulso K·Δx·dt y lo pasa como sesgo de
 // la parte blanda del muelle (StiffnessAndDamping), que lo toma como velocidad. En equilibrio la
 // barra efectiva es K·dt·(c + dt·k), con k y c los del muelle de ese eje (con la dureza del ajuste;
-// el coseno de la suspensión es 1 en llano) y dt = 1/240 s.
+// el coseno de la suspensión es 1 en llano) y dt = 1/240 s. Desde manejo-1, car_controller.cpp
+// divide la K del archivo por ese factor: aquí solo sirve para las barras de antes.
 struct AxleSpring {
     double k = 0.0; // N/m por rueda
     double c = 0.0; // N·s/m por rueda
@@ -782,102 +783,115 @@ double predicted_roll_per_g(const CarData& car, SuspensionSetting setting, bool 
     return car.mass * kGravity * car.cg_height / k_phi * kDeg;
 }
 
-// El coche con la barra efectiva igual a la del archivo en el ajuste `setting`: K / factor de Jolt.
-CarData corrected_bars(CarData car, SuspensionSetting setting) {
-    car.antiroll_front =
-        static_cast<float>(car.antiroll_front / jolt_bar_factor(car, true, setting));
-    car.antiroll_rear =
-        static_cast<float>(car.antiroll_rear / jolt_bar_factor(car, false, setting));
-    return car;
-}
-
 } // namespace
 
-// manejo-medida (lote 10), premisa 4 (revisión de la tarea, cambio 1): balanceo cuasiestático por g
-// (regresión por el origen a 0,3, 0,45 y 0,6 g) y reparto de la transferencia lateral, con el coche
-// de referencia y variantes de solo datos: barras a 0, ζ 0,70 y la barra corregida (K / el factor
-// de Jolt). Frente a la cuenta m·g·h/K_φ con y sin el factor de Jolt. Y blanda frente a dura a 0,6
-// g, hoy y con la barra corregida por ajuste. Solo informa; comprueba que la medida es
-// cuasiestática.
-TEST_CASE("aids: quasi-static roll per g and lateral transfer split with and without the bars") {
+// manejo-1, parte 4 (mensajes/lote-10/manejo-medida-respuesta.md §3, parte 4): desde manejo-1 la
+// barra efectiva en Jolt es la K del archivo (car_controller.cpp, make_car_constraint). Balanceo
+// cuasiestático por g (regresión por el origen a 0,3, 0,45 y 0,6 g) y reparto de la transferencia
+// lateral, con el coche de referencia:
+// 1. en los tres ajustes, a ±5 % de la cuenta m·g·h/K_φ con la K del archivo (sin factor);
+// 2. a 0,6 g con la media, 1,45° ± 0,1°;
+// 3. reparto delante (media de los tres puntos) entre 0,46 y 0,52;
+// 4. blanda / dura a 0,6 g, 1,6 o más;
+// 5. sin barras, 4,37 °/g ± 5 % (sin barras no cambia nada);
+// 6. mid_awd_turbo_alabeo_antes.car (barras × el factor de antes) con la media: 0,538 °/g ± 5 %,
+//    el alabeo de antes de manejo-1.
+// Informa además del ζ 0,70 con y sin barras y de los demás coches del juego, antes y ahora.
+TEST_CASE("aids: quasi-static roll per g follows the bars of the file in the three settings") {
     const rally::sim::JoltRuntime runtime;
     const CarData& base = reference_car();
-    struct Variant {
-        const char* name;
-        CarData car;
+    std::string table;
+    char row[600];
+    // Balanceo por g, reparto medio y balanceo a 0,6 g de un coche en un ajuste.
+    struct Roll {
+        double per_g = 0.0;
+        double split = 0.0;
+        double at_06 = 0.0;
     };
+    const auto measure = [&](const CarData& car, SuspensionSetting setting) {
+        Roll out;
+        double sum_ra = 0.0;
+        double sum_aa = 0.0;
+        for (const double g : {0.3, 0.45, 0.6}) {
+            const SteadyRoll r = steady_roll_with(setting, g, car);
+            CHECK(std::abs(r.lateral - g) <= 0.03);
+            sum_ra += r.roll * r.lateral;
+            sum_aa += r.lateral * r.lateral;
+            out.split += r.front_split / 3.0;
+            if (g == 0.6) {
+                out.at_06 = r.roll;
+            }
+        }
+        out.per_g = sum_ra / sum_aa;
+        return out;
+    };
+    std::array<Roll, 3> rolls{};
+    for (std::size_t k = 0; k < kSettings.size(); ++k) {
+        const SuspensionSetting setting = kSettings[k];
+        INFO(suspension_name(setting));
+        rolls[k] = measure(base, setting);
+        const double predicted = predicted_roll_per_g(base, setting, false);
+        std::snprintf(row, sizeof(row),
+                      "%s: %.3f °/g medido, %.3f °/g la cuenta con la K del archivo (%+.1f %%); "
+                      "%.3f° a 0,6 g; transferencia lateral delante %.3f\n",
+                      suspension_name(setting), rolls[k].per_g, predicted,
+                      100.0 * (rolls[k].per_g / predicted - 1.0), rolls[k].at_06, rolls[k].split);
+        table += row;
+        CHECK(std::abs(rolls[k].per_g / predicted - 1.0) <= 0.05); // 1
+    }
+    CHECK(std::abs(rolls[1].at_06 - 1.45) <= 0.1); // 2
+    CHECK(rolls[1].split >= 0.46);                 // 3
+    CHECK(rolls[1].split <= 0.52);
+    CHECK(rolls[0].at_06 / rolls[2].at_06 >= 1.6); // 4
+
     CarData no_bars = base;
     no_bars.antiroll_front = 0.0f;
     no_bars.antiroll_rear = 0.0f;
+    const Roll bare = measure(no_bars, SuspensionSetting::Medium);
+    CHECK(std::abs(bare.per_g / 4.37 - 1.0) <= 0.05); // 5
+
+    std::string bytes;
+    std::string error;
+    REQUIRE(rally::io::read_file(RALLY_SOURCE_DIR "/data/cars/mid_awd_turbo_alabeo_antes.car",
+                                 bytes, error));
+    const CarData before = rally::sim::load_car_or_abort(bytes, "mid_awd_turbo_alabeo_antes",
+                                                         rally::sim::CarKeys::Full);
+    const Roll old = measure(before, SuspensionSetting::Medium);
+    CHECK(std::abs(old.per_g / 0.538 - 1.0) <= 0.05); // 6
+
     CarData damped = base;
     damped.damping_ratio = 0.70f;
     CarData damped_no_bars = no_bars;
     damped_no_bars.damping_ratio = 0.70f;
-    const std::array<Variant, 5> variants = {{
-        {"hoy (barras 15000/10000, ζ 0,35)", base},
-        {"barras a 0, ζ 0,35", no_bars},
-        {"barras 15000/10000, ζ 0,70", damped},
-        {"barras a 0, ζ 0,70", damped_no_bars},
-        {"barra corregida (K / factor de Jolt), ζ 0,35",
-         corrected_bars(base, SuspensionSetting::Medium)},
-    }};
-    std::string table;
-    char row[600];
+    const Roll stiff = measure(damped, SuspensionSetting::Medium);
+    const Roll stiff_bare = measure(damped_no_bars, SuspensionSetting::Medium);
     std::snprintf(row, sizeof(row),
-                  "factor de Jolt de la barra (media): delante ×%.2f, detrás ×%.2f; blanda ×%.2f / "
-                  "×%.2f; dura ×%.2f / ×%.2f\n",
-                  jolt_bar_factor(base, true, SuspensionSetting::Medium),
-                  jolt_bar_factor(base, false, SuspensionSetting::Medium),
-                  jolt_bar_factor(base, true, SuspensionSetting::Soft),
-                  jolt_bar_factor(base, false, SuspensionSetting::Soft),
-                  jolt_bar_factor(base, true, SuspensionSetting::Hard),
-                  jolt_bar_factor(base, false, SuspensionSetting::Hard));
+                  "media: blanda / dura a 0,6 g %.2f; sin barras %.3f °/g (antes 4,37); "
+                  "alabeo_antes %.3f °/g (antes 0,538), reparto %.3f; ζ 0,70: %.3f °/g, sin "
+                  "barras %.3f\n",
+                  rolls[0].at_06 / rolls[2].at_06, bare.per_g, old.per_g, old.split, stiff.per_g,
+                  stiff_bare.per_g);
     table += row;
-    constexpr std::array kTargets = {0.3, 0.45, 0.6};
-    for (const Variant& v : variants) {
-        double sum_ra = 0.0;
-        double sum_aa = 0.0;
-        double split = 0.0;
-        std::string points;
-        for (const double g : kTargets) {
-            const SteadyRoll r = steady_roll_with(SuspensionSetting::Medium, g, v.car);
-            CHECK(std::abs(r.lateral - g) <= 0.03);
-            sum_ra += r.roll * r.lateral;
-            sum_aa += r.lateral * r.lateral;
-            split += r.front_split / static_cast<double>(kTargets.size());
-            std::snprintf(row, sizeof(row), " %.2f° a %.3f g (delante %.3f);", r.roll, r.lateral,
-                          r.front_split);
-            points += row;
-        }
+    // Los coches del juego, con la media: antes (las barras × el factor de Jolt de entonces) y
+    // ahora.
+    for (const char* name :
+         {"mid_awd_turbo", "front_awd_turbo_5cyl", "front_awd_turbo_groupa", "front_rwd_na"}) {
+        REQUIRE(rally::io::read_file(std::string(RALLY_SOURCE_DIR "/data/cars/") + name + ".car",
+                                     bytes, error));
+        const CarData car = rally::sim::load_car_or_abort(bytes, name, rally::sim::CarKeys::Full);
+        CarData then = car;
+        then.antiroll_front = static_cast<float>(
+            car.antiroll_front * jolt_bar_factor(car, true, SuspensionSetting::Medium));
+        then.antiroll_rear = static_cast<float>(
+            car.antiroll_rear * jolt_bar_factor(car, false, SuspensionSetting::Medium));
+        const Roll now_roll = measure(car, SuspensionSetting::Medium);
+        const Roll then_roll = measure(then, SuspensionSetting::Medium);
         std::snprintf(row, sizeof(row),
-                      "%s: %.3f°/g medido; cuenta %.3f°/g con el factor de Jolt y %.3f°/g sin él; "
-                      "transferencia lateral delante %.3f de media;",
-                      v.name, sum_ra / sum_aa,
-                      predicted_roll_per_g(v.car, SuspensionSetting::Medium, true),
-                      predicted_roll_per_g(v.car, SuspensionSetting::Medium, false), split);
-        table += row;
-        table += points;
-        table += '\n';
-    }
-    // Blanda frente a dura a 0,6 g: hoy y con la barra corregida en cada ajuste.
-    for (const bool corrected : {false, true}) {
-        std::array<double, 3> roll{};
-        for (std::size_t k = 0; k < kSettings.size(); ++k) {
-            const CarData car = corrected ? corrected_bars(base, kSettings[k]) : base;
-            const SteadyRoll r = steady_roll_with(kSettings[k], 0.6, car);
-            CHECK(std::abs(r.lateral - 0.6) <= 0.03);
-            roll[k] = r.roll;
-        }
-        std::snprintf(row, sizeof(row),
-                      "%s: balanceo a 0,6 g blanda %.3f°, media %.3f°, dura %.3f°; blanda / dura "
-                      "%.2f\n",
-                      corrected ? "barra corregida por ajuste" : "hoy", roll[0], roll[1], roll[2],
-                      roll[0] / roll[2]);
+                      "%s (media): antes %.3f °/g (reparto %.3f), ahora %.3f °/g (reparto %.3f)\n",
+                      name, then_roll.per_g, then_roll.split, now_roll.per_g, now_roll.split);
         table += row;
     }
-    MESSAGE("balanceo cuasiestático en asfalto a 60 km/h (coche de referencia, diferenciales "
-            "abiertos):\n",
-            table);
+    MESSAGE("balanceo cuasiestático en asfalto a 60 km/h (diferenciales abiertos):\n", table);
 }
 
 TEST_CASE("aids: dropped from 0.5 m soft and hard bounce at most once more than medium") {

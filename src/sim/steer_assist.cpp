@@ -11,6 +11,9 @@ namespace {
 // paso del eje.
 constexpr int kAckermannNewtonIterations = 4;
 
+// Gravedad del alivio por guiñada: la de tire.cpp y car_data.cpp (la de Jolt por defecto).
+constexpr float kGravity = 9.81f;
+
 // Ángulo de Ackermann puro de la rueda exterior con la interior a `inner` (> 0) y su derivada.
 float pure_ackermann(const CarData& car, float inner) {
     return rmath::atan(car.wheelbase / (car.wheelbase / rmath::tan(inner) + car.track));
@@ -37,6 +40,20 @@ std::int32_t side_limit(const CarData& car, const SteerSide& side, float edge) {
         return 0;
     }
     return to_axis_units(axis_for_wheel_angle(car, edge, side.outer));
+}
+
+// Alivio por guiñada de un lado: clamp(2·guiñada·v/(μ·g), 0, 1), sin dividir por μ ni por v
+// (μ = 0 o v = 0 no dan NaN). `yaw_toward` es la guiñada hacia ese lado (rad/s).
+float yaw_relief(float yaw_toward, float speed, float mu_peak) {
+    const float demand = 2.0f * yaw_toward * speed;
+    const float reference = mu_peak * kGravity;
+    if (demand <= 0.0f) {
+        return 0.0f;
+    }
+    if (demand >= reference) {
+        return 1.0f;
+    }
+    return demand / reference;
 }
 
 } // namespace
@@ -84,10 +101,22 @@ SteerContext steer_context(const SteerAssistInput& in, const CarData& car, bool 
     ctx.active = true;
     const float t =
         rmath::min((in.speed - kAssistStartSpeed) / (kAssistFullSpeed - kAssistStartSpeed), 1.0f);
-    const auto blend = [t](std::int32_t limit) {
+    // Fracción de la mezcla de un lado: desde kAssistFullSpeed, la de antes; dentro de la banda,
+    // con el alivio por guiñada hacia ese lado y por el freno de mano.
+    const bool in_band = in.speed < kAssistFullSpeed;
+    const float handbrake = rmath::clamp(in.handbrake, 0.0f, 1.0f);
+    const auto side_t = [&](const SteerSide& side, float yaw_toward) {
+        if (!in_band) {
+            return t;
+        }
+        const float r = rmath::max(yaw_relief(yaw_toward, in.speed, side.mu_peak), handbrake);
+        const float t2 = t * t;
+        return (1.0f - r) * t + r * t2 * t2;
+    };
+    const auto blend = [](float fraction, std::int32_t limit) {
         const float full = static_cast<float>(kAxisMax);
         return static_cast<std::int32_t>(
-            rmath::floor(full + t * (static_cast<float>(limit) - full) + 0.5f));
+            rmath::floor(full + fraction * (static_cast<float>(limit) - full) + 0.5f));
     };
     // Contravolante: el lado hacia el que se va la trasera, si desliza, no recorta.
     const bool counter_right = ctx.rear_sliding && in.rear_vel_angle > 0.0f;
@@ -96,12 +125,12 @@ SteerContext steer_context(const SteerAssistInput& in, const CarData& car, bool 
     const SteerSide& right = in.side[kSteerRight];
     if (right.loaded && !counter_right) {
         const float edge = right.vel_angle + rmath::atan(right.tan_alpha_peak);
-        ctx.right_max = blend(side_limit(car, right, edge));
+        ctx.right_max = blend(side_t(right, in.yaw_rate), side_limit(car, right, edge));
     }
     const SteerSide& left = in.side[kSteerLeft];
     if (left.loaded && !counter_left) {
         const float edge = -(left.vel_angle - rmath::atan(left.tan_alpha_peak));
-        ctx.left_max = blend(side_limit(car, left, edge));
+        ctx.left_max = blend(side_t(left, -in.yaw_rate), side_limit(car, left, edge));
     }
     return ctx;
 }

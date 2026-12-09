@@ -30,6 +30,12 @@ inline constexpr float kDirectionBlendEnd = 3.0f;
 // fuerza lleva exactamente la dirección de su velocidad de deslizamiento (con σ_x ≠ σ_y, el
 // recorte desvía la dirección: con 1/κ_pico, hasta 11° entre 30° y 80°).
 inline constexpr float kSlideCapAngle = 1.30899694f;
+// Amortiguamiento de la carcasa solo en adherencia (manejo-1, lote 10): entero hasta este ρ...
+inline constexpr float kCarcassAdhesionStart = 1.0f;
+// ... y nada desde aquí, con una rampa lineal entre los dos. Con la rueda muy deslizada la fuerza
+// la limita la fricción, no un muelle que oscila: c·du/dt anulaba la fuerza elástica mientras la
+// huella se descargaba. Tampoco con la huella recortada (el cambio de u es el propio recorte).
+inline constexpr float kCarcassAdhesionEnd = 2.0f;
 
 // Calcula al cargar la forma de la curva (C, B, tan α_pico y el recorte a velocidad) de las
 // magnitudes del archivo:
@@ -82,7 +88,10 @@ struct TireInput {
 // cualquier velocidad, parado incluido:
 //   s_x = ω·r − v_x, s_y = −v_y; du/dt = s_x − (|v_x|/σ_x)·u y dw/dt = s_y − (|v_x|/σ_y)·w,
 //   integradas de forma exponencial, con σ de la superficie;
-//   fuerza elástica = tire_force(u/σ_x, w/σ_y), más el amortiguamiento de la carcasa c·s·g;
+//   fuerza elástica = tire_force(u/σ_x, w/σ_y), más el amortiguamiento de la carcasa
+//   c·(du/dt)·g·a, con a = clamp((kCarcassAdhesionEnd − ρ)/(kCarcassAdhesionEnd −
+//   kCarcassAdhesionStart), 0, 1) (solo en adherencia) y 0 en el subpaso en que la huella se
+//   recorta;
 //   recorte de la huella: ρ ≤ ρ_max = 1 + (slide_cap − 1)·(1 − g). Parado y con la rueda
 //   quieta (g = 1), ρ ≤ 1: límite de Coulomb en el pico, la huella desliza y no acumula. Desde
 //   carcass_damping_fade (g = 0), ρ ≤ slide_cap, el de una rueda bloqueada deslizando a 75°:

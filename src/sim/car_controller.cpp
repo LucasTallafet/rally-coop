@@ -3,6 +3,7 @@
 #include "sim/check.h"
 #include "sim/layers.h"
 #include "sim/rmath.h"
+#include "sim/sim_world.h"
 #include "sim/stage_ground.h"
 #include "sim/stage_track.h"
 #include "sim/steer_assist.h"
@@ -179,7 +180,7 @@ void CarController::set_contact_relief(int index, float h, Surface surface) {
     contact_surface_[static_cast<std::size_t>(index)] = surface;
 }
 
-SteerAssistInput CarController::steer_assist_input() const {
+SteerAssistInput CarController::steer_assist_input(float handbrake) const {
     const JPH::Body* body = mConstraint.GetVehicleBody();
     const JPH::RMat44 transform = body->GetWorldTransform();
     const JPH::Vec3 right_axis = transform.GetAxisX();
@@ -206,6 +207,9 @@ SteerAssistInput CarController::steer_assist_input() const {
     const auto tan_peak = [&](int i) {
         return car_.tire(contact_surface_[static_cast<std::size_t>(i)]).tan_alpha_peak;
     };
+    const auto mu_peak = [&](int i) {
+        return car_.tire(contact_surface_[static_cast<std::size_t>(i)]).mu_peak;
+    };
 
     SteerAssistInput in;
     const JPH::RVec3 front_axle = 0.5 * (attachment(kFrontLeft) + attachment(kFrontRight));
@@ -220,7 +224,7 @@ SteerAssistInput CarController::steer_assist_input() const {
         for (std::size_t k = 0; k < 2; ++k) {
             const int i = wheels[side][k];
             if (loaded(i)) {
-                in.side[side] = SteerSide{true, k == 0, wheel_angle(i), tan_peak(i)};
+                in.side[side] = SteerSide{true, k == 0, wheel_angle(i), tan_peak(i), mu_peak(i)};
                 break;
             }
         }
@@ -232,6 +236,9 @@ SteerAssistInput CarController::steer_assist_input() const {
         }
     }
     in.rear_vel_angle = vel_angle(0.5 * (attachment(kRearLeft) + attachment(kRearRight)));
+    // Guiñada + derecha (ω alrededor del eje arriba del coche es + a la izquierda).
+    in.yaw_rate = -body->GetAngularVelocity().Dot(transform.GetAxisY());
+    in.handbrake = handbrake;
     return in;
 }
 
@@ -411,6 +418,11 @@ void CarController::PostCollide(float dt, JPH::PhysicsSystem&) {
     std::array<bool, kWheelCount> traction_wheel{};
     std::array<float, kWheelCount> traction_allowed{};
     const float traction_dir = ratio < 0.0f ? -1.0f : 1.0f;
+    // Contra la marcha: q como siempre, sin corte (car_controller.h). La velocidad del cuerpo es
+    // la de PreCollide (entre los dos no se integra nada).
+    const float v_forward =
+        body->GetLinearVelocity().Dot(body->GetWorldTransform().Multiply3x3(kCarForward));
+    const bool traction_against = traction_dir * v_forward < -kTractionAgainstSpeed;
     bool traction_any = false;
     if (aids_.traction != TractionControl::Off && !clutch_open) {
         const float limit =
@@ -519,41 +531,43 @@ void CarController::PostCollide(float dt, JPH::PhysicsSystem&) {
                 }
             }
             drive_out_.traction_q[static_cast<std::size_t>(s)] = q;
-            // v_x del contacto es fija en el paso: al final del subpaso se le suma la
-            // aceleración que dan las fuerzas previstas del neumático (si no, la aceleración del
-            // coche contaría como deslizamiento que crece).
-            float push = 0.0f;
-            for (std::size_t i = 0; i < kWheelCount; ++i) {
-                push += predictions[i].fx0;
-            }
-            const float vx_end = inputs[worst].vx + h * push / car_.mass;
-            const auto q_at = [&](float omega) {
-                return traction_dir * (omega * inputs[worst].radius - vx_end) /
-                       traction_allowed[worst];
-            };
-            // Ritmo de q en el subpaso con el acelerador sin recortar (resolución de prueba, con
-            // una copia del conjunto activo): el adelanto que amortigua el retraso del par en
-            // las ruedas (embrague en arranque: el corte llega bajando las vueltas).
-            std::array<RowState, kDriveRows> trial_rows = drive_.rows;
-            set_engine(command);
-            const float rate_open =
-                (q_at(solve_drive(system, trial_rows).velocity[worst + 1]) - q) / h;
-            const float lead = q + kTractionLead * rate_open - (1.0f - kTractionBand);
-            float cut = 0.0f;
-            if (lead > 0.0f && command > 0.0f) {
-                // Con el corte entero: el ritmo baja en `gain` por unidad de corte (0 con el
-                // embrague patinando). Corte que cumple c = (q + τ·ritmo(c) − (1 − b))/b.
-                trial_rows = drive_.rows;
-                set_engine(0.0f);
-                const float rate_closed =
+            if (!traction_against) {
+                // v_x del contacto es fija en el paso: al final del subpaso se le suma la
+                // aceleración que dan las fuerzas previstas del neumático (si no, la aceleración
+                // del coche contaría como deslizamiento que crece).
+                float push = 0.0f;
+                for (std::size_t i = 0; i < kWheelCount; ++i) {
+                    push += predictions[i].fx0;
+                }
+                const float vx_end = inputs[worst].vx + h * push / car_.mass;
+                const auto q_at = [&](float omega) {
+                    return traction_dir * (omega * inputs[worst].radius - vx_end) /
+                           traction_allowed[worst];
+                };
+                // Ritmo de q en el subpaso con el acelerador sin recortar (resolución de prueba,
+                // con una copia del conjunto activo): el adelanto que amortigua el retraso del par
+                // en las ruedas (embrague en arranque: el corte llega bajando las vueltas).
+                std::array<RowState, kDriveRows> trial_rows = drive_.rows;
+                set_engine(command);
+                const float rate_open =
                     (q_at(solve_drive(system, trial_rows).velocity[worst + 1]) - q) / h;
-                const float gain = rmath::max(0.0f, rate_open - rate_closed);
-                cut = rmath::clamp(lead / (kTractionBand + kTractionLead * gain), 0.0f, 1.0f);
-            }
-            if (cut > 0.0f) {
-                const float uncut = engine_at(omega_e, command);
-                command *= 1.0f - cut;
-                traction_cut_sum += uncut - engine_at(omega_e, command);
+                const float lead = q + kTractionLead * rate_open - (1.0f - kTractionBand);
+                float cut = 0.0f;
+                if (lead > 0.0f && command > 0.0f) {
+                    // Con el corte entero: el ritmo baja en `gain` por unidad de corte (0 con el
+                    // embrague patinando). Corte que cumple c = (q + τ·ritmo(c) − (1 − b))/b.
+                    trial_rows = drive_.rows;
+                    set_engine(0.0f);
+                    const float rate_closed =
+                        (q_at(solve_drive(system, trial_rows).velocity[worst + 1]) - q) / h;
+                    const float gain = rmath::max(0.0f, rate_open - rate_closed);
+                    cut = rmath::clamp(lead / (kTractionBand + kTractionLead * gain), 0.0f, 1.0f);
+                }
+                if (cut > 0.0f) {
+                    const float uncut = engine_at(omega_e, command);
+                    command *= 1.0f - cut;
+                    traction_cut_sum += uncut - engine_at(omega_e, command);
+                }
             }
         }
         const float t0 = set_engine(command);
@@ -952,6 +966,10 @@ JPH::Ref<JPH::VehicleConstraint> make_car_constraint(JPH::Body& body, const CarD
                                                      float gravity, const DriverAids& aids,
                                                      bool explicit_wheels) {
     const float max_length = kMinSuspensionLength + car.travel;
+    // Muelle y amortiguador de cada eje tal como los recibe Jolt (0: delante, 1: detrás), para la
+    // barra estabilizadora.
+    std::array<float, 2> axle_stiffness{};
+    std::array<float, 2> axle_damping{};
     // Dureza: la media no lee los multiplicadores (ni un ×1 pasa por el código).
     const SuspensionScale* scale = nullptr;
     if (aids.suspension == SuspensionSetting::Soft) {
@@ -1017,19 +1035,28 @@ JPH::Ref<JPH::VehicleConstraint> make_car_constraint(JPH::Body& body, const CarD
                 wheel->mSuspensionMaxLength = max_length - (sag - scaled_sag);
             }
         }
+        const std::size_t axle = front ? 0 : 1;
+        axle_stiffness[axle] = wheel->mSuspensionSpring.mStiffness;
+        axle_damping[axle] = wheel->mSuspensionSpring.mDamping;
         settings.mWheels.push_back(wheel);
     }
+    // Barras estabilizadoras (manejo-1, parte 4; mensajes/lote-10/manejo-medida-respuesta.md): Jolt
+    // pasa el impulso de la barra, K·Δx·dt, como sesgo de la parte blanda del muelle, que lo toma
+    // como velocidad; en equilibrio la barra efectiva es K·dt·(c + dt·k), con k y c los del muelle
+    // de ese eje y dt el paso. Para que la barra efectiva sea la K del archivo (con el
+    // multiplicador del ajuste), se le pasa K / (dt·(c + dt·k)).
+    const float antiroll_scale = scale != nullptr ? scale->antiroll : 1.0f;
+    const auto jolt_bar = [&](float k_file, std::size_t axle) {
+        return k_file * antiroll_scale /
+               (kStepSeconds * (axle_damping[axle] + kStepSeconds * axle_stiffness[axle]));
+    };
     settings.mAntiRollBars.resize(2);
     settings.mAntiRollBars[0].mLeftWheel = kFrontLeft;
     settings.mAntiRollBars[0].mRightWheel = kFrontRight;
-    settings.mAntiRollBars[0].mStiffness = car.antiroll_front;
+    settings.mAntiRollBars[0].mStiffness = jolt_bar(car.antiroll_front, 0);
     settings.mAntiRollBars[1].mLeftWheel = kRearLeft;
     settings.mAntiRollBars[1].mRightWheel = kRearRight;
-    settings.mAntiRollBars[1].mStiffness = car.antiroll_rear;
-    if (scale != nullptr) {
-        settings.mAntiRollBars[0].mStiffness = car.antiroll_front * scale->antiroll;
-        settings.mAntiRollBars[1].mStiffness = car.antiroll_rear * scale->antiroll;
-    }
+    settings.mAntiRollBars[1].mStiffness = jolt_bar(car.antiroll_rear, 1);
 
     auto* controller = new CarControllerSettings;
     controller->car = car;

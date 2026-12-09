@@ -57,11 +57,16 @@ inline constexpr float kAbsMinSpeed = 6.0f / 3.6f; // m/s
 // en el subpaso, de dos resoluciones de prueba del tren motriz (sin corte y con el corte
 // entero; el ritmo es lineal en el corte) y c sale de la ecuación lineal, implícita en q'.
 // Sin estado entre subpasos. No actúa con el embrague abierto ni sin motrices con carga.
-inline constexpr float kTractionLowLimit = 1.8f;  // × κ pico
-inline constexpr float kTractionHighLimit = 1.2f; // × κ pico
-inline constexpr float kTractionBand = 0.25f;     // del permitido
-inline constexpr float kTractionMinSlip = 0.4f;   // m/s: el arranque parado
-inline constexpr float kTractionLead = 0.02f;     // s: τ del adelanto
+// manejo-1 (lote 10): tampoco corta con el coche contra la marcha, d·v_adelante <
+// −kTractionAgainstSpeed (v_adelante, la del cuerpo al principio del paso): el corte solo retrasaba
+// la salida (trompos con una marcha adelante, R rodando hacia delante). q se calcula igual. Sin
+// histéresis.
+inline constexpr float kTractionLowLimit = 1.8f;     // × κ pico
+inline constexpr float kTractionHighLimit = 1.2f;    // × κ pico
+inline constexpr float kTractionBand = 0.25f;        // del permitido
+inline constexpr float kTractionMinSlip = 0.4f;      // m/s: el arranque parado
+inline constexpr float kTractionLead = 0.02f;        // s: τ del adelanto
+inline constexpr float kTractionAgainstSpeed = 0.1f; // m/s
 
 // Mandos aplicados de un paso, normalizados (dirección en [-1, 1], positivo a la derecha; el
 // resto en [0, 1]) y las pulsaciones de marcha.
@@ -186,8 +191,9 @@ public:
 
     // Estado que usa la ayuda de dirección, leído al principio del paso (antes de Update): solo
     // lee el cuerpo, el contacto y la carga de las ruedas (estado de Jolt) y la superficie del
-    // último contacto (SaveState).
-    SteerAssistInput steer_assist_input() const;
+    // último contacto (SaveState). `handbrake` en [0, 1]: el freno de mano aplicado de
+    // ControlState, que pasa SimWorld (los mandos guardados aquí no van en SaveState).
+    SteerAssistInput steer_assist_input(float handbrake) const;
 
     int gear() const { return drive_.gear; }
     GearboxMode gearbox() const { return aids_.gearbox; }
