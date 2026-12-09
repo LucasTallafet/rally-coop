@@ -114,6 +114,10 @@ TEST_CASE("net_quality: criterion 3, arrival sigma and loss of the simulated net
     CHECK(mean_sigma >= theory * 0.90);
     CHECK(mean_sigma <= theory * 1.10);
     CHECK(worst <= 0.20);
+    // Retraso medio sobre el más rápido de la ventana: ≈ 20 ms (media de una uniforme de 40 ms
+    // de ancho menos el mínimo); sin restar el mínimo saldrían cientos de miles de pasos.
+    CHECK(mean_delay >= 0.017);
+    CHECK(mean_delay <= 0.022);
     CHECK(loss >= 0.005);
     CHECK(loss <= 0.015);
     // El anillo (256) guarda más de 5 s: sin él no habría ventana.
@@ -301,7 +305,7 @@ TEST_CASE("net_quality: a burst of 10 lost states shows in the window loss and l
     }
     // Ventana de 5 s que acaba en la llegada del último (5,3 s): 150 estados, 10 de ellos perdidos.
     const LinkQuality q = buf.quality(160 * 8 / 240.0 + 0.01);
-    CHECK(q.loss == doctest::Approx(10.0 / 160.0).epsilon(0.1));
+    CHECK(std::abs(q.loss - 10.0 / 160.0) < 0.005);
     // 5 s después de la ráfaga ya no está en la ventana.
     const LinkQuality later = buf.quality(70 * 8 / 240.0 + 0.01 + 5.5);
     CHECK(later.loss == 0.0);
@@ -548,4 +552,37 @@ TEST_CASE("net_quality: quality, delay and target do not allocate") {
     }
     CHECK(rally::tests::global_new_count() == before);
     CHECK(sink > 0.0);
+}
+
+TEST_CASE("net_buffer: the pause threshold is 24 steps whatever the buffer in use") {
+    // Un retardo que sube de golpe `jump_steps` pasos a t0: pasado el rato, la ventana de 0,5 s
+    // solo tiene llegadas con el retardo nuevo y la de 2 s las dos. Si el mínimo reciente supera
+    // al de la ventana en más de 24 pasos se toma el reciente (el host se paró); si no, no. El
+    // umbral no depende del búfer: con él, la detección de pausas cambiaría con la red.
+    auto estimate = [](double delay_s, double jump_steps) {
+        StateBuffer buf;
+        buf.reset(0);
+        buf.set_delay(delay_s);
+        const double t0 = 5.0;
+        const double now = t0 + 0.6;
+        for (std::uint32_t step = 0; step / 240.0 + 0.005 <= now; step += 8) {
+            double arrival = step / 240.0 + 0.005;
+            if (arrival > t0) {
+                arrival += jump_steps / 240.0;
+            }
+            if (arrival <= now) {
+                buf.push(line_state(step), arrival);
+            }
+        }
+        // paso estimado del host = objetivo + búfer en uso
+        return buf.target_step(now) + delay_s * 240.0 - now * 240.0;
+    };
+    for (double delay : {0.060, 0.100, 0.150}) {
+        // Sin pausa: el offset es el del paquete más rápido (llegada·240 − paso = 1,2 pasos).
+        CHECK(estimate(delay, 0.0) == doctest::Approx(-1.2).epsilon(1e-6));
+        // 18 pasos: por debajo de 24, el mínimo de la ventana manda.
+        CHECK(estimate(delay, 18.0) == doctest::Approx(-1.2).epsilon(1e-6));
+        // 30 pasos: por encima, manda el reciente.
+        CHECK(estimate(delay, 30.0) == doctest::Approx(-31.2).epsilon(1e-6));
+    }
 }
