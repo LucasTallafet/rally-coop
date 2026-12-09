@@ -472,9 +472,14 @@ void SimWorld::step(const SimInput& input) {
                 "SimWorld::step: el mundo no está sellado (falta seal())");
 
     // La ventana de la ayuda y la velocidad de las manos, con el estado al principio del paso.
+    // El freno de mano del alivio de la ayuda es el aplicado de ControlState (el del paso
+    // anterior, con la misma cuenta que los mandos de abajo): va en SaveState, a diferencia de los
+    // mandos guardados en el controlador.
     w.steer_context = SteerContext{};
     if (w.car_controller != nullptr) {
-        w.steer_context = sim::steer_context(w.car_controller->steer_assist_input(),
+        const float handbrake =
+            rmath::clamp(static_cast<float>(w.controls.handbrake) * (1.0f / kAxisMax), 0.0f, 1.0f);
+        w.steer_context = sim::steer_context(w.car_controller->steer_assist_input(handbrake),
                                              w.car_controller->car(), w.aids.steer_assist);
     }
     w.steer_aided = w.controls.step(input, w.steer_context);

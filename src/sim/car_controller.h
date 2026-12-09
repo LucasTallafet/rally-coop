@@ -191,8 +191,9 @@ public:
 
     // Estado que usa la ayuda de dirección, leído al principio del paso (antes de Update): solo
     // lee el cuerpo, el contacto y la carga de las ruedas (estado de Jolt) y la superficie del
-    // último contacto (SaveState).
-    SteerAssistInput steer_assist_input() const;
+    // último contacto (SaveState). `handbrake` en [0, 1]: el freno de mano aplicado de
+    // ControlState, que pasa SimWorld (los mandos guardados aquí no van en SaveState).
+    SteerAssistInput steer_assist_input(float handbrake) const;
 
     int gear() const { return drive_.gear; }
     GearboxMode gearbox() const { return aids_.gearbox; }

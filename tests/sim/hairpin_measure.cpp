@@ -52,6 +52,9 @@ constexpr double kEntryKmh = 80.0;     // las cuatro pasadas: 74,4 / 80,4 / 82,7
 constexpr double kBrakeDecel = 6.5;    // m/s² para situar la frenada (μ 0,72 de la grava)
 constexpr double kBrakeSeconds = 1.0;  // la variante frena 1 s antes del giro
 constexpr double kAbsTargetKmh = 30.0; // con ABS, frena hasta aquí antes del giro (P3: 25–35)
+// Con ABS, la frenada se sitúa con la deceleración medida (de 77,2 a 30 km/h en 1,75 s en la
+// grava): con la de 6,5 m/s² llegaba a 30 km/h antes y entraba a 24,5 km/h, fuera de P3.
+constexpr double kAbsDecel = 7.5;
 constexpr double kHandbrakeSeconds = 0.5;
 constexpr double kMaxTurnSeconds = 8.0;
 
@@ -154,7 +157,7 @@ Hairpin run_hairpin(bool assist, Entry entry) {
     const double v_entry = kEntryKmh / 3.6;
     const double v_target = kAbsTargetKmh / 3.6;
     const double brake_s =
-        abs ? kTurnS - (v_entry * v_entry - v_target * v_target) / (2.0 * kBrakeDecel)
+        abs ? kTurnS - (v_entry * v_entry - v_target * v_target) / (2.0 * kAbsDecel)
             : kTurnS -
                   (v_entry * kBrakeSeconds - 0.5 * kBrakeDecel * kBrakeSeconds * kBrakeSeconds);
     rally::tests::StageDriver driver(track, v_entry);

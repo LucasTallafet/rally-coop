@@ -179,7 +179,7 @@ void CarController::set_contact_relief(int index, float h, Surface surface) {
     contact_surface_[static_cast<std::size_t>(index)] = surface;
 }
 
-SteerAssistInput CarController::steer_assist_input() const {
+SteerAssistInput CarController::steer_assist_input(float handbrake) const {
     const JPH::Body* body = mConstraint.GetVehicleBody();
     const JPH::RMat44 transform = body->GetWorldTransform();
     const JPH::Vec3 right_axis = transform.GetAxisX();
@@ -206,6 +206,9 @@ SteerAssistInput CarController::steer_assist_input() const {
     const auto tan_peak = [&](int i) {
         return car_.tire(contact_surface_[static_cast<std::size_t>(i)]).tan_alpha_peak;
     };
+    const auto mu_peak = [&](int i) {
+        return car_.tire(contact_surface_[static_cast<std::size_t>(i)]).mu_peak;
+    };
 
     SteerAssistInput in;
     const JPH::RVec3 front_axle = 0.5 * (attachment(kFrontLeft) + attachment(kFrontRight));
@@ -220,7 +223,7 @@ SteerAssistInput CarController::steer_assist_input() const {
         for (std::size_t k = 0; k < 2; ++k) {
             const int i = wheels[side][k];
             if (loaded(i)) {
-                in.side[side] = SteerSide{true, k == 0, wheel_angle(i), tan_peak(i)};
+                in.side[side] = SteerSide{true, k == 0, wheel_angle(i), tan_peak(i), mu_peak(i)};
                 break;
             }
         }
@@ -232,6 +235,9 @@ SteerAssistInput CarController::steer_assist_input() const {
         }
     }
     in.rear_vel_angle = vel_angle(0.5 * (attachment(kRearLeft) + attachment(kRearRight)));
+    // Guiñada + derecha (ω alrededor del eje arriba del coche es + a la izquierda).
+    in.yaw_rate = -body->GetAngularVelocity().Dot(transform.GetAxisY());
+    in.handbrake = handbrake;
     return in;
 }
 

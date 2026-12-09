@@ -2215,6 +2215,122 @@ TEST_CASE("car: with the assist, full countersteer with the rear sliding reaches
     }
 }
 
+// manejo-1, parte 3 (revisión del plan, cambio 2): dentro de la banda nueva (25–50 km/h), con el
+// alivio por guiñada, el tope no oscila. Giro a fondo a la derecha a 30, 37,5 y 45 km/h en
+// asfalto y en grava, con el gas sosteniendo la velocidad; desde 0,5 s y durante 2,5 s, mientras
+// la ayuda está activa: 0 inversiones del tope de un paso al siguiente de más de un 0,5 % de
+// kAxisMax en los dos pasos (un ciclo de periodo 2). Comprueba que mide: al menos 0,5 s con lo
+// pedido por encima del tope. Informa del rango del alivio por guiñada.
+TEST_CASE("car: in the assist band at full lock the yaw relief does not make the limit "
+          "oscillate") {
+    const rally::sim::JoltRuntime runtime;
+    const CarData& car = reference_car();
+    constexpr std::int32_t kThreshold = kAxisMax / 200;
+    std::string table;
+    for (const Surface surface : {Surface::Asphalt, Surface::Gravel}) {
+        for (const double kmh : {30.0, 37.5, 45.0}) {
+            INFO(name(surface), " a ", kmh, " km/h");
+            SimWorld world;
+            world.build(assist_world(surface, kmh, true));
+            world.seal();
+            world.set_telemetry(true);
+            SpeedHold hold{kmh / 3.6};
+            constexpr int kSettle = kStepsPerSecond / 2;
+            constexpr int kSteps = 3 * kStepsPerSecond;
+            int reversals = 0;
+            int clipped_steps = 0;
+            int active_steps = 0;
+            std::int32_t previous = -1;
+            std::int32_t previous_delta = 0;
+            double r_min = 1.0e9;
+            double r_max = -1.0e9;
+            std::int32_t limit_min = kAxisMax;
+            std::int32_t limit_max = 0;
+            for (int s = 0; s < kSteps; ++s) {
+                world.step(axes_input(1.0, hold.throttle(world), 0.0));
+                const rally::sim::SteerContext& context = world.steer_context();
+                if (s < kSettle || !context.active) {
+                    previous = -1;
+                    continue;
+                }
+                ++active_steps;
+                const std::int32_t limit = context.right_max;
+                limit_min = std::min(limit_min, limit);
+                limit_max = std::max(limit_max, limit);
+                if (limit < kAxisMax) {
+                    ++clipped_steps;
+                }
+                const double yaw = world.telemetry().yaw_rate;
+                const double r = std::clamp(
+                    2.0 * yaw * context.speed / (car.tire(surface).mu_peak * kGravity), 0.0, 1.0);
+                r_min = std::min(r_min, r);
+                r_max = std::max(r_max, r);
+                if (previous >= 0) {
+                    const std::int32_t delta = limit - previous;
+                    if (std::abs(delta) > kThreshold && std::abs(previous_delta) > kThreshold &&
+                        (delta > 0) != (previous_delta > 0)) {
+                        ++reversals;
+                    }
+                    previous_delta = delta;
+                }
+                previous = limit;
+            }
+            char row[240];
+            std::snprintf(row, sizeof(row),
+                          "%s %.1f km/h: %.2f s activa, %.2f s recortando, tope %d–%d, alivio "
+                          "por guiñada %.2f–%.2f, %d inversiones\n",
+                          name(surface).c_str(), kmh,
+                          active_steps / static_cast<double>(kStepsPerSecond),
+                          clipped_steps / static_cast<double>(kStepsPerSecond), limit_min,
+                          limit_max, r_min, r_max, reversals);
+            table += row;
+            CHECK(clipped_steps >= kStepsPerSecond / 2);
+            CHECK(reversals == 0);
+        }
+    }
+    MESSAGE("giro a fondo dentro de la banda, con el alivio por guiñada:\n", table);
+}
+
+// manejo-1, parte 3 (revisión del plan, cambio 3): el alivio por el freno de mano lee el aplicado
+// de ControlState, que va en el estado guardado. Guardar con el freno de mano echado y la ayuda
+// recortando dentro de la banda, restaurar en un mundo nuevo y seguir: el mismo estado que la
+// pasada sin cortar. Con los mandos guardados en el controlador (que no van en SaveState), el
+// mundo nuevo vería el freno de mano a 0 en el primer paso y se separaría.
+TEST_CASE("car: SaveState with the handbrake on in the assist band restores the same run") {
+    const rally::sim::JoltRuntime runtime;
+    const WorldDesc desc = assist_world(Surface::Gravel, 40.0, true);
+    const auto script = [](int s) {
+        const std::uint16_t buttons =
+            s >= 60 && s < 180 ? rally::sim::kButtonHandbrake : std::uint16_t{0};
+        return axes_input(1.0, 0.3, 0.0, buttons);
+    };
+    constexpr int kSave = 120;
+    constexpr int kAfter = 240;
+    SimWorld world;
+    world.build(desc);
+    world.seal();
+    for (int s = 0; s < kSave; ++s) {
+        world.step(script(s));
+    }
+    REQUIRE(world.controls().handbrake == kAxisMax);
+    REQUIRE(world.steer_context().active);
+    REQUIRE(world.steer_context().right_max < kAxisMax);
+    const std::string saved = world.save_state();
+    const rally::sim::ControlState controls = world.controls();
+    for (int s = kSave; s < kSave + kAfter; ++s) {
+        world.step(script(s));
+    }
+    SimWorld restored;
+    restored.build(desc);
+    restored.seal();
+    restored.restore_state(saved, controls);
+    for (int s = kSave; s < kSave + kAfter; ++s) {
+        restored.step(script(s));
+    }
+    CHECK(restored.state_hash() == world.state_hash());
+    CHECK(restored.save_state() == world.save_state());
+}
+
 // Chicane con teclado a 100 km/h en asfalto: la entrada hacia el otro lado es un giro nuevo y
 // recibe su ventana. Criterio: mientras la ayuda controla la rueda exterior (la trasera agarra y
 // el tope de ese lado es > 0), esa rueda no pasa de 1,25·α_pico durante más de 0,1 s.
