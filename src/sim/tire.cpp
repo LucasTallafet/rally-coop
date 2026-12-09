@@ -234,8 +234,13 @@ TirePrediction predict_tire(const CarData& car, const TireInput& in, float h, bo
     const bool limited = limit_footprint(t, rho_max, u_p, w_p);
     const TireForce elastic0 =
         tire_force(t, u_p / sigma_x, w_p / sigma_y, in.load, car.nominal_load);
-    float fx0 = elastic0.fx + c_x * fade * (u_p - u0) * inv_h;
-    const float fy0 = elastic0.fy + c_y * fade * (w_p - w0) * inv_h;
+    // manejo-1 (prototipo A de marcha-atras-2): con la huella recortada, el cambio de u y w del
+    // subpaso es en parte el propio recorte, no la deformación de la carcasa; amortiguarlo daba un
+    // ciclo de periodo 2 de ±D (la fuerza media nula con la rueda patinando). Sin amortiguamiento
+    // en ese subpaso.
+    const float damp = limited ? 0.0f : fade;
+    float fx0 = elastic0.fx + c_x * damp * (u_p - u0) * inv_h;
+    const float fy0 = elastic0.fy + c_y * damp * (w_p - w0) * inv_h;
     // ∂F_x/∂ω: la huella recortada no responde al giro.
     float slope =
         limited ? 0.0f : (elastic_slope_x(t, u_p, w_p, limit) + c_x * fade * inv_h) * r * rx.phi;
@@ -286,12 +291,14 @@ TireForce finish_tire(const CarData& car, const TireInput& in, float h,
     const float s_x = state.omega * in.radius - in.vx;
     state.u = state.u * prediction.rx_e + s_x * prediction.rx_phi;
     state.w = state.w * prediction.ry_e + s_y * prediction.ry_phi;
-    limit_footprint(t, prediction.rho_max, state.u, state.w);
+    // Con la huella recortada, sin amortiguamiento de la carcasa (como en predict_tire).
+    const bool clipped = limit_footprint(t, prediction.rho_max, state.u, state.w);
+    const float damp = clipped ? 0.0f : prediction.fade;
     const TireForce elastic = tire_force(t, state.u / t.relaxation_long, state.w / t.relaxation_lat,
                                          in.load, car.nominal_load);
     force = elastic;
-    force.fx = elastic.fx + prediction.c_x * prediction.fade * (state.u - u0) * inv_h;
-    force.fy = elastic.fy + prediction.c_y * prediction.fade * (state.w - w0) * inv_h;
+    force.fx = elastic.fx + prediction.c_x * damp * (state.u - u0) * inv_h;
+    force.fy = elastic.fy + prediction.c_y * damp * (state.w - w0) * inv_h;
     const float total = magnitude(force.fx, force.fy);
     if (total > prediction.limit) {
         force.fx *= prediction.limit / total;

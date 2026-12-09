@@ -839,6 +839,11 @@ struct ReverseResult {
     // motrices) con el módulo √(F_x² + F_y²) por debajo del 50 % del de la pura √(F_x,pura² +
     // F_y,pura²), |s_x| > 1 m/s y el módulo de la pura ≥ 300 N.
     int null_module_steps = 0;
+    // manejo-1 (revisión del plan, cambio 1): los de null_force_steps con el coche contra la marcha
+    // (d·v_adelante < −0,1 m/s, la condición del control) y las veces que d·v_adelante cruza
+    // −0,1 m/s (revisión de la tarea, cambio 4).
+    int null_force_against = 0;
+    int crossings = 0;
     // marcha-atras-2, parte 3 (revisión, cambio 9): deceleración máxima mientras va en contra de
     // la marcha, hasta pararse (media de 0,1 s de Δv/Δt), deceleración media (|v| al pulsar /
     // tiempo hasta pararse), energía disipada en el embrague (Σ |τ_c·Δω|·dt) hasta
@@ -931,6 +936,7 @@ ReverseResult reverse_run(const ReverseCase& c) {
     int engaged_step = -1;
     double engaged_forward = 0.0;
     int end_step = c.seconds * kStepsPerSecond;
+    bool was_against = gear_sense * press_forward < -0.1;
     for (int step = 0; step < end_step; ++step) {
         world.step(step == 0 ? first : drive);
         const DrivetrainOutput& d = world.car_controller().drivetrain();
@@ -991,11 +997,19 @@ ReverseResult reverse_run(const ReverseCase& c) {
         if (r.going_time < 0.0 && gear_sense * fwd > 3.0) {
             r.going_time = t;
         }
+        const bool against_now = gear_sense * fwd < -0.1;
+        if (against_now != was_against) {
+            ++r.crossings;
+        }
+        was_against = against_now;
         for (int i = 0; i < kWheelCount; ++i) {
             const rally::sim::WheelOutput& w = world.car_controller().wheel(i);
             if (w.contact && std::abs(w.slip_x) > 1.0f &&
                 std::abs(w.fx) < 0.1f * std::abs(w.fx_pure)) {
                 ++r.null_force_steps;
+                if (against_now) {
+                    ++r.null_force_against;
+                }
                 break;
             }
         }
@@ -1384,11 +1398,23 @@ void write_tc_log(const std::string& name, const std::string& rows) {
 // paso de los casos a 5,9 km/h en CSV.
 // manejo-medida (lote 10, premisa 1): el tiempo hasta 0,5 m/s, frente al del control apagado del
 // mismo caso; el de 3 m/s, frente al del mismo control desde parado (revisión de la tarea, cambio
-// 4). El prototipo A del neumático se midió con este test en la copia de la tarea y no está en el
-// código (mensajes/manejo-medida-informe.md).
-TEST_CASE("drivetrain: traction control diagnosis, engaging against the motion at low speed") {
+// 4).
+// manejo-1 (lote 10; mensajes/lote-10/manejo-medida-respuesta.md §3, parte 1): con la carcasa sin
+// amortiguamiento en el subpaso recortado (A) y el control sin corte contra la marcha (B), se
+// comprueban los criterios 1, 2, 4 y 5 (revisión de la tarea, cambio 3):
+// 1. con el control bajo y alto, 3 m/s en el sentido de la marcha en menos de 2,0 s;
+// 2. contra la marcha (1,9 a 13,9 km/h), hasta 0,5 m/s el bajo tarda lo mismo que el apagado
+//    ±20 %;
+// 4. 0 pasos nulos (por F_x) con el control encendido contra la marcha a 5,9 y 13,9 km/h, salvo un
+//    caso (1ª en asfalto a 5,9 km/h) con 17 como mucho (revisión de la tarea, cambio 2);
+// 5. ninguna rueda a 0 N.
+TEST_CASE("drivetrain: traction control engaging against the motion at low speed has no trap and "
+          "the time of off") {
     const rally::sim::JoltRuntime runtime;
     std::string table;
+    int null_cases = 0;    // criterio 4: pasadas con pasos nulos (solo vale el caso excluido)
+    int null_excluded = 0; // y su peor valor
+    std::string null_where;
     constexpr std::array kControls = {TractionControl::Off, TractionControl::Low,
                                       TractionControl::High};
     const auto percent = [](double value, double reference) {
@@ -1434,16 +1460,35 @@ TEST_CASE("drivetrain: traction control diagnosis, engaging against the motion a
                         const char* name = t == TractionControl::Off   ? "apagado"
                                            : t == TractionControl::Low ? "bajo"
                                                                        : "alto";
-                        std::snprintf(row, sizeof(row),
-                                      " %s %.3f / %.3f s (%+.0f %% / %+.0f %%; %d pasos nulos, %d "
-                                      "por el módulo; carga mín. %.0f N);",
-                                      name, r.back_time, r.going_time,
-                                      percent(r.back_time, off_back),
-                                      percent(r.going_time, from_rest[k]), r.null_force_steps,
-                                      r.null_module_steps, r.min_load);
+                        std::snprintf(
+                            row, sizeof(row),
+                            " %s %.3f / %.3f s (%+.0f %% / %+.0f %%; %d pasos nulos, %d "
+                            "contra la marcha, %d por el módulo; %d cruces de −0,1 m/s; "
+                            "carga mín. %.0f N);",
+                            name, r.back_time, r.going_time, percent(r.back_time, off_back),
+                            percent(r.going_time, from_rest[k]), r.null_force_steps,
+                            r.null_force_against, r.null_module_steps, r.crossings, r.min_load);
                         table += row;
-                        if (t == TractionControl::Off) {
-                            CHECK(r.going_time > 0.0);
+                        INFO(row);
+                        CHECK(r.going_time > 0.0);
+                        CHECK(r.min_load > 0.0); // criterio 5
+                        if (t != TractionControl::Off) {
+                            CHECK(r.going_time < 2.0); // criterio 1
+                            if (kmh >= 5.9 && r.null_force_steps > 0) {
+                                ++null_cases;
+                                const bool excluded = first && surface == Surface::Asphalt &&
+                                                      kmh == 5.9 && gas == ReverseGas::Held;
+                                if (excluded) {
+                                    null_excluded = std::max(null_excluded, r.null_force_steps);
+                                } else {
+                                    null_where += row;
+                                }
+                            }
+                        }
+                        if (t == TractionControl::Low && kmh > 0.0) {
+                            // Criterio 2.
+                            CHECK(r.back_time > 0.0);
+                            CHECK(std::abs(r.back_time / off_back - 1.0) <= 0.20);
                         }
                         if (c.trace != nullptr) {
                             write_tc_log(
@@ -1461,12 +1506,17 @@ TEST_CASE("drivetrain: traction control diagnosis, engaging against the motion a
         }
     }
     MESSAGE(
-        "diagnóstico del control de tracción; por control: segundos hasta 0,5 / 3 m/s en el "
+        "control de tracción contra la marcha; por control: segundos hasta 0,5 / 3 m/s en el "
         "sentido de la marcha (−1: no llega), en % frente al apagado del mismo caso (0,5 m/s) y "
         "frente al mismo control desde parado (3 m/s), y pasos con la F_x media de una motriz "
-        "por debajo del 10 % de la pura deslizando > 1 m/s y con el módulo por debajo del 50 % "
-        "del de la pura (≥ 300 N) deslizando > 1 m/s:\n",
+        "por debajo del 10 % de la pura deslizando > 1 m/s (todos y contra la marcha) y con el "
+        "módulo por debajo del 50 % del de la pura (≥ 300 N) deslizando > 1 m/s:\n",
         table);
+    // Criterio 4: el único caso con pasos nulos es el excluido, con 17 como mucho.
+    INFO(null_where);
+    CHECK(null_where.empty());
+    CHECK(null_cases <= 2); // el excluido, con el control bajo y con el alto
+    CHECK(null_excluded <= 17);
 }
 
 namespace {
@@ -1498,13 +1548,17 @@ struct ClutchRun {
     double forward_seconds = -1.0;  // trompo: desde que suelta hasta 3 m/s hacia delante
     double peak_accel = 0.0;        // a adelante máxima desde que suelta (m/s², media de 0,1 s)
     double rpm_jump = 0.0;          // salto de rpm máximo en un paso desde que suelta
+    // manejo-1 (revisión del plan, cambio 7): carga mínima de las cuatro ruedas desde que suelta
+    // (0 si alguna se levanta) y veces que v adelante cruza −0,1 m/s (la condición del control).
+    double min_load = 1e9;
+    int crossings = 0;
 };
 
 ClutchRun clutch_run(int gear, double spawn_kmh, ClutchEvent event, double brake_kmh,
-                     TractionControl traction) {
+                     TractionControl traction, Surface surface = Surface::Gravel) {
     const CarData& car = reference_car();
     SimWorld world;
-    WorldDesc desc = drive_world(Surface::Gravel, spawn_kmh * kKmh, static_cast<std::int8_t>(gear),
+    WorldDesc desc = drive_world(surface, spawn_kmh * kKmh, static_cast<std::int8_t>(gear),
                                  GearboxMode::Sequential);
     desc.aids.traction = traction;
     world.build(desc);
@@ -1547,6 +1601,7 @@ ClutchRun clutch_run(int gear, double spawn_kmh, ClutchEvent event, double brake
     constexpr int kWindow = kStepsPerSecond / 10;
     std::array<double, kWindow> recent{};
     double previous_rpm = r.release_rpm;
+    bool was_against = v0 < -0.1;
     for (int step = 0; step < 8 * kStepsPerSecond; ++step) {
         world.step(input(1.0));
         const rally::sim::CarTelemetry& tel = world.telemetry();
@@ -1567,6 +1622,15 @@ ClutchRun clutch_run(int gear, double spawn_kmh, ClutchEvent event, double brake
             r.below_idle_closed += 1.0 / kStepsPerSecond;
         }
         r.rpm_jump = std::max(r.rpm_jump, std::abs(now_rpm - previous_rpm));
+        for (int i = 0; i < kWheelCount; ++i) {
+            const rally::sim::WheelOutput& w = world.car_controller().wheel(i);
+            r.min_load = std::min(r.min_load, w.contact ? static_cast<double>(w.load) : 0.0);
+        }
+        const bool against_now = fwd < -0.1;
+        if (against_now != was_against) {
+            ++r.crossings;
+        }
+        was_against = against_now;
         previous_rpm = now_rpm;
         const std::size_t slot = static_cast<std::size_t>(step % kWindow);
         if (step >= kWindow) {
@@ -1676,6 +1740,60 @@ TEST_CASE("drivetrain: rolling clutch diagnosis, handbrake or hard braking and t
         }
     }
     MESSAGE("embrague rodando (grava, secuencial, gas a fondo al soltar):\n", table);
+}
+
+// manejo-1 (lote 10; mensajes/lote-10/manejo-medida-respuesta.md §3, parte 1, y revisión de la
+// tarea, cambios 1 y 3): trompos con una marcha adelante, el guion de `rolling clutch diagnosis`
+// (hacia atrás con la marcha puesta, freno de mano y gas a fondo 0,25 s, y suelta con el gas), en
+// asfalto y en grava. Desde que suelta: con el control bajo, 3 m/s hacia delante en 1,2 veces lo
+// que tarda apagado como mucho (criterio 3); con el bajo y el alto, llega dentro de los 8 s del
+// guion («ninguna trampa», criterio 1 en los trompos); ninguna rueda a 0 N (criterio 5).
+TEST_CASE("drivetrain: after a spin with a forward gear the traction control does not delay the "
+          "way out") {
+    const rally::sim::JoltRuntime runtime;
+    struct Spin {
+        int gear;
+        double kmh;
+    };
+    constexpr std::array<Spin, 7> kSpins = {
+        {{1, -13.0}, {1, -30.0}, {1, -40.0}, {2, -13.0}, {2, -30.0}, {2, -40.0}, {3, -70.0}}};
+    std::string table;
+    for (const Surface surface : {Surface::Asphalt, Surface::Gravel}) {
+        for (const Spin& spin : kSpins) {
+            char row[400];
+            std::snprintf(row, sizeof(row), "%s, %dª a %.0f km/h hacia atrás:",
+                          surface == Surface::Asphalt ? "asfalto" : "grava", spin.gear, -spin.kmh);
+            std::string line = row;
+            double off = -1.0;
+            for (const TractionControl t :
+                 {TractionControl::Off, TractionControl::Low, TractionControl::High}) {
+                const ClutchRun r =
+                    clutch_run(spin.gear, spin.kmh, ClutchEvent::Spun, 0.0, t, surface);
+                if (t == TractionControl::Off) {
+                    off = r.forward_seconds;
+                }
+                std::snprintf(row, sizeof(row),
+                              " %s: suelta a %.1f km/h, 3 m/s en %.3f s (%.2f × apagado), %d "
+                              "cruces de −0,1 m/s, carga mín. %.0f N;",
+                              t == TractionControl::Off   ? "apagado"
+                              : t == TractionControl::Low ? "bajo"
+                                                          : "alto",
+                              r.release_kmh, r.forward_seconds,
+                              off > 0.0 ? r.forward_seconds / off : 0.0, r.crossings, r.min_load);
+                line += row;
+                INFO(line);
+                CHECK(r.release_kmh < 0.0);
+                CHECK(r.forward_seconds > 0.0);
+                CHECK(r.min_load > 0.0);
+                if (t == TractionControl::Low) {
+                    CHECK(r.forward_seconds <= 1.2 * off);
+                }
+            }
+            table += line;
+            table += '\n';
+        }
+    }
+    MESSAGE("trompos con una marcha adelante (secuencial, gas a fondo al soltar):\n", table);
 }
 
 TEST_CASE("drivetrain: moving, sequential first goes to N and back only below the limiter; "

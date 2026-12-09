@@ -411,6 +411,11 @@ void CarController::PostCollide(float dt, JPH::PhysicsSystem&) {
     std::array<bool, kWheelCount> traction_wheel{};
     std::array<float, kWheelCount> traction_allowed{};
     const float traction_dir = ratio < 0.0f ? -1.0f : 1.0f;
+    // Contra la marcha: q como siempre, sin corte (car_controller.h). La velocidad del cuerpo es
+    // la de PreCollide (entre los dos no se integra nada).
+    const float v_forward =
+        body->GetLinearVelocity().Dot(body->GetWorldTransform().Multiply3x3(kCarForward));
+    const bool traction_against = traction_dir * v_forward < -kTractionAgainstSpeed;
     bool traction_any = false;
     if (aids_.traction != TractionControl::Off && !clutch_open) {
         const float limit =
@@ -519,41 +524,43 @@ void CarController::PostCollide(float dt, JPH::PhysicsSystem&) {
                 }
             }
             drive_out_.traction_q[static_cast<std::size_t>(s)] = q;
-            // v_x del contacto es fija en el paso: al final del subpaso se le suma la
-            // aceleración que dan las fuerzas previstas del neumático (si no, la aceleración del
-            // coche contaría como deslizamiento que crece).
-            float push = 0.0f;
-            for (std::size_t i = 0; i < kWheelCount; ++i) {
-                push += predictions[i].fx0;
-            }
-            const float vx_end = inputs[worst].vx + h * push / car_.mass;
-            const auto q_at = [&](float omega) {
-                return traction_dir * (omega * inputs[worst].radius - vx_end) /
-                       traction_allowed[worst];
-            };
-            // Ritmo de q en el subpaso con el acelerador sin recortar (resolución de prueba, con
-            // una copia del conjunto activo): el adelanto que amortigua el retraso del par en
-            // las ruedas (embrague en arranque: el corte llega bajando las vueltas).
-            std::array<RowState, kDriveRows> trial_rows = drive_.rows;
-            set_engine(command);
-            const float rate_open =
-                (q_at(solve_drive(system, trial_rows).velocity[worst + 1]) - q) / h;
-            const float lead = q + kTractionLead * rate_open - (1.0f - kTractionBand);
-            float cut = 0.0f;
-            if (lead > 0.0f && command > 0.0f) {
-                // Con el corte entero: el ritmo baja en `gain` por unidad de corte (0 con el
-                // embrague patinando). Corte que cumple c = (q + τ·ritmo(c) − (1 − b))/b.
-                trial_rows = drive_.rows;
-                set_engine(0.0f);
-                const float rate_closed =
+            if (!traction_against) {
+                // v_x del contacto es fija en el paso: al final del subpaso se le suma la
+                // aceleración que dan las fuerzas previstas del neumático (si no, la aceleración
+                // del coche contaría como deslizamiento que crece).
+                float push = 0.0f;
+                for (std::size_t i = 0; i < kWheelCount; ++i) {
+                    push += predictions[i].fx0;
+                }
+                const float vx_end = inputs[worst].vx + h * push / car_.mass;
+                const auto q_at = [&](float omega) {
+                    return traction_dir * (omega * inputs[worst].radius - vx_end) /
+                           traction_allowed[worst];
+                };
+                // Ritmo de q en el subpaso con el acelerador sin recortar (resolución de prueba,
+                // con una copia del conjunto activo): el adelanto que amortigua el retraso del par
+                // en las ruedas (embrague en arranque: el corte llega bajando las vueltas).
+                std::array<RowState, kDriveRows> trial_rows = drive_.rows;
+                set_engine(command);
+                const float rate_open =
                     (q_at(solve_drive(system, trial_rows).velocity[worst + 1]) - q) / h;
-                const float gain = rmath::max(0.0f, rate_open - rate_closed);
-                cut = rmath::clamp(lead / (kTractionBand + kTractionLead * gain), 0.0f, 1.0f);
-            }
-            if (cut > 0.0f) {
-                const float uncut = engine_at(omega_e, command);
-                command *= 1.0f - cut;
-                traction_cut_sum += uncut - engine_at(omega_e, command);
+                const float lead = q + kTractionLead * rate_open - (1.0f - kTractionBand);
+                float cut = 0.0f;
+                if (lead > 0.0f && command > 0.0f) {
+                    // Con el corte entero: el ritmo baja en `gain` por unidad de corte (0 con el
+                    // embrague patinando). Corte que cumple c = (q + τ·ritmo(c) − (1 − b))/b.
+                    trial_rows = drive_.rows;
+                    set_engine(0.0f);
+                    const float rate_closed =
+                        (q_at(solve_drive(system, trial_rows).velocity[worst + 1]) - q) / h;
+                    const float gain = rmath::max(0.0f, rate_open - rate_closed);
+                    cut = rmath::clamp(lead / (kTractionBand + kTractionLead * gain), 0.0f, 1.0f);
+                }
+                if (cut > 0.0f) {
+                    const float uncut = engine_at(omega_e, command);
+                    command *= 1.0f - cut;
+                    traction_cut_sum += uncut - engine_at(omega_e, command);
+                }
             }
         }
         const float t0 = set_engine(command);
