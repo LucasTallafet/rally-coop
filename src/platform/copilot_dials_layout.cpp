@@ -42,7 +42,9 @@ DialsGeometry dials_geometry(const UiRect& left, const UiRect& right, const UiMe
     g.side_label = UiRect{l.x, l.y, l.w, m.big_line};
     g.pending_line = UiRect{l.x, l.bottom() - line, l.w, line};
     g.last_line = UiRect{l.x, g.pending_line.y - line, l.w, line};
-    g.erase = UiRect{l.x, g.last_line.y - pad - (line + pad), l.w, line + pad};
+    g.cursor_note_line = UiRect{l.x, g.last_line.y - line, l.w, line};
+    const int erase_h = 2 * (line + pad);
+    g.erase = UiRect{l.x, g.cursor_note_line.y - pad - erase_h, l.w, erase_h};
     const int wheel_top = g.side_label.bottom() + pad;
     const int wheel_bottom = g.erase.y - pad;
     g.main = circle_in(UiRect{l.x, wheel_top, l.w, std::max(2, wheel_bottom - wheel_top)});

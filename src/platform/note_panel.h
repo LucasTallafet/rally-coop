@@ -74,6 +74,7 @@ private:
     std::uint32_t shown_left_ = 0;
     std::uint32_t shown_right_ = 0;
     std::uint32_t beeped_left_ = 0; // la última nota viva que entró en el hueco izquierdo
+    double beeped_left_s_ = 0.0;    // su `s`: la nota corregida (id nuevo) la conserva
     std::uint32_t erased_seen_ = 0;
 };
 

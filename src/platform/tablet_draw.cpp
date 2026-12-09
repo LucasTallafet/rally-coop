@@ -50,8 +50,9 @@ TabletDraw::TabletDraw() {
 
 void TabletDraw::draw(Overlay& overlay, const sim::StageTrack& track, const TabletView& view,
                       const TabletCursor& cursor, const std::vector<game::DirectionChange>& changes,
-                      MapOrientation orientation) {
+                      MapOrientation orientation, bool cursor_on_note) {
     const UiMetrics& m = overlay.metrics();
+    cursor_on_note_ = cursor_on_note;
     layout_ = tablet_layout(overlay.rect(Layer::Tablet), m);
     const std::int64_t t0 = now_ns();
     map_view_ = view.map_view(layout_.map);
@@ -104,6 +105,11 @@ void TabletDraw::draw_map(Overlay& overlay, const sim::StageTrack& /*track*/,
         const float rr = 7.0f * unit;
         DrawRing(vec(cursor_mark_.x, cursor_mark_.y), rr - 2.0f * unit, rr, 0.0f, 360.0f, 24,
                  kCursorColor);
+        if (cursor_on_note_) {
+            // Sobre una curva con nota: un segundo anillo por fuera.
+            DrawRing(vec(cursor_mark_.x, cursor_mark_.y), rr + 2.0f * unit, rr + 4.0f * unit, 0.0f,
+                     360.0f, 24, kCursorColor);
+        }
         const float half = 11.0f * unit;
         DrawLineEx(
             vec(cursor_mark_.x - cursor_mark_.nx * half, cursor_mark_.y - cursor_mark_.ny * half),
@@ -181,6 +187,11 @@ void TabletDraw::draw_ribbon(Overlay& overlay) {
         const float half = 0.5f * r.w - 2.0f;
         DrawLineEx(vec(ribbon_.x - half, ribbon_.cursor_y), vec(ribbon_.x + half, ribbon_.cursor_y),
                    2.0f * unit, kCursorColor);
+        if (cursor_on_note_) {
+            DrawLineEx(vec(ribbon_.x - half, ribbon_.cursor_y + 4.0f * unit),
+                       vec(ribbon_.x + half, ribbon_.cursor_y + 4.0f * unit), 2.0f * unit,
+                       kCursorColor);
+        }
         if (ribbon_.cursor_beyond) {
             draw_triangle_up(ribbon_.x, ribbon_.cursor_y + 6.0f * unit, 4.0f * unit, kCursorColor);
         }

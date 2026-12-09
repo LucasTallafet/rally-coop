@@ -28,12 +28,14 @@ void NotePanel::update(const game::NoteQueue& queue, double car_s, std::int64_t 
     if (total - erased_seen_ > static_cast<std::uint32_t>(game::kMaxNotes)) {
         erased_seen_ = total - static_cast<std::uint32_t>(game::kMaxNotes);
     }
+    bool beeped_erased = false; // la nota del pitido está entre las borradas de este fotograma
     if (total != erased_seen_) {
         // El tono suena si alguna de las borradas se veía o aún estaba por delante del coche: con
         // la cola llena, cada orden echa una nota vieja ya pasada y no tiene que sonar.
         bool audible = false;
         for (std::uint32_t i = erased_seen_; i < total; ++i) {
             const game::Note& erased = queue.erased(i);
+            beeped_erased = beeped_erased || (beeped_left_ != 0 && erased.id == beeped_left_);
             audible = audible || erased.id == shown_left_ || erased.id == shown_right_ ||
                       erased.s >= car_s;
             // Solo se tacha la que estaba a la vista, en su hueco.
@@ -86,9 +88,20 @@ void NotePanel::update(const game::NoteQueue& queue, double car_s, std::int64_t 
     if (out.left.kind != PanelSlotKind::Empty && !out.left.struck) {
         shown_left_ = out.left.note.id;
         if (out.left.note.id != beeped_left_) {
+            // «Corregir» saca una nota de la cola sin contarla como borrada y entra otra con id
+            // nuevo y la misma `s`: es la misma nota, en su sitio. No suena ni se tacha.
+            bool in_queue = false;
+            for (int i = 0; i < queue.size() && !in_queue; ++i) {
+                in_queue = queue.at(i).id == beeped_left_;
+            }
+            const bool corrected = beeped_left_ != 0 && !beeped_erased && !in_queue &&
+                                   out.left.note.s == beeped_left_s_;
             beeped_left_ = out.left.note.id;
-            if (out.left.kind == PanelSlotKind::Hazard ||
-                out.left.note.side == game::NoteSide::None) {
+            beeped_left_s_ = out.left.note.s;
+            if (corrected) {
+                // sin pitido
+            } else if (out.left.kind == PanelSlotKind::Hazard ||
+                       out.left.note.side == game::NoteSide::None) {
                 ++sounds_.hazard_beeps;
             } else if (out.left.note.side == game::NoteSide::Left) {
                 ++sounds_.beeps_left;

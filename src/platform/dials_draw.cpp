@@ -100,7 +100,7 @@ void wheel(Overlay& overlay, Layer layer, const DialCircle& c, const WheelSpec& 
 } // namespace
 
 void DialsDraw::draw(Overlay& overlay, const DialsGeometry& g, const DialsView& view,
-                     const net::NotesState& notes, double car_s, double now_s) {
+                     const net::NotesState& notes, double car_s, double now_s, int cursor_note) {
     const std::int64_t t0 = now_ns();
     const UiMetrics& m = overlay.metrics();
     arrival_.observe(notes.generation, notes.revision,
@@ -140,17 +140,26 @@ void DialsDraw::draw(Overlay& overlay, const DialsGeometry& g, const DialsView& 
                      chosen ? kSelected : (main_open && !this_side ? kDim : kText), chosen);
         }
     }
-    button(overlay, Layer::DialsLeft, g.erase, view.erase_progress > 0.0 ? "vaciando..." : "borrar",
-           kButton, view.erase_progress > 0.0 ? kSelected : kText);
+    // El botón de borrar: se llena en proporción al tiempo mantenido (hasta el vaciado).
+    DrawRectangle(g.erase.x, g.erase.y, g.erase.w, g.erase.h, kButton);
     if (view.erase_progress > 0.0) {
-        DrawRectangle(g.erase.x, g.erase.bottom() - 2,
-                      static_cast<int>(g.erase.w * view.erase_progress), 2, kSelected);
+        DrawRectangle(g.erase.x, g.erase.y, static_cast<int>(g.erase.w * view.erase_progress),
+                      g.erase.h, Fade(kSelected, 0.55f));
+    }
+    centered(overlay, Layer::DialsLeft, g.erase.x + g.erase.w / 2, g.erase.y + g.erase.h / 2,
+             view.erase_progress > 0.0 ? "vaciando..." : "borrar",
+             view.erase_progress > 0.0 ? kSelected : kText, true);
+    if (cursor_note >= 0 && cursor_note < notes.count) {
+        overlay.text_fit(Layer::DialsLeft, g.cursor_note_line.x, g.cursor_note_line.y,
+                         "cursor: " +
+                             game::note_text(notes.notes[static_cast<std::size_t>(cursor_note)]),
+                         kSelected);
     }
     // Lo que el host aplicó: la última nota y las que quedan por delante.
     std::string last = "última: -";
     Color last_color = kDim;
     if (notes.last_result != game::NoteResult::Applied) {
-        last = notes.last_result == game::NoteResult::NoNote ? "sin nota previa" : "rechazada";
+        last = notes.last_result == game::NoteResult::NoNote ? "sin esa nota" : "ya pasada";
         last_color = kError;
     } else if (notes.has_last) {
         last = "última: " + game::note_text(notes.last);

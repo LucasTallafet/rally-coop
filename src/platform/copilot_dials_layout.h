@@ -8,8 +8,9 @@ namespace rally::platform {
 // Dónde cae cada parte de los diales dentro de sus dos columnas (Layer::DialsLeft y DialsRight),
 // calculado sin raylib para probar que cabe y que no se pisa, y para que el ratón sepa qué hay bajo
 // el puntero. Izquierda: el lado en grande, la rueda del dial principal (14 posiciones: media rueda
-// a cada lado), el botón de borrar y las dos líneas de «última orden» y «pendientes». Derecha: la
-// forma de la distancia, la rueda del secundario y, debajo, la de distancias o el contador.
+// a cada lado), el botón de borrar y las tres líneas de «nota del cursor», «última orden» y
+// «pendientes». Derecha: la forma de la distancia, la rueda del secundario y, debajo, la de
+// distancias o el contador.
 
 struct DialCircle {
     int cx = 0;
@@ -28,7 +29,8 @@ struct DialsGeometry {
     // Columna izquierda
     UiRect side_label;
     DialCircle main;
-    UiRect erase;
+    UiRect erase;            // al doble de alto (lote 10): mantenido 1 s se ve llenarse
+    UiRect cursor_note_line; // lo que dice la nota del cursor, si la hay
     UiRect last_line;
     UiRect pending_line;
     // Columna derecha

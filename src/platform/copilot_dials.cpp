@@ -169,7 +169,7 @@ double ArrivalFlash::fraction(double now_s) const {
 }
 
 void CopilotDials::confirm(DialsOutput& out, double anchor_s, bool anchor_valid,
-                           bool attach_to_last) {
+                           bool attach_to_last, const CursorNote& cursor_note) {
     const DialKind kind = open_;
     const int selected = selected_;
     if (kind == DialKind::Distance) {
@@ -178,7 +178,11 @@ void CopilotDials::confirm(DialsOutput& out, double anchor_s, bool anchor_valid,
     } else if (selected < 0) {
         // Cancela.
     } else if (kind == DialKind::Main) {
-        if (anchor_valid) {
+        if (cursor_note.valid) {
+            // Sobre una curva con nota: se corrige esa nota, con su ancla exacta.
+            out.add(game::correct_order(cursor_note.s, main_dial_grade(selected), side_));
+            start_flash(DialKind::Main, side_, selected);
+        } else if (anchor_valid) {
             out.add(game::corner_order(anchor_s, main_dial_grade(selected), side_));
             start_flash(DialKind::Main, side_, selected);
         } else {
@@ -210,7 +214,8 @@ void CopilotDials::cancel() {
 }
 
 DialsOutput CopilotDials::update(const DialsInput& in, double dt_s, double anchor_s,
-                                 bool anchor_valid, bool attach_to_last) {
+                                 bool anchor_valid, bool attach_to_last,
+                                 const CursorNote& cursor_note) {
     DialsOutput out;
     flash_left_s_ = std::max(0.0, flash_left_s_ - dt_s);
     // Qué control está mantenido: el abierto sigue abierto hasta que se suelta; si no hay ninguno,
@@ -232,7 +237,7 @@ DialsOutput CopilotDials::update(const DialsInput& in, double dt_s, double ancho
         return false;
     };
     if (open_ != DialKind::None && !held(open_)) {
-        confirm(out, anchor_s, anchor_valid, attach_to_last);
+        confirm(out, anchor_s, anchor_valid, attach_to_last, cursor_note);
         open_ = DialKind::None;
         side_ = game::NoteSide::None;
         selected_ = -1;
@@ -281,7 +286,8 @@ DialsOutput CopilotDials::update(const DialsInput& in, double dt_s, double ancho
     // Borrar.
     switch (erase_.update(in.erase_down, dt_s)) {
     case EraseEvent::EraseLast:
-        out.add(game::erase_last_order());
+        out.add(cursor_note.valid ? game::erase_this_order(cursor_note.s)
+                                  : game::erase_last_order());
         break;
     case EraseEvent::ClearAll:
         out.add(game::clear_all_order());
