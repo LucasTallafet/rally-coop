@@ -10,6 +10,7 @@
 #include "sim/sim_world.h"
 #include "sim/test_road.h"
 #include "sim/test_zone.h"
+#include "stored_recording.h"
 
 #include <Jolt/Jolt.h>
 #include <Jolt/Physics/Body/Body.h>
@@ -766,11 +767,12 @@ bool rewrite_recordings() {
     return rewrite;
 }
 
-// Compara (o, con RALLY_WRITE_TEST_RECORDINGS=1, escribe) la grabación guardada.
+// Compara (o, con RALLY_WRITE_TEST_RECORDINGS=1, escribe con el formato de la guardada) la
+// grabación guardada.
 void check_stored(const char* path, const rally::io::Recording& recording) {
     std::string error;
     if (rewrite_recordings()) {
-        REQUIRE(rally::io::write_file(path, rally::io::serialize(recording), error));
+        rally::tests::write_in_stored_format(recording, path);
     }
     std::string bytes;
     REQUIRE(rally::io::read_file(path, bytes, error));

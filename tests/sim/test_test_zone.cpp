@@ -10,6 +10,7 @@
 #include "sim/sim_input.h"
 #include "sim/sim_world.h"
 #include "sim/test_zone.h"
+#include "stored_recording.h"
 
 #include <doctest/doctest.h>
 
@@ -635,7 +636,8 @@ TEST_CASE("test_zone: a recorded lap of the blind track is timed and replays the
     CHECK(replayed.timed_steps == recording.footer.timed_steps);
 
     // La grabación guardada para rally_replay (tests/data/recordings) es esta misma. Con
-    // RALLY_WRITE_TEST_RECORDINGS=1 se escribe de nuevo (tras un cambio intencionado).
+    // RALLY_WRITE_TEST_RECORDINGS=1 se escribe de nuevo (tras un cambio intencionado), con el
+    // formato de la guardada.
     const char* path = RALLY_TEST_DATA_DIR "/recordings/zone_lap.rrec";
     std::string bytes;
     std::string error;
@@ -646,7 +648,7 @@ TEST_CASE("test_zone: a recorded lap of the blind track is timed and replays the
         write_flag != nullptr;
     std::free(write_flag);
     if (rewrite) {
-        REQUIRE(rally::io::write_file(path, rally::io::serialize(recording), error));
+        rally::tests::write_in_stored_format(recording, path);
     }
     REQUIRE(rally::io::read_file(path, bytes, error));
     const rally::io::ParseResult stored = rally::io::parse(bytes);
@@ -666,7 +668,10 @@ TEST_CASE("test_zone: a recorded lap of the blind track is timed and replays the
     CHECK(changed.problem.find("la zona ha cambiado") != std::string::npos);
     const char* other_path = RALLY_TEST_DATA_DIR "/recordings/zone_lap_other_zone.rrec";
     if (rewrite) {
-        REQUIRE(rally::io::write_file(other_path, rally::io::serialize(other), error));
+        // Con el formato de la guardada; no se repite con el mismo hash (la zona no es la suya).
+        REQUIRE(rally::io::write_file(
+            other_path, rally::io::serialize(rally::tests::in_stored_format(other, other_path)),
+            error));
     }
     REQUIRE(rally::io::read_file(other_path, bytes, error));
     const rally::io::ParseResult stored_other = rally::io::parse(bytes);

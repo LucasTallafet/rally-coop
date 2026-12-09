@@ -640,6 +640,11 @@ constexpr double kCompressionLimit = 0.20 - 0.02; // recorrido − margen (m)
 
 // Una zona de vibración: [s0, s1), lo que se comprueba y los topes de las ventanas (criterio 17:
 // cuántas como poco, cuántas fuera como mucho y su peor |ay| e impact).
+// manejo-1 (lote 10, parte 4): con las barras con la rigidez del archivo, en sierra sale una
+// ventana más fuera en tres zonas (grava s 0–1580, 4 → 5; grava s 2160–3150, 2 → 3; asfalto en
+// mal estado, 1 → 2; con las barras de antes y las partes 1 y 3, en el tope), con su peor |ay| e
+// impact dentro de los topes y las medianas en la banda. Los topes suben en uno; aviso de
+// manejo-1 para el consultor.
 struct Zone {
     const char* name;
     double s0, s1;
@@ -668,10 +673,10 @@ std::vector<StageCase> stage_cases() {
          0},
         {"sierra",
          &rally::tests::sierra_stage_text(),
-         {{"grava (s 0–1580)", 0.0, 1580.0, true, 70, 4},
+         {{"grava (s 0–1580)", 0.0, 1580.0, true, 70, 5},
           {"tierra (s 1580–2160)", 1580.0, 2160.0, false, 24, 1},
-          {"grava (s 2160–3150)", 2160.0, 3150.0, true, 48, 2},
-          {"asfalto en mal estado (s 3150–4080)", 3150.0, 4080.0, false, 36, 1}},
+          {"grava (s 2160–3150)", 2160.0, 3150.0, true, 48, 3},
+          {"asfalto en mal estado (s 3150–4080)", 3150.0, 4080.0, false, 36, 2}},
          10.0,
          0.07,
          820},

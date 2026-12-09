@@ -38,7 +38,8 @@ using rally::sim::Surface;
 // ser el mismo en Debug y en Release. Cambia cuando una tarea cambia la simulación o añade
 // campos a CarTelemetry: se copia aquí el valor nuevo y va en el mensaje del commit
 // («Telemetry hash: 0x... -> 0x...»).
-constexpr std::uint64_t kExpectedTelemetryHash = 0xfe3c612ddcaa6805ull;
+// manejo-1 (lote 10, kSimVersion 9): 0xfe3c612ddcaa6805 → 0x4d2a66ced660c5ad.
+constexpr std::uint64_t kExpectedTelemetryHash = 0x4d2a66ced660c5adull;
 
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kDeg = 180.0 / kPi;
