@@ -21,12 +21,15 @@ namespace rally::io {
 //   step             paso de la simulación en que se aplicó la orden (el mismo que el .rrec)
 //   order            curva, peligro, modificador, distancia, borrar, vaciar, corregir o borrar esta
 //   result           ok, sin nota, no valida o ya pasada
-//   note_id          identificador de la nota afectada (vacío si no hay); en corregir, el de la
-//   nueva anchor_s         ancla de la nota afectada, m (3 decimales) note             «3 izquierda
-//   se cierra», «H derecha», «cuidado», «baches»: sin la distancia distance         la elegida: «y»
-//   (0 m) o metros; vacía si no hay distance_source  contador (la forma usada) real_distance_m  la
-//   distancia real del ancla al siguiente cambio de dirección
+// clang-format off
+//   note_id          identificador de la nota afectada (vacío si no hay); en corregir, el de la nueva
+//   anchor_s         ancla de la nota afectada, m (3 decimales)
+//   note             «3 izquierda se cierra», «H derecha», «cuidado», «baches»: sin la distancia
+//   distance         la elegida: «y» (0 m) o metros; vacía si no hay
+//   distance_source  contador (la forma usada)
+//   real_distance_m  la distancia real del ancla al siguiente cambio de dirección
 //                    (game::real_distance_after); la pone este registro, nunca el juego
+// clang-format on
 //   car_s            `s` del coche en ese paso, m
 //   erased           notas quitadas (borrar: 0 o 1; borrar esta: 0 o 1; vaciar: todas; con la cola
 //                    llena, una curva o peligro quita 1; corregir: 0, no es un borrado)

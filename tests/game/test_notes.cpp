@@ -844,7 +844,7 @@ TEST_CASE("notes: correct changes that note, sends it to the end and nothing els
     CHECK(q.erased_total() == 0); // no es un borrado
     CHECK(q.last_result() == NoteResult::Applied);
 
-    // Un modificador y una distancia que se canten despuÃ©s van a la corregida.
+    // Un modificador y una distancia que se canten después van a la corregida.
     q.apply(mark_order(NoteMark::Opens), 50.0);
     q.apply(distance_order(counter_distance(40)), 50.0);
     CHECK(q.last().id == 4);
@@ -876,7 +876,7 @@ TEST_CASE("notes: erase this removes that note and counts as erased") {
     CHECK(q.at(1).id == 3);
     CHECK(q.erased_total() == 1);
     CHECK(q.erased(0).id == 2);
-    // Â«Borrar la ÃºltimaÂ» sigue quitando la Ãºltima.
+    // «Borrar la última» sigue quitando la última.
     q.apply(erase_last_order(), 0.0);
     REQUIRE(q.size() == 1);
     CHECK(q.at(0).id == 1);
@@ -907,7 +907,7 @@ TEST_CASE("notes: no note with that anchor, an empty queue, and a cleared queue"
           NoteResult::NoNote);
     CHECK(q.apply(erase_this_order(10.0), 0.0).result == NoteResult::NoNote);
     q = three_notes();
-    // La mÃ¡s cercana no cuenta: 2 mm mÃ¡s allÃ¡ no es la misma ancla en mm.
+    // La más cercana no cuenta: 2 mm más allá no es la misma ancla en mm.
     CHECK(q.apply(correct_order(100.002, NoteGrade::G1, NoteSide::Left), 0.0).result ==
           NoteResult::NoNote);
     CHECK(q.apply(erase_this_order(150.0), 0.0).result == NoteResult::NoNote);
@@ -916,7 +916,7 @@ TEST_CASE("notes: no note with that anchor, an empty queue, and a cleared queue"
     CHECK(q.apply(correct_order(100.0, NoteGrade::G1, NoteSide::Left), 0.0).result ==
           NoteResult::NoNote);
     CHECK(q.apply(erase_this_order(100.0), 0.0).result == NoteResult::NoNote);
-    // Sin nota, el coche pasado no cambia el resultado: sin nota, no Â«ya pasadaÂ».
+    // Sin nota, el coche pasado no cambia el resultado: sin nota, no «ya pasada».
     CHECK(q.apply(correct_order(100.0, NoteGrade::G1, NoteSide::Left), 500.0).result ==
           NoteResult::NoNote);
 }
@@ -924,7 +924,7 @@ TEST_CASE("notes: no note with that anchor, an empty queue, and a cleared queue"
 TEST_CASE("notes: correct of a passed note is refused, with the edge cases") {
     NoteQueue q = three_notes(); // 100, 200, 300
     const Note before = q.at(1);
-    // Coche en el ancla: se aplica. Un milÃ­metro mÃ¡s allÃ¡: ya pasada.
+    // Coche en el ancla: se aplica. Un milímetro más allá: ya pasada.
     NoteApplied a = q.apply(correct_order(200.0, NoteGrade::G2, NoteSide::Left), 200.0);
     CHECK(a.result == NoteResult::Applied);
     q = three_notes();
@@ -937,10 +937,10 @@ TEST_CASE("notes: correct of a passed note is refused, with the edge cases") {
     CHECK(q.size() == 3);
     CHECK(q.last_result() == NoteResult::Passed);
     CHECK(q.erased_total() == 0);
-    // Coche recolocado por detrÃ¡s: vuelve a aplicarse.
+    // Coche recolocado por detrás: vuelve a aplicarse.
     a = q.apply(correct_order(200.0, NoteGrade::G2, NoteSide::Left), 50.0);
     CHECK(a.result == NoteResult::Applied);
-    // Â«Borrar estaÂ» quita tambiÃ©n una nota ya pasada.
+    // «Borrar esta» quita también una nota ya pasada.
     q = three_notes();
     a = q.apply(erase_this_order(100.0), 900.0);
     CHECK(a.result == NoteResult::Applied);
@@ -949,7 +949,7 @@ TEST_CASE("notes: correct of a passed note is refused, with the edge cases") {
 
 TEST_CASE("notes: results are checked in order: invalid, no note, passed") {
     NoteQueue q = three_notes();
-    // Grado o lado None sobre un ancla que existe: no vÃ¡lida.
+    // Grado o lado None sobre un ancla que existe: no válida.
     CHECK(q.apply(correct_order(200.0, NoteGrade::None, NoteSide::Left), 0.0).result ==
           NoteResult::Invalid);
     CHECK(q.apply(correct_order(200.0, NoteGrade::G3, NoteSide::None), 0.0).result ==
@@ -1020,7 +1020,7 @@ TEST_CASE("notes: with a full queue, correct sends the first to the end and evic
     const NoteApplied b = q.apply(corner(1900.0, NoteGrade::G1, NoteSide::Left), 0.0);
     CHECK(b.erased == 1);
     CHECK(q.erased(0).id == second_id);
-    // Â«Borrar estaÂ» con la cola llena: quita esa y nada mÃ¡s.
+    // «Borrar esta» con la cola llena: quita esa y nada más.
     const NoteApplied c = q.apply(erase_this_order(7.0 * 100.0), 0.0);
     CHECK(c.result == NoteResult::Applied);
     CHECK(c.erased == 1);
