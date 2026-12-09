@@ -15,11 +15,11 @@ using game::NoteOrder;
 using game::NoteOrderKind;
 using game::NoteSide;
 
-double quantized(double s) { return from_mm(to_mm(s)); }
+double quantized(double s) { return from_mm(game::anchor_mm(s)); }
 
 void write_note(Out& o, const Note& n) {
     o.u32(n.id);
-    o.i32(to_mm(n.s));
+    o.i32(game::anchor_mm(n.s));
     o.u8(static_cast<std::uint8_t>(n.grade));
     o.u8(static_cast<std::uint8_t>(n.side));
     o.u16(n.marks);
@@ -53,6 +53,46 @@ bool raw_distance(const RawNote& n, game::NoteDistance& d) {
     return game::valid(d);
 }
 
+// Nota del estado, 8 B: ancla, grado (4 bits) y lado (2 bits), marcas, distancia.
+void write_state_note(Out& o, double anchor, const Note& n) {
+    o.i32(game::anchor_mm(anchor));
+    o.u8(static_cast<std::uint8_t>(static_cast<unsigned>(n.grade) |
+                                   (static_cast<unsigned>(n.side) << 4)));
+    o.u16(n.marks);
+    o.u8(n.distance.kind == DistanceKind::Metres
+             ? static_cast<std::uint8_t>(1 + n.distance.metres / 10)
+             : 0);
+}
+
+bool read_state_note(In& r, Note& n) {
+    std::int32_t mm = 0;
+    std::uint8_t gs = 0, dist = 0;
+    std::uint16_t marks = 0;
+    if (!r.i32(mm) || !r.u8(gs) || !r.u16(marks) || !r.u8(dist)) {
+        return false;
+    }
+    const unsigned grade = gs & 0x0Fu;
+    const unsigned side = gs >> 4;
+    if ((gs & 0xC0u) != 0 || grade > static_cast<unsigned>(NoteGrade::Hairpin) ||
+        side > static_cast<unsigned>(NoteSide::Right) || (grade == 0) != (side == 0) ||
+        (marks & ~((1u << game::kNoteMarkCount) - 1u)) != 0 || dist > 100 ||
+        (grade == 0 && marks == 0)) {
+        return false;
+    }
+    // Un peligro solo (grado 0) lleva al menos una marca; una curva lleva grado y lado.
+    n = Note{};
+    n.s = from_mm(mm);
+    n.grade = static_cast<NoteGrade>(grade);
+    n.side = static_cast<NoteSide>(side);
+    n.marks = marks;
+    if (dist != 0) {
+        n.distance.kind = DistanceKind::Metres;
+        n.distance.source = DistanceSource::Counter;
+        n.distance.metres = static_cast<std::uint16_t>((dist - 1) * 10);
+    }
+    return true;
+}
+
 bool is_zero(const RawNote& n) {
     return n.id == 0 && n.s_mm == 0 && n.grade == 0 && n.side == 0 && n.marks == 0 && n.kind == 0 &&
            n.source == 0 && n.metres == 0;
@@ -67,7 +107,11 @@ NotesState notes_state_from(const game::NoteQueue& queue, std::uint8_t generatio
     s.last_result = queue.last_result();
     s.count = queue.size();
     for (int i = 0; i < s.count; ++i) {
-        s.anchors[static_cast<std::size_t>(i)] = quantized(queue.at(i).s);
+        const std::size_t k = static_cast<std::size_t>(i);
+        s.anchors[k] = quantized(queue.at(i).s);
+        s.notes[k] = queue.at(i);
+        s.notes[k].id = 0;
+        s.notes[k].s = s.anchors[k];
     }
     if (queue.has_last()) {
         s.has_last = true;
@@ -102,10 +146,14 @@ std::string encode_note_order(const NoteOrder& order, std::uint8_t generation) {
     o.u8(kMsgNoteOrder);
     o.u8(generation);
     o.u8(static_cast<std::uint8_t>(order.kind));
-    const bool has_s = order.kind == NoteOrderKind::Corner || order.kind == NoteOrderKind::Hazard;
-    o.i32(has_s ? to_mm(order.s) : 0);
-    o.u8(order.kind == NoteOrderKind::Corner ? static_cast<std::uint8_t>(order.grade) : 0);
-    o.u8(order.kind == NoteOrderKind::Corner ? static_cast<std::uint8_t>(order.side) : 0);
+    const bool has_s = order.kind == NoteOrderKind::Corner || order.kind == NoteOrderKind::Hazard ||
+                       order.kind == NoteOrderKind::CorrectNote ||
+                       order.kind == NoteOrderKind::EraseThis;
+    o.i32(has_s ? game::anchor_mm(order.s) : 0);
+    const bool has_grade =
+        order.kind == NoteOrderKind::Corner || order.kind == NoteOrderKind::CorrectNote;
+    o.u8(has_grade ? static_cast<std::uint8_t>(order.grade) : 0);
+    o.u8(has_grade ? static_cast<std::uint8_t>(order.side) : 0);
     const bool has_mark = order.kind == NoteOrderKind::Hazard || order.kind == NoteOrderKind::Mark;
     o.u8(has_mark ? static_cast<std::uint8_t>(order.mark) : 0);
     const bool has_dist = order.kind == NoteOrderKind::Distance;
@@ -130,7 +178,7 @@ bool decode_note_order(std::span<const std::uint8_t> in, NoteOrder& order,
         return false;
     }
     if (kind < static_cast<std::uint8_t>(NoteOrderKind::Corner) ||
-        kind > static_cast<std::uint8_t>(NoteOrderKind::ClearAll) ||
+        kind > static_cast<std::uint8_t>(NoteOrderKind::EraseThis) ||
         grade > static_cast<std::uint8_t>(NoteGrade::Hairpin) ||
         side > static_cast<std::uint8_t>(NoteSide::Right) || mark >= game::kNoteMarkCount) {
         return false;
@@ -140,6 +188,7 @@ bool decode_note_order(std::span<const std::uint8_t> in, NoteOrder& order,
     const bool dist_zero = dkind == 0 && metres == 0 && dsrc == 0;
     switch (o.kind) {
     case NoteOrderKind::Corner:
+    case NoteOrderKind::CorrectNote:
         if (mark != 0 || !dist_zero) {
             return false;
         }
@@ -173,6 +222,12 @@ bool decode_note_order(std::span<const std::uint8_t> in, NoteOrder& order,
         }
         break;
     }
+    case NoteOrderKind::EraseThis:
+        if (grade != 0 || side != 0 || mark != 0 || !dist_zero) {
+            return false;
+        }
+        o.s = from_mm(s_mm);
+        break;
     case NoteOrderKind::EraseLast:
     case NoteOrderKind::ClearAll:
         if (s_mm != 0 || grade != 0 || side != 0 || mark != 0 || !dist_zero) {
@@ -198,7 +253,8 @@ std::string encode_notes_state(const NotesState& state) {
     write_note(o, state.has_last ? state.last : Note{});
     o.u16(static_cast<std::uint16_t>(state.count));
     for (int i = 0; i < state.count; ++i) {
-        o.i32(to_mm(state.anchors[static_cast<std::size_t>(i)]));
+        write_state_note(o, state.anchors[static_cast<std::size_t>(i)],
+                         state.notes[static_cast<std::size_t>(i)]);
     }
     return o.take();
 }
@@ -213,9 +269,9 @@ bool decode_notes_state(std::span<const std::uint8_t> in, NotesState& out) {
         !r.u8(result) || !r.u8(has_last) || !read_raw(r, last) || !r.u16(n)) {
         return false;
     }
-    if (result > static_cast<std::uint8_t>(game::NoteResult::Invalid) || has_last > 1 ||
+    if (result > static_cast<std::uint8_t>(game::NoteResult::Passed) || has_last > 1 ||
         n > game::kMaxNotes || (n == 0) != (has_last == 0) ||
-        in.size() != 26 + 4 * static_cast<std::size_t>(n)) {
+        in.size() != 26 + 8 * static_cast<std::size_t>(n)) {
         return false;
     }
     s.last_result = static_cast<game::NoteResult>(result);
@@ -239,11 +295,12 @@ bool decode_notes_state(std::span<const std::uint8_t> in, NotesState& out) {
         return false;
     }
     for (int i = 0; i < n; ++i) {
-        std::int32_t mm = 0;
-        if (!r.i32(mm)) {
+        Note note;
+        if (!read_state_note(r, note)) {
             return false;
         }
-        s.anchors[static_cast<std::size_t>(i)] = from_mm(mm);
+        s.anchors[static_cast<std::size_t>(i)] = note.s;
+        s.notes[static_cast<std::size_t>(i)] = note;
     }
     if (!r.at_end()) {
         return false;

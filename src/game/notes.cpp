@@ -1,5 +1,7 @@
 #include "game/notes.h"
 
+#include "sim/rmath.h"
+
 #include <algorithm>
 #include <cstddef>
 
@@ -63,6 +65,27 @@ NoteOrder clear_all_order() {
     return o;
 }
 
+NoteOrder correct_order(double s, NoteGrade grade, NoteSide side) {
+    NoteOrder o;
+    o.kind = NoteOrderKind::CorrectNote;
+    o.s = s;
+    o.grade = grade;
+    o.side = side;
+    return o;
+}
+
+NoteOrder erase_this_order(double s) {
+    NoteOrder o;
+    o.kind = NoteOrderKind::EraseThis;
+    o.s = s;
+    return o;
+}
+
+std::int32_t anchor_mm(double s) {
+    const double r = rmath::floor(s * 1000.0 + 0.5);
+    return static_cast<std::int32_t>(rmath::clamp(r, -2147483648.0, 2147483647.0));
+}
+
 bool valid(const NoteDistance& d) {
     if (static_cast<unsigned>(d.kind) > static_cast<unsigned>(DistanceKind::Metres) ||
         static_cast<unsigned>(d.source) > static_cast<unsigned>(DistanceSource::Counter)) {
@@ -80,6 +103,7 @@ bool valid(const NoteDistance& d) {
 bool valid(const NoteOrder& o) {
     switch (o.kind) {
     case NoteOrderKind::Corner:
+    case NoteOrderKind::CorrectNote:
         return finite(o.s) && static_cast<unsigned>(o.grade) >= 1 &&
                static_cast<unsigned>(o.grade) <= static_cast<unsigned>(NoteGrade::Hairpin) &&
                (o.side == NoteSide::Left || o.side == NoteSide::Right);
@@ -92,6 +116,8 @@ bool valid(const NoteOrder& o) {
     case NoteOrderKind::EraseLast:
     case NoteOrderKind::ClearAll:
         return true;
+    case NoteOrderKind::EraseThis:
+        return finite(o.s);
     }
     return false;
 }
@@ -110,7 +136,7 @@ void NoteQueue::push_erased(const Note& note) {
     ++erased_total_;
 }
 
-NoteApplied NoteQueue::apply(const NoteOrder& order, double /*car_s*/) {
+NoteApplied NoteQueue::apply(const NoteOrder& order, double car_s) {
     ++revision_;
     NoteApplied out;
     if (!valid(order)) {
@@ -167,6 +193,48 @@ NoteApplied NoteQueue::apply(const NoteOrder& order, double /*car_s*/) {
         out.note = notes_[static_cast<std::size_t>(--count_)];
         push_erased(out.note);
         out.erased = 1;
+        break;
+    }
+    case NoteOrderKind::CorrectNote:
+    case NoteOrderKind::EraseThis: {
+        // La última llegada con ese ancla en mm.
+        const std::int32_t want = anchor_mm(order.s);
+        int found = -1;
+        for (int i = count_ - 1; i >= 0; --i) {
+            if (anchor_mm(notes_[static_cast<std::size_t>(i)].s) == want) {
+                found = i;
+                break;
+            }
+        }
+        if (found < 0) {
+            out.result = NoteResult::NoNote;
+            break;
+        }
+        const Note old = notes_[static_cast<std::size_t>(found)];
+        if (order.kind == NoteOrderKind::CorrectNote) {
+            out.has_old = true;
+            out.old_note = old;
+            if (old.s < car_s) {
+                out.result = NoteResult::Passed;
+                break;
+            }
+            std::copy(notes_.begin() + found + 1, notes_.begin() + count_, notes_.begin() + found);
+            Note n;
+            n.id = next_id_++;
+            n.s = old.s;
+            n.grade = order.grade;
+            n.side = order.side;
+            notes_[static_cast<std::size_t>(count_ - 1)] = n;
+            out.has_note = true;
+            out.note = n;
+        } else {
+            std::copy(notes_.begin() + found + 1, notes_.begin() + count_, notes_.begin() + found);
+            --count_;
+            push_erased(old);
+            out.has_note = true;
+            out.note = old;
+            out.erased = 1;
+        }
         break;
     }
     case NoteOrderKind::ClearAll: {

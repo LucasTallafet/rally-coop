@@ -19,24 +19,29 @@ namespace rally::io {
 // Cabecera: BOM y líneas `# clave=valor` (`# rally notes`, formato, tramo) y la fila de nombres.
 // Columnas:
 //   step             paso de la simulación en que se aplicó la orden (el mismo que el .rrec)
-//   order            curva, peligro, modificador, distancia, borrar o vaciar
-//   result           ok, sin nota o no valida
-//   note_id          identificador de la nota afectada (vacío si no hay)
+//   order            curva, peligro, modificador, distancia, borrar, vaciar, corregir o borrar esta
+//   result           ok, sin nota, no valida o ya pasada
+// clang-format off
+//   note_id          identificador de la nota afectada (vacío si no hay); en corregir, el de la nueva
 //   anchor_s         ancla de la nota afectada, m (3 decimales)
 //   note             «3 izquierda se cierra», «H derecha», «cuidado», «baches»: sin la distancia
 //   distance         la elegida: «y» (0 m) o metros; vacía si no hay
-//   distance_source  rueda o contador (la forma usada)
+//   distance_source  contador (la forma usada)
 //   real_distance_m  la distancia real del ancla al siguiente cambio de dirección
 //                    (game::real_distance_after); la pone este registro, nunca el juego
+// clang-format on
 //   car_s            `s` del coche en ese paso, m
-//   erased           notas quitadas (borrar: 0 o 1; vaciar: todas; con la cola llena, una curva o
-//   peligro quita 1)
+//   erased           notas quitadas (borrar: 0 o 1; borrar esta: 0 o 1; vaciar: todas; con la cola
+//                    llena, una curva o peligro quita 1; corregir: 0, no es un borrado)
+//   old_note_id      solo en corregir (aplicada o ya pasada): id de la nota que había
+//   old_note         ídem: la nota que había, con su distancia (game::note_text). En corregir
+//                    rechazada, `note` es lo pedido y esta la que hay.
 //   origin           quién dio la orden: `copiloto` (una persona) o `bot` (CopilotBot). Desde el
 //                    formato 3; un solo archivo por pasada lleva las dos clases de fila.
-// El formato 2 es el mismo sin la columna `origin` (el bot escribía en un archivo aparte, que ya
-// no existe). `origin` va al final, detrás de `erased`: el 3 es el 2 con una columna más, y
-// un lector del 2 por nombre o por posición lee el 3. Un archivo del 2 es todo de personas.
-inline constexpr int kNotesLogFormatVersion = 3;
+// El formato 2 es el mismo sin `origin`; el 3 añade `origin` al final; el 4 añade `old_note_id` y
+// `old_note` entre `erased` y `origin` (`origin` sigue siendo la última). Desde el 4 se lee por
+// nombre de columna, no por posición.
+inline constexpr int kNotesLogFormatVersion = 4;
 
 enum class NoteOrigin : std::uint8_t { Copilot, Bot };
 const char* note_origin_text(NoteOrigin origin);

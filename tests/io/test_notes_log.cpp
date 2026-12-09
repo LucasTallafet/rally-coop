@@ -116,7 +116,7 @@ TEST_CASE("notes_log: the rows of a test run in lazadas") {
         // Fila suelta y fila del archivo dicen lo mismo.
         std::string row;
         append_notes_log_row(s.step, s.car_s, s.order, applied, c, row, NoteOrigin::Copilot);
-        CHECK(row == s.expected + ",copiloto\n");
+        CHECK(row == s.expected + ",,,copiloto\n");
         log.append(s.step, s.car_s, s.order, applied, c, NoteOrigin::Copilot);
     }
     CHECK(log.rows() == 16);
@@ -135,13 +135,13 @@ TEST_CASE("notes_log: the rows of a test run in lazadas") {
     const std::vector<std::string> lines = lines_of(text);
     REQUIRE(lines.size() == 4 + steps.size());
     CHECK(lines[0] == "\xEF\xBB\xBF# rally notes");
-    CHECK(lines[1] == "# format=3");
+    CHECK(lines[1] == "# format=4");
     CHECK(lines[2] == "# stage=lazadas");
     CHECK(lines[3] ==
           "step,order,result,note_id,anchor_s,note,distance,distance_source,real_distance_m,car_s,"
-          "erased,origin");
+          "erased,old_note_id,old_note,origin");
     for (std::size_t i = 0; i < steps.size(); ++i) {
-        CHECK(lines[4 + i] == steps[i].expected + ",copiloto");
+        CHECK(lines[4 + i] == steps[i].expected + ",,,copiloto");
     }
     std::filesystem::remove_all(dir);
 }
@@ -159,14 +159,14 @@ TEST_CASE("notes_log: an order on a full queue drops the first note and is logge
     std::string row;
     append_notes_log_row(5, 0.0, order, applied, c, row, NoteOrigin::Copilot);
     CHECK(row ==
-          "5,curva,ok,257," + fixed3(c[0].s_start) + ",3 izquierda,,,140.000,0.000,1,copiloto\n");
+          "5,curva,ok,257," + fixed3(c[0].s_start) + ",3 izquierda,,,140.000,0.000,1,,,copiloto\n");
     // Una orden fuera de rango.
     NoteDistance far = counter_distance(10);
     far.metres = 991;
     const NoteOrder bad = distance_order(far);
     row.clear();
     append_notes_log_row(6, 1.0, bad, q.apply(bad, 0.0), c, row, NoteOrigin::Bot);
-    CHECK(row == "6,distancia,no valida,,,,991,contador,,1.000,0,bot\n");
+    CHECK(row == "6,distancia,no valida,,,,991,contador,,1.000,0,,,bot\n");
 }
 
 TEST_CASE("notes_log: the file cannot be created in a place that does not exist") {
@@ -206,15 +206,16 @@ TEST_CASE("notes_log: one file holds rows of both origins, after the format 2 co
     }
     const std::vector<std::string> lines = lines_of(text);
     REQUIRE(lines.size() == 8);
-    // La fila de nombres del 3 es la del 2 más `,origin`: un lector del 2 lee el 3.
+    // La fila de nombres del 4 es la del 2 más `,old_note_id,old_note,origin`: `origin` sigue
+    // siendo la última.
     const std::string v2_names =
         "step,order,result,note_id,anchor_s,note,distance,distance_source,real_distance_m,car_s,"
         "erased";
-    CHECK(lines[3] == v2_names + ",origin");
+    CHECK(lines[3] == v2_names + ",old_note_id,old_note,origin");
     std::vector<std::string> origins;
     for (std::size_t i = 4; i < lines.size(); ++i) {
-        // 12 columnas; vale porque ninguna nota de estas filas lleva coma.
-        CHECK(std::count(lines[i].begin(), lines[i].end(), ',') == 11);
+        // 14 columnas; vale porque ninguna nota de estas filas lleva coma.
+        CHECK(std::count(lines[i].begin(), lines[i].end(), ',') == 13);
         origins.push_back(lines[i].substr(lines[i].rfind(',') + 1));
     }
     REQUIRE(origins.size() == 4);
@@ -225,4 +226,38 @@ TEST_CASE("notes_log: one file holds rows of both origins, after the format 2 co
     CHECK(lines[5].find(",curva,ok,") != std::string::npos);
     CHECK(lines[6].find(",vaciar,ok,") != std::string::npos);
     std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("notes_log: correct and erase this, applied and refused, with the old note") {
+    const std::vector<DirectionChange> c = lazadas_changes();
+    NoteQueue q;
+    q.reset(1077.7);
+    std::string rows;
+    auto log_order = [&](std::uint64_t step, double car_s, const NoteOrder& o) {
+        append_notes_log_row(step, car_s, o, q.apply(o, car_s), c, rows, NoteOrigin::Copilot);
+    };
+    log_order(1, 0.0, corner_order(100.0, NoteGrade::G3, NoteSide::Left)); // id 1
+    log_order(2, 0.0, mark_order(NoteMark::Long));
+    log_order(3, 0.0, distance_order(counter_distance(80)));
+    log_order(4, 10.0, correct_order(100.0, NoteGrade::G5, NoteSide::Right)); // id 2
+    log_order(5, 150.0, correct_order(100.0, NoteGrade::G1, NoteSide::Left)); // ya pasada
+    log_order(6, 150.0, correct_order(500.0, NoteGrade::G1, NoteSide::Left)); // sin nota
+    log_order(7, 150.0, erase_this_order(100.0));                             // borra
+    log_order(8, 150.0, erase_this_order(250.5));                             // sin nota
+    const std::vector<std::string> lines = lines_of(rows);
+    REQUIRE(lines.size() == 8);
+    auto real = [&](double anchor) {
+        double m = 0.0;
+        return real_distance_after(c, anchor, m) ? fixed3(m) : std::string();
+    };
+    CHECK(lines[3] == "4,corregir,ok,2,100.000,5 derecha,,," + real(100.0) +
+                          ",10.000,0,1,3 izquierda larga 80,copiloto");
+    CHECK(lines[4] == "5,corregir,ya pasada,,100.000,1 izquierda,,," + real(100.0) +
+                          ",150.000,0,2,5 derecha,copiloto");
+    CHECK(lines[5] ==
+          "6,corregir,sin nota,,500.000,1 izquierda,,," + real(500.0) + ",150.000,0,,,copiloto");
+    CHECK(lines[6] ==
+          "7,borrar esta,ok,2,100.000,5 derecha,,," + real(100.0) + ",150.000,1,,,copiloto");
+    CHECK(lines[7] ==
+          "8,borrar esta,sin nota,,250.500,,,," + real(250.5) + ",150.000,0,,,copiloto");
 }
