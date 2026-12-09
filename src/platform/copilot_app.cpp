@@ -216,6 +216,7 @@ private:
     void update_dials(double now_s, bool focused, bool pad_acts, const PadState& pad) {
         const double dt = std::max(0.0, now_s - last_dials_s_);
         last_dials_s_ = now_s;
+        cursor_note_i_ = -1;
         if (help_page_ >= 0 || !stage_present_ || tablet_hidden(net_.tablet())) {
             // Con la ayuda abierta o la tablet guardada los diales no se ven ni se abren; sin tramo
             // no hay a qué cantar.
@@ -264,7 +265,17 @@ private:
         // Un peligro va a la última nota si existe y el cursor no se ha movido a mano desde que se
         // envió (el salto automático al siguiente cambio no cuenta).
         const bool attach = net_.notes().has_last && !tablet_cursor_.manual();
-        const DialsOutput out = dials_.update(in, dt, tablet_cursor_.s(), cursor_valid, attach);
+        // La nota del cursor (si la hay): con su ancla exacta, tal como llegó del host.
+        const net::NotesState& notes = net_.notes();
+        const int note_i =
+            cursor_valid ? cursor_note_index(changes_, tablet_cursor_.s(), extra_.s, notes) : -1;
+        CursorNote cursor_note;
+        cursor_note_i_ = note_i;
+        if (note_i >= 0) {
+            cursor_note = {true, notes.anchors[static_cast<std::size_t>(note_i)]};
+        }
+        const DialsOutput out =
+            dials_.update(in, dt, tablet_cursor_.s(), cursor_valid, attach, cursor_note);
         if (out.no_anchor) {
             ctx_.overlay.set_message(Overlay::Message::Action,
                                      "sin cursor: no hay dónde poner la nota", kError,
@@ -281,6 +292,10 @@ private:
             if (order.kind == game::NoteOrderKind::Corner ||
                 order.kind == game::NoteOrderKind::Hazard) {
                 tablet_cursor_.note_sent(order.s, net_.notes().revision);
+            } else if (order.kind == game::NoteOrderKind::CorrectNote) {
+                // Corregir no cambia qué cambios tienen nota: el cursor vuelve al valor por
+                // defecto, sin saltarse ninguno (note_sent se saltaría los de antes del ancla).
+                tablet_cursor_.use_default();
             }
         }
     }
@@ -406,6 +421,7 @@ private:
         extra_ = net::SampledState{}; // el volante del mundo anterior no se queda
         tablet_view_.reset();
         tablet_cursor_.reset();
+        cursor_note_i_ = -1;
         changes_.clear();
         if (stage_present_) {
             changes_ = game::direction_changes(ctx_.stage_track->axis());
@@ -542,7 +558,7 @@ private:
             if (!tablet_away && stage_present_ && have_sample_ && tablet_view_.initialized() &&
                 ctx_.stage_track != nullptr) {
                 tablet_draw_.draw(overlay, *ctx_.stage_track, tablet_view_, tablet_cursor_,
-                                  changes_, orientation_);
+                                  changes_, orientation_, cursor_note_i_ >= 0);
                 tablet_drawn_ = true;
                 const std::int64_t now = now_ns();
                 tablet_cost_.add(now,
@@ -555,7 +571,7 @@ private:
             if (!tablet_away && stage_present_ && have_sample_ && tablet_view_.initialized()) {
                 // Los diales, junto a la tablet; su coste entra en «CPU tablet».
                 dials_draw_.draw(overlay, dials_geometry_, dials_.view(), net_.notes(), extra_.s,
-                                 now_s);
+                                 now_s, cursor_note_i_);
                 const std::int64_t now = now_ns();
                 tablet_cost_.add(now, dials_draw_.last_draw_ns());
             } else {
@@ -704,6 +720,7 @@ private:
     bool tablet_drawn_ = false; // la tablet se dibujó en el último fotograma (vale el clic)
     TabletView tablet_view_;
     TabletCursor tablet_cursor_;
+    int cursor_note_i_ = -1; // índice en net_.notes() de la nota del cursor, o −1
     TabletDraw tablet_draw_;
     std::vector<game::DirectionChange> changes_;
     MapOrientation orientation_ = kDefaultMapOrientation;

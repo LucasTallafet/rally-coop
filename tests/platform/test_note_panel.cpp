@@ -325,3 +325,82 @@ TEST_CASE("note panel: erasing or clearing notes that are ahead still sounds") {
     panel.update(q, 0.0, 2 * kFrame30);
     CHECK(panel.sounds().erase_beeps == 2);
 }
+
+TEST_CASE("note panel: correcting the note in the left slot neither beeps nor strikes it") {
+    game::NoteQueue q = make_queue();
+    sing(q, 100.0, NoteGrade::G3, NoteSide::Left);
+    sing(q, 200.0, NoteGrade::G5, NoteSide::Right);
+    NotePanel panel;
+    std::int64_t t = 0;
+    panel.update(q, 0.0, t);
+    t += kFrame30;
+    panel.update(q, 0.0, t);
+    CHECK(panel.sounds().beeps_left == 1);
+    // Corregir la de 100 a "5 derecha": en su sitio, sin tachar ni pitar.
+    q.apply(game::correct_order(100.0, NoteGrade::G5, NoteSide::Right), 0.0);
+    for (int i = 0; i < 40; ++i) {
+        t += kFrame30;
+        panel.update(q, 0.0, t);
+        CHECK_FALSE(panel.view().left.struck);
+        CHECK_FALSE(panel.view().right.struck);
+    }
+    CHECK(panel.view().left.note.grade == NoteGrade::G5);
+    CHECK(panel.view().left.note.side == NoteSide::Right);
+    CHECK(panel.sounds().beeps_left == 1);
+    CHECK(panel.sounds().beeps_right == 0);
+    CHECK(panel.sounds().erase_beeps == 0);
+}
+
+TEST_CASE("note panel: two notes at the same anchor, correcting the last leaves the left alone") {
+    game::NoteQueue q = make_queue();
+    sing(q, 100.0, NoteGrade::G3, NoteSide::Left);
+    sing_hazard(q, 100.0, NoteMark::Jump);
+    NotePanel panel;
+    std::int64_t t = 0;
+    panel.update(q, 0.0, t);
+    t += kFrame30;
+    panel.update(q, 0.0, t);
+    const auto beeps = panel.sounds();
+    // Corregir a ese ancla toca la ultima llegada (el peligro): el hueco izquierdo no cambia.
+    q.apply(game::correct_order(100.0, NoteGrade::G4, NoteSide::Right), 0.0);
+    t += kFrame30;
+    panel.update(q, 0.0, t);
+    CHECK(panel.view().left.note.grade == NoteGrade::G3);
+    CHECK(panel.sounds() == beeps);
+}
+
+TEST_CASE("note panel: correcting the right slot does nothing audible") {
+    game::NoteQueue q = make_queue();
+    sing(q, 100.0, NoteGrade::G3, NoteSide::Left);
+    sing(q, 200.0, NoteGrade::G5, NoteSide::Right);
+    NotePanel panel;
+    std::int64_t t = 0;
+    panel.update(q, 0.0, t);
+    t += kFrame30;
+    panel.update(q, 0.0, t);
+    const auto before = panel.sounds();
+    q.apply(game::correct_order(200.0, NoteGrade::G2, NoteSide::Left), 0.0);
+    for (int i = 0; i < 20; ++i) {
+        t += kFrame30;
+        panel.update(q, 0.0, t);
+    }
+    CHECK(panel.sounds() == before);
+    CHECK(panel.view().right.note.grade == NoteGrade::G2);
+    CHECK_FALSE(panel.view().right.struck);
+}
+
+TEST_CASE("note panel: erasing the note in the left slot still strikes and beeps") {
+    game::NoteQueue q = make_queue();
+    sing(q, 100.0, NoteGrade::G3, NoteSide::Left);
+    sing(q, 200.0, NoteGrade::G5, NoteSide::Right);
+    NotePanel panel;
+    std::int64_t t = 0;
+    panel.update(q, 0.0, t);
+    t += kFrame30;
+    panel.update(q, 0.0, t);
+    q.apply(game::erase_this_order(100.0), 0.0);
+    t += kFrame30;
+    panel.update(q, 0.0, t);
+    CHECK(panel.view().left.struck);
+    CHECK(panel.sounds().erase_beeps == 1);
+}

@@ -16,7 +16,9 @@ namespace rally::platform {
 // El dibujo de la tablet del copiloto (lote 6): una capa fina sobre platform/tablet_geometry, que
 // calcula todo sin raylib. Mapa cenital con la flecha fija en el tercio inferior, perfil de
 // altura debajo y cinta de ruta a la derecha, con el cursor en el mapa y en la cinta. Nada de
-// notas (docs/01 §5.2; CLAUDE.md): solo la carretera, sus marcas, la flecha y el cursor.
+// notas (docs/01 §5.2; CLAUDE.md): solo la carretera, sus marcas, la flecha y el cursor. Sobre una
+// curva con nota el cursor solo cambia de forma (anillo y raya dobles): sin número, grado ni lado;
+// lo que dice la nota va en la columna de los diales.
 class TabletDraw {
 public:
     TabletDraw();
@@ -28,7 +30,7 @@ public:
     // separado (last_geometry_ns, last_draw_ns).
     void draw(Overlay& overlay, const sim::StageTrack& track, const TabletView& view,
               const TabletCursor& cursor, const std::vector<game::DirectionChange>& changes,
-              MapOrientation orientation);
+              MapOrientation orientation, bool cursor_on_note = false);
 
     // La vista del mapa del último fotograma (para el clic del puntero) y su sitio.
     const MapView& map_view() const { return map_view_; }
@@ -52,6 +54,7 @@ private:
     std::vector<MapSegment> segments_;
     MapMark cursor_mark_;
     bool cursor_on_map_ = false;
+    bool cursor_on_note_ = false;
     std::int64_t geometry_ns_ = 0;
     std::int64_t draw_ns_ = 0;
 };

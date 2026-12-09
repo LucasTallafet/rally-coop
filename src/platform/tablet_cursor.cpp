@@ -11,17 +11,42 @@ double TabletCursor::slide_speed(double slid_s) {
 
 namespace {
 
-bool has_note(const net::NotesState& notes, const game::DirectionChange& change) {
-    for (int i = 0; i < notes.count; ++i) {
+// La última nota llegada (el índice más alto) con el ancla en la ventana del cambio y no antes de
+// `min_s`; −1 si no hay.
+int last_note_in(const net::NotesState& notes, const game::DirectionChange& change, double min_s) {
+    for (int i = notes.count - 1; i >= 0; --i) {
         const double a = notes.anchors[static_cast<std::size_t>(i)];
-        if (a >= change.s_start - kNoteSlackBefore && a <= change.s_end) {
-            return true;
+        if (a >= change.s_start - kNoteSlackBefore && a <= change.s_end && a >= min_s) {
+            return i;
         }
     }
-    return false;
+    return -1;
+}
+
+bool has_note(const net::NotesState& notes, const game::DirectionChange& change) {
+    return last_note_in(notes, change, -1.0e300) >= 0;
 }
 
 } // namespace
+
+int cursor_note_index(const std::vector<game::DirectionChange>& changes, double cursor_s,
+                      double car_s, const net::NotesState& notes) {
+    // El cambio del cursor: el que lo contiene en [s_start, s_end]; si no, el que lo tiene en sus
+    // kNoteSlackBefore m previos.
+    const game::DirectionChange* inside = nullptr;
+    const game::DirectionChange* before = nullptr;
+    for (const game::DirectionChange& c : changes) {
+        if (cursor_s >= c.s_start && cursor_s <= c.s_end) {
+            inside = &c;
+            break;
+        }
+        if (before == nullptr && cursor_s >= c.s_start - kNoteSlackBefore && cursor_s < c.s_start) {
+            before = &c;
+        }
+    }
+    const game::DirectionChange* change = inside != nullptr ? inside : before;
+    return change == nullptr ? -1 : last_note_in(notes, *change, car_s);
+}
 
 bool TabletCursor::default_s(const std::vector<game::DirectionChange>& changes, double s_car,
                              double& out) const {

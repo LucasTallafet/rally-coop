@@ -55,8 +55,8 @@ private:
     bool changed_ = false;
 };
 
-// Borrar (una pulsación borra la última; mantenido kEraseHoldS vacía todas las notas). Nunca las
-// dos.
+// Borrar (una pulsación borra la nota del cursor o, sin ella, la última; mantenido kEraseHoldS
+// vacía todas las notas). Nunca las dos.
 inline constexpr double kEraseHoldS = 1.0;
 enum class EraseEvent : std::uint8_t { None, EraseLast, ClearAll };
 class EraseButton {
@@ -160,6 +160,15 @@ struct DialsView {
     double flash_fraction = 0.0;
 };
 
+// La nota del cursor (lote 10, corregir-tablet; tablet_cursor.h: cursor_note_index): su ancla
+// exacta, tal como la manda el host. Con ella, cantar en el dial principal corrige esa nota y la
+// pulsación corta de borrar la borra a ella; sin ella, cantar añade («curva») y borrar quita la
+// última. Es un dato aparte de `anchor_s` (la `s` del cursor, donde se añade).
+struct CursorNote {
+    bool valid = false;
+    double s = 0.0;
+};
+
 class CopilotDials {
 public:
     // Una vez por fotograma. `anchor_s`/`anchor_valid`: dónde está el cursor (el ancla de la nota
@@ -168,7 +177,7 @@ public:
     // de peligros va entonces a esa nota (mark_order); si no, solo en el cursor (hazard_order). Los
     // modificadores van siempre a la última nota.
     DialsOutput update(const DialsInput& in, double dt_s, double anchor_s, bool anchor_valid,
-                       bool attach_to_last);
+                       bool attach_to_last, const CursorNote& cursor_note = {});
     // Cierra el dial abierto sin cantar nada (la ayuda se abre, el mundo cambia).
     void cancel();
 
@@ -177,7 +186,8 @@ public:
     void reset() { *this = CopilotDials(); }
 
 private:
-    void confirm(DialsOutput& out, double anchor_s, bool anchor_valid, bool attach_to_last);
+    void confirm(DialsOutput& out, double anchor_s, bool anchor_valid, bool attach_to_last,
+                 const CursorNote& cursor_note);
 
     void start_flash(DialKind kind, game::NoteSide side, int selected);
 

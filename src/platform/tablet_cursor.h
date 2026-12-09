@@ -30,6 +30,15 @@ inline constexpr double kCursorRampS = 2.0;      // s de la rampa (desde que emp
 // (nullptr) se comporta como en el lote 6.
 inline constexpr double kNoteSlackBefore = 20.0; // m antes de s_start que aún cuentan como suya
 
+// «La nota del cursor» (lote 10, corregir-tablet): el índice en `notes` de la última nota llegada
+// con el ancla en [s_start − kNoteSlackBefore, s_end] del cambio de dirección del cursor, o −1. El
+// cambio del cursor es el que lo contiene en [s_start, s_end]; si no, el que lo tiene en sus
+// kNoteSlackBefore m previos (gana el primero si se solapan). Las notas que el coche ya pasó
+// (ancla < car_s) no cuentan: el host las rechazaría («ya pasada»). El ancla que se manda es
+// `notes.anchors[i]` tal como llega, nunca la `s` del cursor.
+int cursor_note_index(const std::vector<game::DirectionChange>& changes, double cursor_s,
+                      double car_s, const net::NotesState& notes);
+
 // La dirección mantenida en un fotograma: +1 arriba (hacia delante), −1 abajo, 0 nada.
 class TabletCursor {
 public:

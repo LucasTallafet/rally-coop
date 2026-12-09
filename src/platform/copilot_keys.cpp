@@ -46,7 +46,8 @@ constexpr KeyBinding kRows[] = {
      20,
      "Cursor: siguiente / anterior cambio de dirección",
      "solo en la ventana del copiloto: salta al cambio de dirección siguiente o al anterior, nunca "
-     "por detrás del coche; mantenida más de 0,3 s, desliza por la carretera de 20 a 200 m/s en "
+     "por detrás del coche, también a las curvas que ya tienen nota; mantenida más de 0,3 s, "
+     "desliza por la carretera de 20 a 200 m/s en "
      "2 s; por defecto el cursor está en el siguiente cambio de dirección por delante del coche"},
     {a(CopilotAction::Camera),
      {chord(Key::Tab), {}},
@@ -110,7 +111,7 @@ constexpr KeyBinding kRows[] = {
      "con el teclado se elige con 1-6 o 7 para la horquilla (la última pulsada), con el mando con "
      "el stick izquierdo "
      "(6 arriba, H abajo; el centro cancela) y con el ratón manteniendo el botón sobre la rueda; "
-     "al soltar se canta la nota en el cursor"},
+     "al soltar se canta la nota en el cursor; sobre una curva con nota, la corrige"},
     {a(CopilotAction::DialSecondary),
      {chord(Key::S), {}},
      kNoAction,
@@ -162,8 +163,9 @@ constexpr KeyBinding kRows[] = {
      kContextCopilot,
      KeyBlock::Tablet,
      44,
-     "Borrar: la última nota / todas",
-     "solo en la ventana del copiloto: una pulsación borra la última nota enviada; mantenida 1 s "
+     "Borrar: la nota del cursor o la última / todas",
+     "solo en la ventana del copiloto: una pulsación borra la nota del cursor si está sobre una "
+     "curva con nota, o la última nota enviada; mantenida 1 s "
      "vacía todas las notas, también las que el coche ya ha pasado. Con el ratón, el botón "
      "«borrar»"},
     {a(CopilotAction::Pick1),

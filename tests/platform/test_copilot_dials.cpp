@@ -485,6 +485,7 @@ struct Rig {
     PadDialMapper pad_m;
     MouseDialMapper mouse_m;
     std::vector<game::NoteOrder> pad_o, mouse_o, key_o;
+    CursorNote note; // la nota del cursor que ven las tres entradas
 
     Rig() {
         const ScreenLayout layout = layout_screen(1280, 720, ScreenKind::Copilot);
@@ -496,14 +497,14 @@ struct Rig {
         }
     }
     void pad(const PadState& s) {
-        take(pad_o, pad_d.update(pad_m.map(s), kDt, 123.0, true, false));
+        take(pad_o, pad_d.update(pad_m.map(s), kDt, 123.0, true, false, note));
     }
     void mouse(MouseDialReading r) {
         r.enabled = true;
-        take(mouse_o, mouse_d.update(mouse_m.map(r, g), kDt, 123.0, true, false));
+        take(mouse_o, mouse_d.update(mouse_m.map(r, g), kDt, 123.0, true, false, note));
     }
     void keys(const KeyDialReading& r) {
-        take(key_o, key_d.update(dials_from_keys(r), kDt, 123.0, true, false));
+        take(key_o, key_d.update(dials_from_keys(r), kDt, 123.0, true, false, note));
     }
 };
 
@@ -513,42 +514,65 @@ PadState pad_state(const Rig&) {
     return p;
 }
 
+// «3 derecha» con las tres entradas.
+void sing_3_right(Rig& r) {
+    PadState p = pad_state(r);
+    p.shoulder_right = true;
+    float x, y;
+    vec_at(wheel_center_deg(kMainWheel, 3), 0.9f, x, y);
+    p.pick_x = x;
+    p.pick_y = y;
+    r.pad(p);
+    r.pad(p);
+    r.pad(pad_state(r));
+    MouseDialReading m;
+    m.left_pressed = m.left_down = true;
+    m.x = r.g.main.cx + r.g.main.r / 2;
+    m.y = r.g.main.cy;
+    r.mouse(m);
+    const DialPoint target = dial_item_point(r.g.main, kMainWheel, 3, 1, 0.8f);
+    m.left_pressed = false;
+    m.x = target.x;
+    m.y = target.y;
+    r.mouse(m);
+    r.mouse(MouseDialReading{});
+    KeyDialReading k;
+    k.right = true;
+    r.keys(k);
+    k.number_pressed[3] = true; // tecla 4: posición 6 − 4 = 2? no: la 3
+    k.number_pressed[3] = false;
+    k.number_pressed[2] = true; // tecla «3» (índice 2)
+    r.keys(k);
+    k.number_pressed[2] = false;
+    r.keys(k);
+    r.keys(KeyDialReading{});
+}
+
+// Una pulsación corta de borrar con las tres entradas.
+void press_erase(Rig& r) {
+    PadState p = pad_state(r);
+    p.face_west = true;
+    r.pad(p);
+    r.pad(pad_state(r));
+    MouseDialReading m;
+    m.left_pressed = m.left_down = true;
+    m.x = r.g.erase.x + 1;
+    m.y = r.g.erase.y + 1;
+    r.mouse(m);
+    r.mouse(MouseDialReading{});
+    KeyDialReading k;
+    k.erase_down = true;
+    r.keys(k);
+    r.keys(KeyDialReading{});
+}
+
 } // namespace
 
 TEST_CASE("dials input: the same orders come out with pad, mouse and keyboard") {
     // Curva «3 derecha».
     {
         Rig r;
-        PadState p = pad_state(r);
-        p.shoulder_right = true;
-        float x, y;
-        vec_at(wheel_center_deg(kMainWheel, 3), 0.9f, x, y);
-        p.pick_x = x;
-        p.pick_y = y;
-        r.pad(p);
-        r.pad(p);
-        r.pad(pad_state(r));
-        MouseDialReading m;
-        m.left_pressed = m.left_down = true;
-        m.x = r.g.main.cx + r.g.main.r / 2;
-        m.y = r.g.main.cy;
-        r.mouse(m);
-        const DialPoint target = dial_item_point(r.g.main, kMainWheel, 3, 1, 0.8f);
-        m.left_pressed = false;
-        m.x = target.x;
-        m.y = target.y;
-        r.mouse(m);
-        r.mouse(MouseDialReading{});
-        KeyDialReading k;
-        k.right = true;
-        r.keys(k);
-        k.number_pressed[3] = true; // tecla 4: posición 6 − 4 = 2? no: la 3
-        k.number_pressed[3] = false;
-        k.number_pressed[2] = true; // tecla «3» (índice 2)
-        r.keys(k);
-        k.number_pressed[2] = false;
-        r.keys(k);
-        r.keys(KeyDialReading{});
+        sing_3_right(r);
         const game::NoteOrder want =
             game::corner_order(123.0, game::NoteGrade::G3, game::NoteSide::Right);
         REQUIRE(r.pad_o.size() == 1);
@@ -786,6 +810,99 @@ TEST_CASE("dials input: the same orders come out with pad, mouse and keyboard") 
     }
 }
 
+TEST_CASE("dials input: over a note, sing corrects and erase erases it, with the three inputs") {
+    constexpr double kAnchor = 281.234; // el ancla exacta de la nota (mm), no la `s` del cursor
+    // Cantar «3 derecha» con nota del cursor: corregir con el ancla de esa nota.
+    {
+        Rig r;
+        r.note = {true, kAnchor};
+        sing_3_right(r);
+        const game::NoteOrder want =
+            game::correct_order(kAnchor, game::NoteGrade::G3, game::NoteSide::Right);
+        REQUIRE(r.pad_o.size() == 1);
+        REQUIRE(r.mouse_o.size() == 1);
+        REQUIRE(r.key_o.size() == 1);
+        CHECK(same(r.pad_o[0], want));
+        CHECK(same(r.mouse_o[0], want));
+        CHECK(same(r.key_o[0], want));
+        CHECK(want.s == kAnchor);
+    }
+    // Sin nota: «curva», como siempre.
+    {
+        Rig r;
+        sing_3_right(r);
+        const game::NoteOrder want =
+            game::corner_order(123.0, game::NoteGrade::G3, game::NoteSide::Right);
+        REQUIRE(r.pad_o.size() == 1);
+        CHECK(same(r.pad_o[0], want));
+        CHECK(same(r.mouse_o[0], want));
+        CHECK(same(r.key_o[0], want));
+    }
+    // Borrar con nota: «borrar esta» con su ancla; sin ella, «borrar la última».
+    {
+        Rig r;
+        r.note = {true, kAnchor};
+        press_erase(r);
+        REQUIRE(r.pad_o.size() == 1);
+        REQUIRE(r.mouse_o.size() == 1);
+        REQUIRE(r.key_o.size() == 1);
+        CHECK(same(r.pad_o[0], game::erase_this_order(kAnchor)));
+        CHECK(same(r.mouse_o[0], game::erase_this_order(kAnchor)));
+        CHECK(same(r.key_o[0], game::erase_this_order(kAnchor)));
+    }
+    // Mantenido 1 s, con nota: vaciar, y solo eso.
+    {
+        CopilotDials d;
+        DialsInput in;
+        in.erase_down = true;
+        std::vector<game::NoteOrder> orders;
+        for (int i = 0; i < 120; ++i) {
+            const DialsOutput o = d.update(in, kDt, 123.0, true, false, CursorNote{true, kAnchor});
+            for (int k = 0; k < o.count; ++k) {
+                orders.push_back(o.orders[static_cast<std::size_t>(k)]);
+            }
+        }
+        const DialsOutput released =
+            d.update(DialsInput{}, kDt, 123.0, true, false, CursorNote{true, kAnchor});
+        CHECK(released.count == 0);
+        REQUIRE(orders.size() == 1);
+        CHECK(same(orders[0], game::clear_all_order()));
+    }
+}
+
+TEST_CASE("dials input: correcting flashes the sung position, erasing this does not") {
+    CopilotDials d;
+    DialsInput hold;
+    hold.main_right = true;
+    hold.direct = 2;
+    d.update(hold, kDt, 123.0, true, false, CursorNote{true, 50.0});
+    const DialsOutput out = d.update(DialsInput{}, kDt, 123.0, true, false, CursorNote{true, 50.0});
+    REQUIRE(out.count == 1);
+    CHECK(out.orders[0].kind == game::NoteOrderKind::CorrectNote);
+    CHECK(d.view().flash == DialKind::Main);
+    CHECK(d.view().flash_selected == 2);
+    CopilotDials e;
+    DialsInput erase;
+    erase.erase_down = true;
+    e.update(erase, kDt, 123.0, true, false, CursorNote{true, 50.0});
+    e.update(DialsInput{}, kDt, 123.0, true, false, CursorNote{true, 50.0});
+    CHECK(e.view().flash == DialKind::None);
+}
+
+TEST_CASE("dials arrival flash: a corrected note lights the last row, erase this does not") {
+    ArrivalFlash f;
+    f.observe(1, 5, true, 3, 0.0);
+    CHECK(f.fraction(0.0) == 0.0);
+    // Corregir: la revisión cambia, se aplicó y el número de notas no baja.
+    f.observe(1, 6, true, 3, 1.0);
+    CHECK(f.fraction(1.0) > 0.0);
+    // Borrar esta: baja el número de notas.
+    ArrivalFlash g;
+    g.observe(1, 5, true, 3, 0.0);
+    g.observe(1, 6, true, 2, 1.0);
+    CHECK(g.fraction(1.0) == 0.0);
+}
+
 TEST_CASE("dials input: a click on the road is not a click on a dial") {
     Rig r;
     MouseDialReading m;
@@ -860,6 +977,12 @@ net::NotesState notes_with(std::initializer_list<double> anchors, std::uint32_t 
     net::NotesState n;
     n.revision = revision;
     for (const double a : anchors) {
+        // Como llega por la red (notes_wire.cpp): `s` = ancla, `id` a 0.
+        game::Note note;
+        note.s = a;
+        note.grade = game::NoteGrade::G3;
+        note.side = game::NoteSide::Left;
+        n.notes[static_cast<std::size_t>(n.count)] = note;
         n.anchors[static_cast<std::size_t>(n.count++)] = a;
     }
     return n;
@@ -918,6 +1041,108 @@ TEST_CASE("dials cursor: a hand-moved cursor is not an attach target, and note_s
 
 namespace {
 
+// Cambios de dirección: [100,150], [300,350] y [500,550], más uno pegado: [160,200] (la ventana
+// previa de 20 m de este, [140,160), cae sobre la cola del primero).
+std::vector<game::DirectionChange> close_changes() {
+    return {{100.0, 150.0, 0.5}, {160.0, 200.0, -0.5}};
+}
+
+int note_at(const std::vector<game::DirectionChange>& changes, double cursor, double car,
+            const net::NotesState& n) {
+    return cursor_note_index(changes, cursor, car, n);
+}
+
+} // namespace
+
+TEST_CASE("cursor note: regimes of the cursor and the queue") {
+    const auto changes = three_changes();
+    // Sin notas.
+    CHECK(note_at(changes, 100.0, 0.0, notes_with({}, 1)) == -1);
+    // Cursor en el valor por defecto, sin nota en su cambio.
+    CHECK(note_at(changes, 100.0, 0.0, notes_with({300.0}, 2)) == -1);
+    // Con salto a un cambio con nota.
+    CHECK(note_at(changes, 300.0, 0.0, notes_with({100.0, 300.0}, 3)) == 1);
+    // Criterio 3: ancla 15 m antes del s_start cuenta.
+    CHECK(note_at(changes, 300.0, 0.0, notes_with({285.0}, 4)) == 0);
+    // 25 m antes no.
+    CHECK(note_at(changes, 300.0, 0.0, notes_with({275.0}, 5)) == -1);
+    // Varias en el cambio: la última llegada (también un peligro posterior).
+    CHECK(note_at(changes, 100.0, 0.0, notes_with({105.0, 120.0, 100.0}, 6)) == 2);
+    // Deslizado o con clic: dentro del cambio y fuera de toda ventana.
+    CHECK(note_at(changes, 130.0, 0.0, notes_with({100.0}, 7)) == 0);
+    CHECK(note_at(changes, 200.0, 0.0, notes_with({100.0}, 8)) == -1);
+    // Deslizado en los 20 m previos de un cambio con nota: cuenta ese cambio.
+    CHECK(note_at(changes, 285.0, 0.0, notes_with({300.0}, 9)) == 0);
+    // Nota ya pasada con el cursor aún en su cambio: no cuenta (cantar manda «curva»).
+    CHECK(note_at(changes, 300.0, 290.0, notes_with({285.0}, 10)) == -1);
+    CHECK(note_at(changes, 300.0, 290.0, notes_with({285.0, 300.0}, 11)) == 1);
+    // Ventanas que se solapan: gana el cambio que contiene el cursor en [s_start, s_end].
+    const auto close = close_changes();
+    CHECK(note_at(close, 150.0, 0.0, notes_with({145.0, 160.0}, 12)) ==
+          0);                                                         // ancla 145: del primero
+    CHECK(note_at(close, 150.0, 0.0, notes_with({160.0}, 13)) == -1); // la del segundo, no
+    CHECK(note_at(close, 155.0, 0.0, notes_with({160.0}, 14)) ==
+          0); // 155 solo está en la previa del segundo
+    // Sin cambios.
+    CHECK(note_at({}, 100.0, 0.0, notes_with({100.0}, 15)) == -1);
+}
+
+TEST_CASE("cursor note: after correcting, the cursor goes back to the next change without note") {
+    const auto changes = three_changes();
+    TabletCursor c;
+    // Hay nota en 300; el coche está en 0 y hay un cambio sin nota en 100.
+    const net::NotesState one = notes_with({300.0}, 1);
+    c.update(changes, 0.0, 1000.0, 0, kDt, &one);
+    CHECK(c.s() == 100.0);
+    // ↑ lleva a 300 (a mano) y ahí está la nota del cursor.
+    c.update(changes, 0.0, 1000.0, 1, kDt, &one);
+    c.update(changes, 0.0, 1000.0, 0, kDt, &one);
+    CHECK(c.manual());
+    CHECK(c.s() == 300.0);
+    CHECK(cursor_note_index(changes, c.s(), 0.0, one) == 0);
+    // Se corrige: use_default (no note_sent) y el cursor vuelve al de 100, sin saltárselo.
+    c.use_default();
+    const net::NotesState corrected = notes_with({300.0}, 2);
+    c.update(changes, 0.0, 1000.0, 0, kDt, &corrected);
+    CHECK_FALSE(c.manual());
+    CHECK(c.s() == 100.0);
+    // Todos con nota: se queda en el último sin estar puesto a mano y ahí se corrige.
+    const net::NotesState all = notes_with({100.0, 300.0, 500.0}, 3);
+    c.update(changes, 0.0, 1000.0, 0, kDt, &all);
+    CHECK_FALSE(c.manual());
+    CHECK(c.s() == 500.0);
+    CHECK(cursor_note_index(changes, c.s(), 0.0, all) == 2);
+    // Se borra «esta»: el cambio queda sin nota y cantar manda «curva».
+    const net::NotesState gone = notes_with({100.0, 300.0}, 4);
+    c.update(changes, 0.0, 1000.0, 0, kDt, &gone);
+    CHECK(c.s() == 500.0);
+    CHECK(cursor_note_index(changes, c.s(), 0.0, gone) == -1);
+    // El coche pasa el cursor con el dial abierto: vuelve al valor por defecto, como hoy.
+    c.place(300.0, 0.0, 1000.0);
+    c.update(changes, 320.0, 1000.0, 0, kDt, &gone);
+    CHECK_FALSE(c.manual());
+    CHECK(c.s() == 500.0);
+}
+
+TEST_CASE("cursor note: without a notes state the orders are the old ones") {
+    CopilotDials d;
+    DialsInput hold;
+    hold.main_left = true;
+    hold.direct = 0;
+    d.update(hold, kDt, 77.0, true, false);
+    const DialsOutput out = d.update(DialsInput{}, kDt, 77.0, true, false);
+    REQUIRE(out.count == 1);
+    CHECK(same(out.orders[0], game::corner_order(77.0, game::NoteGrade::G6, game::NoteSide::Left)));
+    DialsInput erase;
+    erase.erase_down = true;
+    d.update(erase, kDt, 77.0, true, false);
+    const DialsOutput e = d.update(DialsInput{}, kDt, 77.0, true, false);
+    REQUIRE(e.count == 1);
+    CHECK(same(e.orders[0], game::erase_last_order()));
+}
+
+namespace {
+
 struct Res {
     int w, h;
 };
@@ -945,11 +1170,13 @@ TEST_CASE("dials layout: everything fits in its column, nothing overlaps, the te
         CHECK(g.secondary.r >= 8);
         CHECK(g.hazard.r >= 8);
         // Izquierda.
-        const UiRect left_parts[] = {g.side_label, box(g.main), g.erase, g.last_line,
-                                     g.pending_line};
-        for (std::size_t i = 0; i < 5; ++i) {
+        const UiRect left_parts[] = {g.side_label,       box(g.main), g.erase,
+                                     g.cursor_note_line, g.last_line, g.pending_line};
+        constexpr std::size_t kLeftParts = 6;
+        CHECK(g.erase.h >= 2 * layout.m.line); // el botón de borrar, al doble (lote 10)
+        for (std::size_t i = 0; i < kLeftParts; ++i) {
             CHECK(within(left, left_parts[i]));
-            for (std::size_t j = i + 1; j < 5; ++j) {
+            for (std::size_t j = i + 1; j < kLeftParts; ++j) {
                 CHECK_FALSE(overlaps(left_parts[i], left_parts[j]));
             }
         }
@@ -975,6 +1202,7 @@ TEST_CASE("dials layout: everything fits in its column, nothing overlaps, the te
         CHECK(text_width("marcas", font) <= g.secondary_title.w);
         CHECK(text_width("distancia", font) <= g.distance_title.w);
         CHECK(text_width("pendientes: 888", font) <= g.pending_line.w);
+        CHECK(g.cursor_note_line.h >= font);
         CHECK(text_width("cantar", font) <= g.counter.sing.w);
         CHECK(text_width("vaciando...", font) <= g.erase.w);
         CHECK(text_width("peligros", font) <= g.hazard_title.w);
