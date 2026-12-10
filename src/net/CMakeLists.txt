@@ -3,6 +3,8 @@
 # encabezado público de src/net lo incluye, porque chocan con raylib y con std::min/max.
 # No lee el reloj: el tiempo llega como argumento (now_s). Lo comprueba cmake/CheckSimRules.cmake.
 add_library(rally_net STATIC
+    address.cpp
+    buffer_policy.cpp
     car_state.cpp
     copilot.cpp
     enet_runtime.cpp

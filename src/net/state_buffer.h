@@ -34,6 +34,20 @@ struct SampledState {
     bool on_road = false;
 };
 
+// Calidad de la llegada de los estados en una ventana (por defecto 5 s), medida sobre el mismo
+// anillo. v = llegada·240 − paso: la diferencia entre el reloj del copiloto y los pasos del host
+// más el retardo de cada paquete. Sin un reloj compartido, la latencia de ida no se puede medir:
+// `arrival_mean_s` es el retraso medio sobre el paquete más rápido de la ventana, no la latencia.
+struct LinkQuality {
+    bool valid = false;           // 30 estados o más en la ventana (≈ 1 s)
+    int samples = 0;              // estados con llegada en la ventana
+    double arrival_mean_s = 0.0;  // media de v menos el mínimo de v (s)
+    double arrival_sigma_s = 0.0; // desviación típica de v (s): lo que sufre la interpolación
+    // Pasos de cadencia que faltan entre el primero y el último de la ventana, sobre los que
+    // tocaban. Un fotograma largo del host cuenta como pérdida.
+    double loss = 0.0;
+};
+
 struct BufferStats {
     std::uint64_t received = 0; // estados aceptados
     std::uint64_t missing = 0;  // pasos de cadencia (paso / 8) que el host no mandó o se perdieron
@@ -48,7 +62,10 @@ struct BufferStats {
 // generación real tras la vuelta de 255.
 class StateBuffer {
 public:
-    static constexpr int kCapacity = 128;
+    static constexpr int kCapacity = 256; // 8,5 s a 30 Hz: cabe la ventana de medida de 5 s
+    static constexpr double kDefaultDelay = 0.100; // s; local sin red simulada
+    static constexpr double kQualityWindow = 5.0;  // s
+    static constexpr int kQualityMinSamples = 30;  // estados para dar la medida por válida
 
     // Mundo nuevo: vacía el búfer y solo acepta estados de esa generación.
     void reset(std::uint8_t generation);
@@ -61,6 +78,15 @@ public:
     // Paso del estado más nuevo (0 si no hay).
     std::uint32_t newest_step() const;
     int size() const { return count_; }
+
+    // Retardo de interpolación en uso (s). Lo fija quien manda (net/buffer_policy.h); por defecto
+    // 100 ms. Cambiarlo en marcha mueve el objetivo: el limitador de la política lo hace poco a
+    // poco. El umbral con el que se detecta que el host se paró no depende de él.
+    void set_delay(double delay_s) { delay_s_ = delay_s; }
+    double delay_s() const { return delay_s_; }
+    int delay_steps() const;
+    // Llegada de los estados de los últimos `window_s` (sin reservas).
+    LinkQuality quality(double now_s, double window_s = kQualityWindow) const;
 
     // Paso objetivo (con decimales) para `now_s`; solo para tests y diagnóstico.
     double target_step(double now_s) const;
@@ -84,6 +110,7 @@ private:
     std::uint64_t late_ = 0;
     std::int64_t max_index_ = -1;
     std::uint32_t max_step_ = 0;
+    double delay_s_ = kDefaultDelay;
 };
 
 // Red simulada (tecla Z del copiloto): retiene cada estado hasta llegada + delay ± jitter y

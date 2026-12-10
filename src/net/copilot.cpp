@@ -41,6 +41,11 @@ struct Copilot::Impl {
 
     StateBuffer buffer;
     LinkSimulator link;
+    Ipv4 server_ip = kLoopback;
+    Impairment impairment;
+    std::optional<double> fixed_buffer;
+    DelayController controller;
+    BufferInfo info;
     std::optional<WorldInfo> pending;
     std::uint64_t received = 0;
 
@@ -129,22 +134,37 @@ bool Copilot::connect(std::string_view address, std::uint16_t port, std::string&
         return false;
     }
     ensure_enet_initialized();
-    const std::string ip(address);
-    if (enet_address_set_host_ip(&s.server, ip.c_str()) != 0) {
-        error = "dirección no válida: " + ip;
-        return false;
+    const std::string name(address);
+    Ipv4 ip;
+    if (parse_ipv4(address, ip)) {
+        // numérica: nada que resolver
+    } else if (address == "localhost") {
+        ip = kLoopback; // sin consultar al sistema
+    } else {
+        ENetAddress resolved{};
+        if (name.empty() || enet_address_set_host(&resolved, name.c_str()) != 0) {
+            error = "dirección no válida: " + name;
+            return false;
+        }
+        ip = ipv4_from_enet_host(resolved.host);
     }
+    s.server_ip = ip;
+    s.server.host = enet_host_from_ipv4(ip);
     s.server.port = port;
-    // Atado a 127.0.0.1 (y no a todas las interfaces) para que Windows no pregunte por el
-    // cortafuegos.
+    // A 127.0.0.1 si el host es de bucle local (así Windows no pregunta por el cortafuegos); si
+    // no, a cualquier interfaz.
     ENetAddress local{};
-    enet_address_set_host_ip(&local, "127.0.0.1");
+    local.host = enet_host_from_ipv4(copilot_bind_address(ip));
     local.port = 0;
     s.host = enet_host_create(&local, 1, 2, 0, 0);
     if (s.host == nullptr) {
         error = "no se puede abrir el socket del copiloto";
         return false;
     }
+    s.host->mtu = kEnetMtu;
+    s.controller.reset();
+    s.info = BufferInfo{};
+    s.info.server_local = is_loopback(ip);
     s.begin_attempt();
     s.update_status();
     return true;
@@ -204,6 +224,20 @@ void Copilot::service(double now_s) {
     while (s.link.pop_ready(now_s, carstate, release)) {
         s.buffer.push(carstate, release);
     }
+    // Medida, objetivo y limitador: el búfer en uso solo se mueve a 5 ms/s.
+    BufferInfo& info = s.info;
+    info.quality = s.buffer.quality(now_s);
+    BufferInputs inputs;
+    inputs.local = info.server_local;
+    inputs.impairment =
+        s.impairment.delay_s != 0.0 || s.impairment.jitter_s != 0.0 || s.impairment.loss != 0.0;
+    inputs.fixed = s.fixed_buffer;
+    const BufferTarget target = buffer_target(info.quality, inputs, s.controller.current());
+    info.target_s = target.delay_s;
+    info.mode = target.mode;
+    info.delay_s = s.controller.update(now_s, target.delay_s);
+    s.buffer.set_delay(info.delay_s);
+    info.delay_steps = s.buffer.delay_steps();
     s.update_status();
 }
 
@@ -240,15 +274,31 @@ bool Copilot::send_tablet_order() {
 const TabletState& Copilot::tablet() const { return impl_->tablet; }
 
 void Copilot::set_impairment(const Impairment& impairment, std::uint64_t seed) {
+    impl_->impairment = impairment;
     impl_->link.set(impairment, seed);
 }
+
+void Copilot::set_fixed_buffer(std::optional<double> delay_s) { impl_->fixed_buffer = delay_s; }
+
+const BufferInfo& Copilot::buffer_info() const { return impl_->info; }
+
+bool Copilot::server_local() const { return impl_->info.server_local; }
 
 LinkStats Copilot::stats() const {
     LinkStats stats;
     stats.connected = impl_->state == Impl::State::Active;
     stats.rtt_s =
         (stats.connected && impl_->peer != nullptr) ? impl_->peer->roundTripTime / 1000.0 : 0.0;
+    stats.rtt_variance_s = (stats.connected && impl_->peer != nullptr)
+                               ? impl_->peer->roundTripTimeVariance / 1000.0
+                               : 0.0;
     stats.received = impl_->received;
+    if (impl_->host != nullptr) {
+        stats.bytes_out = impl_->host->totalSentData;
+        stats.datagrams_out = impl_->host->totalSentPackets;
+        stats.bytes_in = impl_->host->totalReceivedData;
+        stats.datagrams_in = impl_->host->totalReceivedPackets;
+    }
     return stats;
 }
 
