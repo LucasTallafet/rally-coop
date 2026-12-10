@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace rally::platform {
 
@@ -18,6 +19,9 @@ struct CopilotArgs {
     // --mando <n> (lote 9, vale también sin --copiloto): el mando de esta ventana, por su posición
     // en el orden de platform/pad_roles (la que enseña el overlay). 0 = sin elegir.
     int pad = 0;
+    // --abierto (lote 10, solo sin --copiloto): el juego que conduce escucha en todas las
+    // interfaces (jugar desde otra casa). Sin él, solo en 127.0.0.1.
+    bool open = false;
 };
 
 inline constexpr int kCopilotMinWidth = 640;
@@ -27,10 +31,19 @@ inline constexpr int kCopilotMaxHeight = 2160;
 
 // Busca --copiloto en la línea de órdenes. Sin él, `enabled` queda en falso y devuelve true. Con
 // él, la dirección y el puerto son opcionales («127.0.0.1», «127.0.0.1:29471»); la dirección es una
-// IP de cuatro números (sin nombres) y el puerto va de 1 a 65535. `--ventana 1280x720` (solo con
+// IP de cuatro números o un nombre (RFC 1123; p. ej. el de Tailscale) y el puerto va de 1 a
+// 65535. `--abierto` (solo sin --copiloto) abre el host a todas las interfaces. `--ventana
+// 1280x720` (solo con
 // --copiloto) fija el tamaño de la ventana. Si está mal escrito, devuelve false con el motivo en
 // `error` (en español).
 bool parse_copilot_args(int argc, char** argv, CopilotArgs& out, std::string& error);
+
+// «dirección[:puerto]»: la IPv4 o el nombre y el puerto opcional. `port` trae el valor por defecto
+// y se cambia solo si se da; `address` y `port` no cambian si falla (con el motivo, en español, en
+// `error`). Rechaza lo mal formado, IPv6 y los textos que Windows leería como una IP abreviada
+// («1234», «1.2.3»). No resuelve nada: no consulta ningún DNS.
+bool parse_host_port(std::string_view text, std::string& address, std::uint16_t& port,
+                     std::string& error);
 
 // Busca --mando <n> (n entero >= 1) en la línea de órdenes. Sin él, `pad` queda en 0 y devuelve
 // true. Mal escrito, repetido o sin valor: false con el motivo en `error`. Lo usa

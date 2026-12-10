@@ -22,6 +22,10 @@ struct Key {
     int max;
     const char* unit;
     std::array<std::string_view, 3> words{}; // vacías: entera (2 o 3 palabras)
+    // Entera con una palabra para el 0 («auto», lote 10) y, con `clamps`, un valor fuera de rango
+    // se acota al límite y avisa (en lugar de volver al valor por defecto).
+    std::string_view zero_word{};
+    bool clamps = false;
 };
 
 constexpr std::array kKeys = {
@@ -73,6 +77,16 @@ constexpr std::array kKeys = {
         [](PlayerSettings& p, int v) { p.head_motion = v != 0; }, 0, 1, ""},
     Key{"volumen_pct", [](const PlayerSettings& p) { return p.volume_pct; },
         [](PlayerSettings& p, int v) { p.volume_pct = v; }, 0, 100, " %"},
+    // 0 = automático (lo escrito a mano como «0» queda fuera de 60..150: se acota a 60).
+    Key{"bufer_red_ms",
+        [](const PlayerSettings& p) { return p.network_buffer_ms; },
+        [](PlayerSettings& p, int v) { p.network_buffer_ms = v; },
+        kNetworkBufferMinMs,
+        kNetworkBufferMaxMs,
+        " ms",
+        {},
+        "auto",
+        true},
 };
 
 bool has_words(const Key& key) { return !key.words[0].empty(); }
@@ -93,6 +107,9 @@ std::string words_list(const Key& key) {
 }
 
 std::string value_text(const Key& key, int value) {
+    if (!key.zero_word.empty() && value == 0) {
+        return std::string(key.zero_word);
+    }
     if (has_words(key)) {
         return std::string(key.words[static_cast<std::size_t>(value)]);
     }
@@ -166,6 +183,10 @@ PlayerSettings parse_settings(std::string_view text, std::vector<SettingsWarning
             spec.set(settings, static_cast<int>(word));
             continue;
         }
+        if (!spec.zero_word.empty() && value == spec.zero_word) {
+            spec.set(settings, 0);
+            continue;
+        }
         int parsed = 0;
         const std::from_chars_result result =
             std::from_chars(value.data(), value.data() + value.size(), parsed);
@@ -173,6 +194,15 @@ PlayerSettings parse_settings(std::string_view text, std::vector<SettingsWarning
             result.ptr != value.data() + value.size()) {
             warnings.push_back({line_number, std::string(key) + ": " + quoted(value) +
                                                  " no es un número entero" + fallback});
+            continue;
+        }
+        if (spec.clamps && (parsed < spec.min || parsed > spec.max)) {
+            const int limit = std::clamp(parsed, spec.min, spec.max);
+            warnings.push_back({line_number, std::string(key) + ": " + std::to_string(parsed) +
+                                                 " fuera de " + std::to_string(spec.min) + ".." +
+                                                 std::to_string(spec.max) + " (se usa " +
+                                                 std::to_string(limit) + ")"});
+            spec.set(settings, limit);
             continue;
         }
         if (parsed < spec.min || parsed > spec.max) {
@@ -200,7 +230,9 @@ std::string format_settings(const PlayerSettings& settings) {
         out += spec.name;
         out += " = ";
         const int value = spec.get(settings);
-        if (has_words(spec)) {
+        if (!spec.zero_word.empty() && value == 0) {
+            out += spec.zero_word;
+        } else if (has_words(spec)) {
             out += spec.words[static_cast<std::size_t>(value)];
         } else {
             std::array<char, 16> buffer{};
@@ -219,6 +251,13 @@ std::string recording_settings_text(const PlayerSettings& settings) {
     out += "\nraton_px_tope = " + std::to_string(settings.mouse_full_lock_px) + "\n";
     out += "sensibilidad_direccion = " + std::to_string(settings.steer_sensitivity_pct) + "\n";
     return out;
+}
+
+std::optional<double> network_buffer_override(const PlayerSettings& settings) {
+    if (settings.network_buffer_ms == 0) {
+        return std::nullopt;
+    }
+    return static_cast<double>(settings.network_buffer_ms) / 1000.0;
 }
 
 sim::DriverAids driver_aids(const PlayerSettings& settings) {

@@ -23,10 +23,11 @@ inline bool tablet_hidden(const net::TabletState& state) { return state.stowed |
 // ring_state, el anillo del juego; el paso se resta con signo (antes de `start` da 0).
 TabletRing tablet_ring(const net::TabletState& state, std::uint32_t host_step);
 
-// El paso del host con que se dibuja el anillo: la estimación del búfer, sin pasar de 24 pasos
-// (el retardo de interpolación) por delante del estado más nuevo. Con el host en pausa no llegan
-// estados y el reloj sigue: así el anillo se queda quieto.
-std::uint32_t tablet_ring_step(std::uint32_t estimate, std::uint32_t newest);
+// El paso del host con que se dibuja el anillo: la estimación del búfer, sin pasar de `ahead`
+// pasos (el retardo de interpolación en uso: Copilot::buffer_info().delay_steps, de 14 a 36)
+// por delante del estado más nuevo. Con el host en pausa no llegan estados y el reloj sigue: así
+// el anillo se queda quieto.
+std::uint32_t tablet_ring_step(std::uint32_t estimate, std::uint32_t newest, int ahead);
 
 // Texto bajo el anillo, nunca vacío: «guardando la tablet · preparar», «sacando la tablet», o
 // «tablet guardada (T la saca)» sin acción activa.

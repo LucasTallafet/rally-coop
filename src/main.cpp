@@ -217,14 +217,15 @@ int main(int argc, char** argv) {
         }
     }
 
-    // El juego hace de host de la red (127.0.0.1), salvo en las medidas (--bench-*).
+    // El juego hace de host de la red (127.0.0.1, o todas las interfaces con --abierto), salvo en
+    // las medidas (--bench-*).
     bool benchmark = false;
     for (int i = 1; i < argc; ++i) {
         benchmark = benchmark || std::strncmp(argv[i], "--bench-", 8) == 0 ||
                     std::strcmp(argv[i], "--stage-shot") == 0;
     }
     if (!benchmark) {
-        demo.start_host();
+        demo.start_host(copilot.open);
     }
 
     while (!window.should_close()) {
@@ -246,9 +247,10 @@ int main(int argc, char** argv) {
         driver.set_mouse(demo.mouse_steering(), demo.mouse_full_lock_px(),
                          demo.mouse_capture_allowed());
         driver.set_steer_sensitivity(demo.steer_sensitivity_pct());
-        // Con un copiloto conectado (el host solo escucha en este PC) hay dos papeles: cada uno
-        // lee su mando aunque su ventana no tenga el foco.
-        driver.gamepads().set_shared(rally::platform::two_roles_driver(demo.copilot_connected()));
+        // Con un copiloto conectado y en este PC (127.0.0.0/8; con --abierto puede estar en otro)
+        // hay dos papeles: cada uno lee su mando aunque su ventana no tenga el foco.
+        driver.gamepads().set_shared(
+            rally::platform::two_roles_driver(demo.copilot_connected(), demo.copilot_local()));
         // La entrada se lee una vez por fotograma y vale para todos sus pasos.
         const rally::sim::SimInput input = driver.read(steps.count, demo.paused());
         if (std::string pad_news; driver.gamepads().take_assignment_news(pad_news)) {

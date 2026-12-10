@@ -2,10 +2,12 @@
 
 #include "game/direction_changes.h"
 #include "io/recording.h"
+#include "net/address.h"
 #include "net/copilot.h"
 #include "platform/action_driver.h"
 #include "platform/camera_space.h"
 #include "platform/cockpit_draw.h"
+#include "platform/connect_hint.h"
 #include "platform/copilot_dial_input.h"
 #include "platform/copilot_dials.h"
 #include "platform/copilot_dials_layout.h"
@@ -25,8 +27,11 @@
 #include "platform/gamepad.h"
 #include "platform/input_shaping.h"
 #include "platform/keys_raylib.h"
+#include "platform/link_notice.h"
 #include "platform/pad_controls.h"
+#include "platform/pad_roles.h"
 #include "platform/perf_counter.h"
+#include "platform/player_settings.h"
 #include "platform/pointer_mode.h"
 #include "platform/scene_draw.h"
 #include "platform/screen_layout.h"
@@ -50,6 +55,7 @@
 
 #include <algorithm>
 #include <array>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -63,6 +69,20 @@ namespace {
 
 constexpr std::uint64_t kLinkSeed = 1; // red simulada repetible
 constexpr Color kSky{40, 44, 52, 255};
+
+const char* buffer_mode_name(net::BufferMode mode) {
+    switch (mode) {
+    case net::BufferMode::Fixed:
+        return "fijo";
+    case net::BufferMode::Local:
+        return "local";
+    case net::BufferMode::Auto:
+        return "auto";
+    case net::BufferMode::Holding:
+        return "se mantiene";
+    }
+    return "";
+}
 
 Pose to_pose(const sim::BodyPose& body) {
     Pose pose;
@@ -95,16 +115,25 @@ public:
         ctx_.copilot_seat = true; // vista 0: el asiento derecho, la de arranque
         rlSetClipPlanes(DemoCamera::kNearPlane, DemoCamera::kFarPlane);
         start_ns_ = now_ns();
-        // Con la dirección de este PC hay dos papeles: el mando de cada ventana se lee sin el foco
-        // (lote 9). Con otra dirección (el compañero en otra casa), un solo papel: todos los
-        // mandos y con el foco.
-        gamepads_.set_role(PadRole::Copilot, args.pad);
-        two_roles_ = two_roles_copilot(args.address);
-        gamepads_.set_shared(two_roles_);
+        // ajustes.txt: solo se lee (bufer_red_ms); la ventana del copiloto nunca lo escribe.
+        load_settings();
+        net_.set_fixed_buffer(network_buffer_override(settings_));
         std::string error;
-        if (!net_.connect(args.address, args.port, error)) {
+        connected_ok_ = net_.connect(args.address, args.port, error);
+        // Con el host en este PC (una dirección de bucle local, también «localhost») hay dos
+        // papeles: el mando de cada ventana se lee sin el foco (lote 9). Con otra dirección (el
+        // compañero en otra casa, o la IP de Tailscale de este mismo PC), un solo papel: todos los
+        // mandos y con el foco. Se decide después de connect, con la dirección resuelta; si falla,
+        // un solo papel.
+        two_roles_ = two_roles_copilot(connected_ok_, connected_ok_ && net_.server_local());
+        gamepads_.set_shared(two_roles_);
+        if (!connected_ok_) {
             // No se puede abrir el socket o la dirección no vale: se dice en pantalla.
-            ctx_.overlay.set_message(Overlay::Message::Network, "red: " + error, kError);
+            net::Ipv4 ip;
+            const bool is_name = !net::parse_ipv4(args.address, ip) && args.address != "localhost";
+            ctx_.overlay.set_message(Overlay::Message::Network,
+                                     connect_failed_message(args.address, is_name, error), kError,
+                                     kSettingsMessageNs);
         }
         last_status_ = std::string(net_.status());
     }
@@ -131,12 +160,59 @@ public:
                                      "tablet: " + reject_text(notice.result, nullptr), kError,
                                      kShortMessageNs);
         }
+        update_link_notices(now_s);
         update_car(now_s);
         draw(now_s, perf, pacer, clock);
         return true;
     }
 
 private:
+    // ajustes.txt junto al exe (lote 10): el copiloto lo lee al arrancar y nunca lo escribe.
+    void load_settings() {
+        const std::string path =
+            std::string(GetApplicationDirectory()) + std::string(kSettingsFileName);
+        std::error_code missing;
+        if (!std::filesystem::exists(utf8_path(path), missing)) {
+            return;
+        }
+        std::string text;
+        std::string error;
+        if (!io::read_file(path, text, error)) {
+            ctx_.overlay.set_message(Overlay::Message::Settings, "ajustes.txt: " + error, kError,
+                                     kSettingsMessageNs);
+            return;
+        }
+        std::vector<SettingsWarning> warnings;
+        settings_ = parse_settings(text, warnings);
+        if (!warnings.empty()) {
+            std::string message = "ajustes.txt:";
+            for (const SettingsWarning& w : warnings) {
+                message += " línea " + std::to_string(w.line) + ", " + w.message + ";";
+            }
+            message.pop_back();
+            ctx_.overlay.set_message(Overlay::Message::Settings, std::move(message), kError,
+                                     kSettingsMessageNs);
+        }
+    }
+
+    // La pista de conexión (5 s sin haber conectado nunca) y el aviso de red
+    // (platform/link_notice).
+    void update_link_notices(double now_s) {
+        ever_connected_ = ever_connected_ || net_.stats().connected;
+        if (connected_ok_ && !hint_shown_) {
+            const std::string hint =
+                connect_hint({net_.server_local(), ever_connected_, now_s - connect_s_});
+            if (!hint.empty()) {
+                hint_shown_ = true;
+                ctx_.overlay.set_message(Overlay::Message::Network, "red: " + hint, kError,
+                                         kSettingsMessageNs);
+            }
+        }
+        const net::BufferInfo& info = net_.buffer_info();
+        notice_ = link_notice_.update(now_s, info.quality.valid, info.quality.arrival_sigma_s,
+                                      info.quality.loss);
+    }
+
     void handle_keys(PerfCounter& perf, double now_s) {
         begin_key_frame();  // la tecla ISO «<>» (platform/iso_key)
         update_look(now_s); // lee el mando: sus botones valen en lo que sigue
@@ -542,8 +618,13 @@ private:
         if (connected && !world_) {
             status += ", esperando el mundo";
         }
+        // El aviso de red va a esta capa (la tablet no tiene sitio libre), nunca al salpicadero.
+        if (notice_.show) {
+            const net::LinkQuality& q = net_.buffer_info().quality;
+            status += " · " + link_notice_text(q.arrival_sigma_s, q.loss);
+        }
         overlay.text_fit(Layer::Indicator, indicator.x, indicator.y, status,
-                         connected ? kStrong : kError);
+                         connected && !notice_.show ? kStrong : kError);
         const UiRect& hint = overlay.rect(Layer::HelpHint);
         overlay.text(Layer::HelpHint, hint.x, hint.y, layer_samples(Layer::HelpHint)[0], kDim);
         tablet_drawn_ = false;
@@ -596,9 +677,9 @@ private:
         Overlay& overlay = ctx_.overlay;
         const UiRect& r = overlay.rect(Layer::Tablet);
         const net::TabletState& tablet = net_.tablet();
-        const TabletRing ring =
-            tablet_ring(tablet, tablet_ring_step(net_.buffer().stats(now_s).host_step,
-                                                 net_.buffer().newest_step()));
+        const TabletRing ring = tablet_ring(
+            tablet, tablet_ring_step(net_.buffer().stats(now_s).host_step,
+                                     net_.buffer().newest_step(), net_.buffer_info().delay_steps));
         const float outer = 0.5f * static_cast<float>(std::min(r.w, r.h)) * 0.4f;
         const float inner = outer * 0.8f;
         const Vector2 center{static_cast<float>(r.x) + 0.5f * static_cast<float>(r.w),
@@ -650,14 +731,26 @@ private:
         };
         const net::LinkStats link = net_.stats();
         const net::BufferStats buffer = net_.buffer().stats(now_s);
+        const net::BufferInfo& info = net_.buffer_info();
         text.block();
         line(TextFormat("estado: %s", std::string(net_.status()).c_str()));
-        line(TextFormat("RTT: %.1f ms   estados: %llu", link.rtt_s * 1000.0,
+        // La «variación» de ENet es una desviación media suavizada del RTT, no σ.
+        line(TextFormat("RTT: %.1f ms (var. %.1f ms)   estados: %llu", link.rtt_s * 1000.0,
+                        link.rtt_variance_s * 1000.0,
                         static_cast<unsigned long long>(link.received)));
+        // σ y retraso medio de la llegada (ventana de 5 s): el retraso es sobre el paquete más
+        // rápido, no la latencia (sin reloj compartido no se puede medir).
+        line(info.quality.valid
+                 ? TextFormat("llegada: σ %.1f ms, retraso %.1f ms, pérdida %.1f %%",
+                              info.quality.arrival_sigma_s * 1000.0,
+                              info.quality.arrival_mean_s * 1000.0, info.quality.loss * 100.0)
+                 : "llegada: sin medida todavía");
         line(TextFormat("perdidos: %llu   tardíos: %llu",
                         static_cast<unsigned long long>(buffer.missing),
                         static_cast<unsigned long long>(buffer.late)));
-        line(TextFormat("retardo: %.1f ms   extrapola: %s", buffer.delay_s * 1000.0,
+        line(TextFormat("búfer: %.0f ms (objetivo %.0f ms, %s)", info.delay_s * 1000.0,
+                        info.target_s * 1000.0, buffer_mode_name(info.mode)));
+        line(TextFormat("edad del último estado: %.1f ms   extrapola: %s", buffer.delay_s * 1000.0,
                         buffer.extrapolating ? "sí" : "no"));
         text.block();
         line(TextFormat("paso del host: %u   mundo: %d", buffer.host_step,
@@ -709,7 +802,14 @@ private:
     std::vector<CockpitTri> cockpit_;       // interior fijo, al construir el mundo
     std::vector<CockpitTri> cockpit_frame_; // el del fotograma (se reutiliza)
     Gamepads gamepads_;
-    bool two_roles_ = false; // el conductor está en este PC: el mando se lee sin el foco
+    bool two_roles_ = false;    // el conductor está en este PC: el mando se lee sin el foco
+    PlayerSettings settings_;   // ajustes.txt, solo leído
+    bool connected_ok_ = false; // connect devolvió true
+    bool ever_connected_ = false;
+    bool hint_shown_ = false;
+    double connect_s_ = 0.0; // el reloj de update_and_draw cuando se abrió el socket (≈ 0)
+    LinkNotice link_notice_;
+    LinkNoticeState notice_;
     CursorCapture cursor_;
     double last_look_s_ = 0.0;
     DebugPanel debug_;

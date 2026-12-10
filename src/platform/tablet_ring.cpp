@@ -25,9 +25,8 @@ TabletRing tablet_ring(const net::TabletState& state, std::uint32_t host_step) {
     return out;
 }
 
-std::uint32_t tablet_ring_step(std::uint32_t estimate, std::uint32_t newest) {
-    constexpr std::uint32_t kAhead = 24; // net::kInterpolationDelay * net::kStepRate
-    return std::min(estimate, newest + kAhead);
+std::uint32_t tablet_ring_step(std::uint32_t estimate, std::uint32_t newest, int ahead) {
+    return std::min(estimate, newest + static_cast<std::uint32_t>(std::max(ahead, 0)));
 }
 
 std::string tablet_ring_label(const net::TabletState& state) {

@@ -60,7 +60,8 @@ public:
     // El juego hace de host (lote 3): escucha en 127.0.0.1, publica el mundo en cada reset() y,
     // tras los pasos de cada fotograma, manda el estado del coche al copiloto conectado. La red
     // solo lee la simulación. Si el puerto está ocupado, lo dice y el juego sigue sin copiloto.
-    void start_host(DemoContext& ctx);
+    // `open` (--abierto, lote 10): escucha en todas las interfaces en lugar de solo en 127.0.0.1.
+    void start_host(DemoContext& ctx, bool open = false);
 
     // --bot-copiloto: el copiloto bot de las notas empieza encendido (la tecla F lo cambia).
     void set_bot_enabled(bool enabled) { notes_.set_bot_enabled(enabled); }

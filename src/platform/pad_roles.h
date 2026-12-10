@@ -59,9 +59,18 @@ bool assignment_news(std::uint32_t before, const PadPick& now, std::uint32_t now
 // foco de la ventana (como antes). El teclado y el ratón siguen siendo de la ventana con el foco.
 constexpr bool pad_counts(bool two_roles, bool focused) { return two_roles || focused; }
 
-// Cuándo hay dos papeles en este proceso. Conductor: con un copiloto conectado (el host solo
-// escucha en 127.0.0.1, así que está en el mismo PC). Copiloto: si la dirección es de bucle local.
-constexpr bool two_roles_driver(bool copilot_connected) { return copilot_connected; }
-bool two_roles_copilot(std::string_view address);
+// Cuándo hay dos papeles en este proceso: el otro papel está conectado y en este mismo PC. Una
+// dirección del propio PC que no sea de bucle local (la de Tailscale con --abierto) cuenta como
+// remota en los dos lados (net/address.h), y entonces cada ventana lee su mando solo con el foco.
+// Conductor: `copilot_local` es Host::copilot_local(). Copiloto: `connected` es el resultado de
+// connect (decidido una vez, no el estado de la conexión) y `server_local` Copilot::server_local()
+// después de connect (con un connect fallido, un solo papel). La red simulada (Z) no cambia el
+// reparto.
+constexpr bool two_roles_driver(bool copilot_connected, bool copilot_local) {
+    return copilot_connected && copilot_local;
+}
+constexpr bool two_roles_copilot(bool connected, bool server_local) {
+    return connected && server_local;
+}
 
 } // namespace rally::platform

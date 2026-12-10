@@ -31,6 +31,7 @@ add_library(rally_loop STATIC
     car_feedback.cpp
     car_synth.cpp
     cockpit.cpp
+    connect_hint.cpp
     copilot_args.cpp
     copilot_dial_input.cpp
     copilot_dials.cpp
@@ -56,7 +57,9 @@ add_library(rally_loop STATIC
     interpolation.cpp
     key_tables.cpp
     keys.cpp
+    link_notice.cpp
     mouse_steer.cpp
+    net_debug_text.cpp
     note_beeps.cpp
     note_icons.cpp
     note_panel.cpp

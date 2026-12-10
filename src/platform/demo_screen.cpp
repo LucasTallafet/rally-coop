@@ -15,6 +15,7 @@
 #include "platform/input_shaping.h"
 #include "platform/keys_raylib.h"
 #include "platform/mouse_steer.h"
+#include "platform/net_debug_text.h"
 #include "platform/perf_counter.h"
 #include "platform/recording_session.h"
 #include "platform/screen_layout.h"
@@ -296,14 +297,22 @@ void DemoScreen::draw_debug(DemoContext& ctx, const DemoFrame& frame) {
     const auto line = [&text](const std::string& s, Color color = kText) { text.add(s, color); };
     const auto line_fit = line;
 
-    if (ctx.network.copilot) {
-        // Solo con un copiloto conectado: sin él, el panel es el de siempre.
+    if (ctx.network.copilot || (ctx.network.host && ctx.network.open)) {
+        // Con un copiloto conectado o con --abierto (la línea de escucha sale también sin
+        // copiloto: es la única forma de ver que el argumento se leyó); si no, el panel es el de
+        // siempre.
         text.block();
-        line_fit(ctx.network.blind_hold
-                     ? "red: a ciegas, no se envía al copiloto"
-                     : TextFormat("red: copiloto conectado   RTT %.1f ms   estados enviados %llu",
-                                  ctx.network.rtt_ms,
-                                  static_cast<unsigned long long>(ctx.network.sent)));
+        if (ctx.network.host && ctx.network.open) {
+            line_fit(host_listen_line(ctx.network.port));
+        }
+    }
+    if (ctx.network.copilot) {
+        if (ctx.network.blind_hold) {
+            line_fit("red: a ciegas, no se envía al copiloto");
+        } else {
+            line_fit(host_link_line(ctx.network.copilot_local, ctx.network.sent));
+            line_fit(host_rtt_line(ctx.network.rtt_ms, ctx.network.rtt_variance_ms));
+        }
         if (!ctx.network.blind_hold) {
             line(TextFormat("red: CPU por fotograma %.3f ms (servicio %.3f ms)",
                             ctx.network.cpu.average() * 1e-6,

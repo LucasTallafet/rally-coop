@@ -1,5 +1,6 @@
 #include "platform/copilot_keys.h"
 #include "platform/keys.h"
+#include "platform/net_debug_text.h"
 #include "platform/screen_layout.h"
 #include "platform/ui_text.h"
 
@@ -556,4 +557,25 @@ TEST_CASE("screen_layout: the F3 minimum fits every area and is at most 60 perce
     const ScreenLayout game = layout_screen(1360, 768);
     CHECK((debug_min_content_width(game) + 2 * game.m.padding) * 100 <=
           60 * game.rect(Layer::Debug).w);
+}
+
+TEST_CASE("screen_layout: the game F3 network lines fit in the panel at the worst case") {
+    using namespace rally::platform;
+    // El panel se ajusta a las muestras de screen_layout.cpp, que no incluyen las líneas de red
+    // (solo salen con --abierto o con un copiloto): cada una, en su peor caso, tiene que caber.
+    for (const Resolution res : kResolutions) {
+        const ScreenLayout layout = layout_screen(res.width, res.height, ScreenKind::Game);
+        const UiRect content = inner(layout.rect(Layer::Debug), layout.m.padding);
+        INFO(res.width, "x", res.height);
+        const std::string lines[] = {
+            host_listen_line(65535),
+            host_link_line(false, 99999999),
+            host_link_line(true, 99999999),
+            host_rtt_line(888.8, 888.8),
+        };
+        for (const std::string& line : lines) {
+            INFO(line);
+            CHECK(text_width(line, layout.m.font) <= content.w);
+        }
+    }
 }

@@ -59,9 +59,4 @@ bool assignment_news(std::uint32_t before, const PadPick& now, std::uint32_t now
     return id != before && (id != 0 || now.mode != PadPick::Mode::All);
 }
 
-bool two_roles_copilot(std::string_view address) {
-    // 127.x.x.x: toda la red de bucle local.
-    return address.size() >= 4 && address.substr(0, 4) == "127.";
-}
-
 } // namespace rally::platform
