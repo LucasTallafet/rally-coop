@@ -474,10 +474,10 @@ void DemoWorld::show_tablet_order(DemoContext& ctx, const TabletApplied& applied
     // Una cancelación aceptada se dice con la transición (after_steps).
 }
 
-void DemoWorld::start_host(DemoContext& ctx) {
+void DemoWorld::start_host(DemoContext& ctx, bool open) {
     host_ = std::make_unique<net::Host>();
     std::string error;
-    if (!host_->start(net::kDefaultPort, error)) {
+    if (!host_->start(net::kDefaultPort, error, open)) {
         // Otra instancia ya hace de host: el juego sigue igual, sin copiloto.
         host_.reset();
         ctx.overlay.set_message(Overlay::Message::Network,
@@ -487,6 +487,15 @@ void DemoWorld::start_host(DemoContext& ctx) {
         return;
     }
     ctx.network.host = true;
+    ctx.network.port = host_->port();
+    // Lo que escucha de verdad, no lo que se pidió.
+    ctx.network.open = host_->listen_address() == net::kAnyAddress;
+    if (ctx.network.open) {
+        ctx.overlay.set_message(Overlay::Message::Network,
+                                "red: puerto " + std::to_string(ctx.network.port) +
+                                    ", escuchando en todas las interfaces",
+                                kStrong, kSettingsMessageNs);
+    }
     publish_world(ctx);
 }
 
@@ -540,10 +549,12 @@ void DemoWorld::update_network(DemoContext& ctx) {
     }
     const std::int64_t end = now_ns();
     info.copilot = connected;
+    info.copilot_local = connected && host_->copilot_local();
     info.blind_hold = connected && ctx.mode.blind;
     if (connected) {
         const net::LinkStats stats = host_->stats();
         info.rtt_ms = stats.rtt_s * 1000.0;
+        info.rtt_variance_ms = stats.rtt_variance_s * 1000.0;
         info.sent = stats.sent;
         info.cpu.add(end, end - begin);
         info.service_cpu.add(end, serviced - begin);

@@ -55,13 +55,19 @@ constexpr std::string_view kDebugSamples[] = {
 // Ventana del copiloto (ScreenKind::Copilot): el estado de la conexión, F3 con sus líneas y F1,
 // que es el mismo contador del juego (sus filas de simulación salen «n/d»). El indicador y el
 // panel de F3 se recortan con "..." si un texto real es más largo.
-constexpr std::string_view kCopilotIndicatorSamples[] = {"sin conexión, reintentando"};
+// El estado y, si hay, el aviso de red (platform/link_notice) en una sola línea.
+constexpr std::string_view kCopilotIndicatorSamples[] = {
+    "sin conexión, reintentando",
+    "conectado · red inestable: variación 888 ms, pérdida 88 %",
+};
 constexpr std::string_view kCopilotDebugSamples[] = {
     "DEPURACIÓN (F3)",
     "estado: sin conexión, reintentando",
-    "RTT: 888.8 ms   estados: 8888888",
+    "RTT: 888.8 ms (var. 888.8 ms)   estados: 8888888",
+    "llegada: σ 888.8 ms, retraso 888.8 ms, pérdida 88.8 %",
     "perdidos: 8888888   tardíos: 8888888",
-    "retardo: 888.8 ms   extrapola: sí",
+    "búfer: 888 ms (objetivo 888 ms, se mantiene)",
+    "edad del último estado: 888.8 ms   extrapola: sí",
     "paso del host: 88888888   mundo: 888",
     "zona: no coincide con la del conductor",
     "red simulada: mala (250 ± 80 ms, 20 %)",

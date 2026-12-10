@@ -1,3 +1,4 @@
+#include "net/copilot.h"
 #include "platform/copilot_args.h"
 #include "platform/input_shaping.h"
 #include "platform/pad_roles.h"
@@ -146,8 +147,8 @@ TEST_CASE("pad roles: a pad without path goes last, and several by id") {
 TEST_CASE("pad roles: the driver without a copilot uses every pad, last used wins") {
     // Un papel: el tracker decide por el último usado (dos mandos, el que se mueve).
     const std::vector<PadCandidate> pads{kXboxA, kXboxB};
-    CHECK(pick(pads, PadRole::Driver, two_roles_driver(false)).mode == Mode::All);
-    CHECK(pick(pads, PadRole::Driver, two_roles_driver(true)).mode == Mode::One);
+    CHECK(pick(pads, PadRole::Driver, two_roles_driver(false, true)).mode == Mode::All);
+    CHECK(pick(pads, PadRole::Driver, two_roles_driver(true, true)).mode == Mode::One);
     CHECK(pick(pads, PadRole::Copilot, false).mode == Mode::All);
 }
 
@@ -160,12 +161,37 @@ TEST_CASE("pad roles: the pad of a role does not depend on the window focus with
     CHECK_FALSE(pad_counts(false, false));
 }
 
-TEST_CASE("pad roles: two roles for the copilot only with a loopback address") {
-    CHECK(two_roles_copilot("127.0.0.1"));
-    CHECK(two_roles_copilot("127.8.9.10"));
-    CHECK_FALSE(two_roles_copilot("192.168.1.5"));
-    CHECK_FALSE(two_roles_copilot("10.0.0.127"));
-    CHECK_FALSE(two_roles_copilot(""));
+TEST_CASE("pad roles: two roles only with the other role connected and in this PC") {
+    // Conductor: el copiloto conectado y local (Host::copilot_local).
+    CHECK(two_roles_driver(true, true));
+    CHECK_FALSE(two_roles_driver(true, false)); // --abierto con un copiloto remoto
+    CHECK_FALSE(two_roles_driver(false, true));
+    CHECK_FALSE(two_roles_driver(false, false));
+    // Copiloto: connect correcto y servidor local (Copilot::server_local tras connect).
+    CHECK(two_roles_copilot(true, true));
+    CHECK_FALSE(two_roles_copilot(true, false));
+    CHECK_FALSE(two_roles_copilot(false, true)); // connect fallido: un solo papel
+    CHECK_FALSE(two_roles_copilot(false, false));
+}
+
+TEST_CASE(
+    "pad roles: localhost counts as local and a simulated network does not change the split") {
+    // Con un net::Copilot de verdad por 127.0.0.1 (solo bucle local, sin DNS ni aviso del
+    // cortafuegos): connect, server_local y, con la red simulada encendida, el mismo reparto.
+    for (const char* address : {"127.0.0.1", "localhost"}) {
+        rally::net::Copilot copilot;
+        std::string error;
+        const bool ok = copilot.connect(address, rally::net::kDefaultPort + 1, error);
+        INFO(address, ": ", error);
+        REQUIRE(ok);
+        CHECK(two_roles_copilot(ok, copilot.server_local()));
+        copilot.set_impairment(rally::net::Impairment{0.100, 0.030, 0.05}, 1);
+        for (int i = 0; i < 10; ++i) {
+            copilot.service(i / 60.0);
+        }
+        CHECK(two_roles_copilot(ok, copilot.server_local()));
+    }
+    // Sin host el estado no es «conectado», pero el reparto se decide con el resultado de connect.
 }
 
 TEST_CASE("pad roles: the filter in front of the tracker only passes the pad of the role") {

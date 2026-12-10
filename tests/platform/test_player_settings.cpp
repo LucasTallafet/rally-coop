@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <locale>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -411,4 +412,64 @@ TEST_CASE("player_settings: ABS is off by default and both values survive a roun
         CHECK(parsed == settings);
     }
     CHECK(rally::platform::aids_summary(PlayerSettings{}).find("ABS no") != std::string::npos);
+}
+
+TEST_CASE("player settings: criterion 3, bufer_red_ms reads and writes auto and numbers") {
+    std::vector<SettingsWarning> warnings;
+    // Por defecto, automático, y se escribe «auto».
+    PlayerSettings settings = parse_settings("", warnings);
+    CHECK(settings.network_buffer_ms == 0);
+    CHECK_FALSE(rally::platform::network_buffer_override(settings).has_value());
+    CHECK(format_settings(settings).find("bufer_red_ms = auto\n") != std::string::npos);
+    CHECK(warnings.empty());
+    settings = parse_settings("bufer_red_ms = auto\n", warnings);
+    CHECK(settings.network_buffer_ms == 0);
+    CHECK(warnings.empty());
+    for (const int ms : {60, 100, 123, 150}) {
+        settings = parse_settings("bufer_red_ms = " + std::to_string(ms) + "\n", warnings);
+        CHECK(warnings.empty());
+        CHECK(settings.network_buffer_ms == ms);
+        const std::optional<double> fixed = rally::platform::network_buffer_override(settings);
+        REQUIRE(fixed.has_value());
+        CHECK(*fixed == doctest::Approx(ms / 1000.0));
+        CHECK(format_settings(settings).find("bufer_red_ms = " + std::to_string(ms) + "\n") !=
+              std::string::npos);
+        CHECK(parse_settings(format_settings(settings), warnings) == settings);
+        CHECK(warnings.empty());
+    }
+}
+
+TEST_CASE("player settings: bufer_red_ms out of range is clamped to the limit and warns") {
+    const struct {
+        const char* text;
+        int expected;
+    } cases[] = {{"40", 60},
+                 {"59", 60},
+                 {"151", 150},
+                 {"9999", 150},
+                 {"-5", 60},
+                 // «0» a mano no es «auto»: es un valor fuera de rango.
+                 {"0", 60}};
+    for (const auto& c : cases) {
+        INFO(c.text);
+        std::vector<SettingsWarning> warnings;
+        const PlayerSettings settings =
+            parse_settings(std::string("bufer_red_ms = ") + c.text + "\n", warnings);
+        CHECK(settings.network_buffer_ms == c.expected);
+        REQUIRE(warnings.size() == 1);
+        CHECK(warnings[0].line == 1);
+        CHECK(warnings[0].message.find("bufer_red_ms") != std::string::npos);
+        CHECK(warnings[0].message.find("se usa " + std::to_string(c.expected)) !=
+              std::string::npos);
+    }
+    // Lo que no es número ni «auto» vuelve al valor por defecto (como las demás claves) y avisa.
+    for (const char* text : {"rapido", "12.5", "", "100ms"}) {
+        INFO(text);
+        std::vector<SettingsWarning> warnings;
+        const PlayerSettings settings =
+            parse_settings(std::string("bufer_red_ms = ") + text + "\n", warnings);
+        CHECK(settings.network_buffer_ms == 0);
+        REQUIRE(warnings.size() == 1);
+        CHECK(warnings[0].message.find("se usa auto") != std::string::npos);
+    }
 }

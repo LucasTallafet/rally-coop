@@ -113,9 +113,13 @@ struct FrameCamera {
 // Lo que la pantalla enseña de la red (lote 3). Lo escribe el mundo (demo_world, que aloja el
 // host); lo lee la pantalla: con un copiloto conectado, una línea en F3 y la CPU de la red en F1.
 struct NetworkInfo {
-    bool host = false;       // el juego escucha (puerto libre)
-    bool copilot = false;    // hay un copiloto conectado
-    bool blind_hold = false; // a ciegas: no se le manda nada
+    bool host = false;          // el juego escucha (puerto libre)
+    bool copilot = false;       // hay un copiloto conectado
+    bool copilot_local = false; // y está en este PC (127.0.0.0/8; Host::copilot_local)
+    bool open = false;          // --abierto: escucha en todas las interfaces (lote 10)
+    std::uint16_t port = 0;
+    double rtt_variance_ms = 0.0; // la variación de ENet (desviación media suavizada, no σ)
+    bool blind_hold = false;      // a ciegas: no se le manda nada
     double rtt_ms = 0.0;
     std::uint64_t sent = 0;
     PerfChannel cpu;         // service + envío, por fotograma, en ns

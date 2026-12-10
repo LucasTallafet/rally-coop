@@ -11,7 +11,11 @@ rally_add_test_executable(rally_tests_platform
     test_car_feedback.cpp
     test_car_synth.cpp
     test_cockpit.cpp
+    test_connect_hint.cpp
     test_copilot.cpp
+    test_copilot_args.cpp
+    test_link_notice.cpp
+    test_network_smoothness.cpp
     test_copilot_dials.cpp
     test_dial_keys.cpp
     test_copilot_seat.cpp

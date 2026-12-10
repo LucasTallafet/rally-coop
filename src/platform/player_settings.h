@@ -5,6 +5,7 @@
 #include "sim/steer_assist.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -16,7 +17,8 @@ namespace rally::platform {
 // del idioma de Windows) o, en las claves con nombres, una palabra de su lista. Es un archivo del
 // jugador, no un dato de la simulación: una clave desconocida, repetida o un valor mal escrito o
 // fuera de su rango no abortan; dan un aviso con la línea y la clave se queda con su valor por
-// defecto (la repetida, con el primero). Una clave que falta toma su valor por defecto sin avisar.
+// defecto (la repetida, con el primero). Excepción (lote 10): bufer_red_ms fuera de 60..150 se
+// acota al límite más cercano y avisa. Una clave que falta toma su valor por defecto sin avisar.
 // Dispositivo de dirección en PC (tarea 2.5b). El mando, si hay uno conectado, se mezcla igual con
 // los dos. No es de la simulación: la simulación solo ve el modo del eje (digital o analógico).
 enum class SteerDevice : int { Keyboard = 0, Mouse = 1 };
@@ -26,6 +28,10 @@ enum class SteerDevice : int { Keyboard = 0, Mouse = 1 };
 inline constexpr int kMouseFullLockPxDefault = 400;
 inline constexpr int kMouseFullLockPxMin = 50;
 inline constexpr int kMouseFullLockPxMax = 5000;
+
+// Búfer de interpolación del copiloto (lote 10, docs/05: 60-150 ms). 0 = automático.
+inline constexpr int kNetworkBufferMinMs = 60;
+inline constexpr int kNetworkBufferMaxMs = 150;
 
 struct PlayerSettings {
     SeatOffsetCm seat;
@@ -53,6 +59,11 @@ struct PlayerSettings {
     // Solo presentación: ni reconstruyen el mundo ni van en la grabación.
     bool head_motion = true;
     int volume_pct = 100;
+    // bufer_red_ms (lote 10): el búfer de interpolación del coche remoto, en ms; 0 = automático
+    // («auto», por defecto). Solo lo usa la ventana del copiloto, que lee ajustes.txt al
+    // arrancar y nunca lo escribe: se cambia con el juego cerrado (el host reescribe el archivo
+    // con lo que cargó). Presentación pura: ni reconstruye el mundo ni va en la grabación.
+    int network_buffer_ms = 0;
     bool operator==(const PlayerSettings&) const = default;
 };
 
@@ -64,6 +75,8 @@ struct SettingsWarning {
 inline constexpr std::string_view kSettingsFileName = "ajustes.txt";
 
 PlayerSettings parse_settings(std::string_view text, std::vector<SettingsWarning>& warnings);
+// El valor fijo para Copilot::set_fixed_buffer: «auto» da nullopt y un número n, n / 1000 (s).
+std::optional<double> network_buffer_override(const PlayerSettings& settings);
 // Ajustes de la plataforma que van en la cabecera de la grabación (RecordingHeader::settings):
 // los de la dirección que no son de la simulación (dispositivo, sensibilidad del ratón y
 // sensibilidad del stick), en el mismo formato que ajustes.txt. La ayuda va en la descripción del

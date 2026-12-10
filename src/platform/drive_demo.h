@@ -56,6 +56,8 @@ public:
     void set_pad_pressed(std::uint32_t pressed) { ctx_.pad_pressed = pressed; }
     // Hay un copiloto conectado al host (el del último fotograma): con él hay dos papeles en el PC.
     bool copilot_connected() const { return ctx_.network.copilot; }
+    // El copiloto conectado está en este PC (Host::copilot_local): con él hay dos papeles.
+    bool copilot_local() const { return ctx_.network.copilot_local; }
     // Un mensaje corto del mando asignado (Gamepads::take_assignment_news).
     void show_pad_news(const std::string& text);
     bool paused() const { return ctx_.paused; }
@@ -99,7 +101,7 @@ public:
 
     // El juego hace de host de la red (lote 3): escucha en 127.0.0.1. El juego normal lo llama al
     // arrancar; --golden y --bench-* no.
-    void start_host() { world_.start_host(ctx_); }
+    void start_host(bool open = false) { world_.start_host(ctx_, open); }
     // --bot-copiloto: el copiloto bot de las notas empieza encendido en el modo tramo.
     void set_bot_copilot(bool on) { world_.set_bot_enabled(on); }
 

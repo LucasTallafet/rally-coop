@@ -329,15 +329,20 @@ TEST_CASE("tablet ring: hidden when stowed or active, and the fraction follows t
     CHECK(platform::tablet_ring(state, 5).fraction == 0.0f);
 }
 
-TEST_CASE("tablet ring: the drawn step never runs more than 24 steps past the newest state") {
-    CHECK(platform::tablet_ring_step(1000, 990) == 1000);
-    CHECK(platform::tablet_ring_step(5000, 990) == 1014); // host en pausa: el reloj sigue
+TEST_CASE("tablet ring: the drawn step never runs more than the buffer in use past the newest") {
+    // El adelanto es el búfer en uso (14, 24 o 36 pasos: 60, 100 y 150 ms), no un 24 fijo.
+    CHECK(platform::tablet_ring_step(1000, 990, 24) == 1000);
+    CHECK(platform::tablet_ring_step(5000, 990, 24) == 1014); // host en pausa: el reloj sigue
+    CHECK(platform::tablet_ring_step(5000, 990, 14) == 1004);
+    CHECK(platform::tablet_ring_step(5000, 990, 36) == 1026);
+    CHECK(platform::tablet_ring_step(1020, 990, 14) == 1004); // más viejo que el búfer
+    CHECK(platform::tablet_ring_step(1020, 990, 36) == 1020);
     net::TabletState state;
     state.active = true;
     state.start = 1000;
     state.end = 1200;
     const float paused =
-        platform::tablet_ring(state, platform::tablet_ring_step(9999, 1100)).fraction;
+        platform::tablet_ring(state, platform::tablet_ring_step(9999, 1100, 24)).fraction;
     CHECK(paused == doctest::Approx(124.0f / 200.0f));
 }
 

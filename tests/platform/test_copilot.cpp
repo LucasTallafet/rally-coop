@@ -71,8 +71,8 @@ TEST_CASE("copilot args: --copiloto alone, with an address and with address and 
 TEST_CASE("copilot args: a badly written one gives its error") {
     CopilotArgs args;
     std::string error;
-    for (const char* bad : {"127.0.0.1:abc", "127.0.0.1:0", "127.0.0.1:70000", "127.0.0.1:",
-                            "127.0.0.1:1:2", "localhost", "1.2.3", "300.1.1.1", ":29470"}) {
+    for (const char* bad : {"127.0.0.1:abc", "127.0.0.1:0", "127.0.0.1:70000",
+                            "127.0.0.1:", "127.0.0.1:1:2", "1.2.3", "300.1.1.1", ":29470"}) {
         INFO(bad);
         error.clear();
         CHECK_FALSE(parse({"--copiloto", bad}, args, error));
