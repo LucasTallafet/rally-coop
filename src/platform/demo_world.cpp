@@ -117,8 +117,8 @@ DemoWorld::DemoWorld(DemoContext& ctx, std::string car_path) : ctx_(ctx) {
     ctx.zone_draw = &zone_draw_;
     ctx.stage_scene = &stage_scene_;
     static std::string message; // vive hasta el abort
-    message = "no se puede leer el coche '" + ctx.car_path + "': " +
-              missing_path_message(ctx.car_path, search_start_dir()) +
+    message = "no se puede leer el coche '" + ctx.car_path +
+              "': " + missing_path_message(ctx.car_path, search_start_dir()) +
               " (por defecto se busca data/cars/mid_awd_turbo.car desde la carpeta del exe "
               "hacia arriba; o --car <archivo>)";
     std::string error;
@@ -205,9 +205,8 @@ void DemoWorld::load_settings(DemoContext& ctx) {
 void DemoWorld::save_settings(DemoContext& ctx) {
     std::string error;
     // Con perfiles, lo que fija un perfil no se guarda: Lucas conserva sus ajustes de siempre.
-    const PlayerSettings to_save = ctx.profiles.active()
-                                       ? settings_for_saving(ctx.settings, base_settings_)
-                                       : ctx.settings;
+    const PlayerSettings to_save =
+        ctx.profiles.active() ? settings_for_saving(ctx.settings, base_settings_) : ctx.settings;
     if (!save_settings_file(settings_path_, to_save, InstanceRole::Host, error)) {
         ctx.overlay.set_message(Overlay::Message::Settings,
                                 "ajustes.txt no se ha guardado: " + error, kError,
@@ -468,10 +467,9 @@ bool DemoWorld::apply_profile_index(DemoContext& ctx, int index) {
     PlayState state = play_state(ctx);
     const ProfileApplied applied = apply_profile(profile, state, search_start_dir());
     if (!applied.ok) {
-        const std::string text =
-            profile_label(index, static_cast<int>(run.set.profiles.size()), profile, false,
-                          ctx.mode.config_hidden()) +
-            ": no se aplica: " + applied.error;
+        const std::string text = profile_label(index, static_cast<int>(run.set.profiles.size()),
+                                               profile, false, ctx.mode.config_hidden()) +
+                                 ": no se aplica: " + applied.error;
         ctx.overlay.set_message(Overlay::Message::Settings, text, kError, kSettingsMessageNs);
         TraceLog(LOG_WARNING, "perfiles: %s", text.c_str());
         return false;
@@ -489,8 +487,8 @@ bool DemoWorld::apply_profile_index(DemoContext& ctx, int index) {
     // Una sola reconstrucción por perfil, aunque cambien varias cosas (y una grabación nueva).
     ctx.rebuild = std::max(ctx.rebuild, applied.rebuild);
     run.applied_index = index;
-    run.snapshot = take_snapshot(ctx.settings, ctx.mode, ctx.stage, ctx.car_path,
-                                 notes_.bot_enabled());
+    run.snapshot =
+        take_snapshot(ctx.settings, ctx.mode, ctx.stage, ctx.car_path, notes_.bot_enabled());
     return true;
 }
 
@@ -572,13 +570,12 @@ void DemoWorld::update_profile_indicator(DemoContext& ctx) {
         }
         return;
     }
-    ctx.profiles.modified = ctx.profiles.snapshot != take_snapshot(ctx.settings, ctx.mode,
-                                                                   ctx.stage, ctx.car_path,
-                                                                   notes_.bot_enabled());
-    std::string label =
-        profile_label(ctx.profiles.applied_index,
-                      static_cast<int>(ctx.profiles.set.profiles.size()), *profile,
-                      ctx.profiles.modified, ctx.mode.hide_config);
+    ctx.profiles.modified =
+        ctx.profiles.snapshot !=
+        take_snapshot(ctx.settings, ctx.mode, ctx.stage, ctx.car_path, notes_.bot_enabled());
+    std::string label = profile_label(ctx.profiles.applied_index,
+                                      static_cast<int>(ctx.profiles.set.profiles.size()), *profile,
+                                      ctx.profiles.modified, ctx.mode.hide_config);
     if (label != profile_shown_) {
         ctx.overlay.set_message(Overlay::Message::Profile, label, kStrong);
         profile_shown_ = std::move(label);

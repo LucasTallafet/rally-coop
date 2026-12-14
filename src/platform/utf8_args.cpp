@@ -3,9 +3,10 @@
 // Sin raylib en este archivo: windows.h choca con sus nombres.
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
+// clang-format off
 #include <windows.h>
-
-#include <shellapi.h>
+#include <shellapi.h> // después de windows.h
+// clang-format on
 
 namespace rally::platform {
 

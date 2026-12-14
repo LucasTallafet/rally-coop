@@ -126,17 +126,16 @@ std::string profile_label(int index, int count, const Profile& profile, bool mod
 // El perfil activo y lo que lo acompaña (DemoContext::profiles).
 struct ProfileRun {
     ProfileSet set;
-    int index = 0;         // el perfil elegido con 8 / 9 (avanza aunque no se pueda aplicar)
-    int applied_index = -1; // el último aplicado de verdad (-1: ninguno)
-    PlayerSettings base;   // ajustes.txt tal como se cargó al arrancar
+    int index = 0;            // el perfil elegido con 8 / 9 (avanza aunque no se pueda aplicar)
+    int applied_index = -1;   // el último aplicado de verdad (-1: ninguno)
+    PlayerSettings base;      // ajustes.txt tal como se cargó al arrancar
     ProfileSnapshot snapshot; // el estado justo después de aplicar `applied_index`
-    bool modified = false; // el estado ya no es el del perfil (se recalcula en cada fotograma)
+    bool modified = false;    // el estado ya no es el del perfil (se recalcula en cada fotograma)
     std::int64_t banner_until_ns = 0; // hasta cuándo se ve el aviso grande
     bool active() const { return !set.profiles.empty(); }
     const Profile& selected() const { return set.profiles[static_cast<std::size_t>(index)]; }
     const Profile* applied() const {
-        return applied_index < 0 ? nullptr
-                                 : &set.profiles[static_cast<std::size_t>(applied_index)];
+        return applied_index < 0 ? nullptr : &set.profiles[static_cast<std::size_t>(applied_index)];
     }
 };
 

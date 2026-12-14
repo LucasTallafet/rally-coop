@@ -332,8 +332,7 @@ bool load_profiles(const std::string& folder_arg, const std::string& exe_dir, Pr
     return true;
 }
 
-ProfileApplied apply_profile(const Profile& profile, PlayState& state,
-                             const std::string& exe_dir) {
+ProfileApplied apply_profile(const Profile& profile, PlayState& state, const std::string& exe_dir) {
     std::string error;
     const auto fail = [&error]() {
         ProfileApplied out;
@@ -425,8 +424,7 @@ ProfileApplied apply_profile(const Profile& profile, PlayState& state,
 }
 
 ProfileSnapshot take_snapshot(const PlayerSettings& settings, const WorldMode& mode,
-                              const StageSelection& stage, const std::string& car_path,
-                              bool bot) {
+                              const StageSelection& stage, const std::string& car_path, bool bot) {
     ProfileSnapshot snapshot;
     snapshot.settings = settings_for_saving(PlayerSettings{}, settings); // los seis, sin el resto
     snapshot.kind = mode.kind();
@@ -457,8 +455,7 @@ bool profile_matches(const Profile& profile, const PlayerSettings& settings, con
     if (profile.stage_path && stage.path != profile.resolved_stage) {
         return false;
     }
-    if (profile.irregular && stage.has_irregularity() &&
-        stage.flat == *profile.irregular) {
+    if (profile.irregular && stage.has_irregularity() && stage.flat == *profile.irregular) {
         return false;
     }
     if (profile.road && mode.road_surface != *profile.road) {
@@ -472,8 +469,7 @@ bool profile_matches(const Profile& profile, const PlayerSettings& settings, con
         (profile.suspension && settings.suspension != *profile.suspension) ||
         (profile.sequential && settings.sequential != *profile.sequential) ||
         (profile.steer_assist && settings.steer_assist != *profile.steer_assist) ||
-        (profile.sensitivity_pct &&
-         settings.steer_sensitivity_pct != *profile.sensitivity_pct)) {
+        (profile.sensitivity_pct && settings.steer_sensitivity_pct != *profile.sensitivity_pct)) {
         return false;
     }
     return !profile.bot || bot == *profile.bot;
@@ -553,7 +549,8 @@ bool append_profile_row(const std::string& csv_path, const RecordingTag& tag,
     }
     content += profile_csv_row(tag, recording_name);
     std::filesystem::create_directories(utf8_path(csv_path).parent_path(), ec);
-    // Atómica: si la escritura falla a medias, el archivo queda como estaba (Lucas lo abre con Excel).
+    // Atómica: si la escritura falla a medias, el archivo queda como estaba (Lucas lo abre con
+    // Excel).
     return io::write_file_atomic(utf8_path(csv_path), content, error);
 }
 

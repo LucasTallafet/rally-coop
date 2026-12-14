@@ -19,7 +19,8 @@ constexpr KeyBinding kRows[] = {
      KeyBlock::General,
      75,
      "Perfil de prueba: anterior / siguiente",
-     "únicamente con rally.exe --perfiles <carpeta> (la carpeta se busca como --tramo): pasa al perfil "
+     "únicamente con rally.exe --perfiles <carpeta> (la carpeta se busca como --tramo): pasa al "
+     "perfil "
      "anterior o al siguiente, en bucle, y aplica todo lo que fija: ajustes, mundo, coche y "
      "tramo, con una sola reconstrucción y una sola grabación; con el coche parado o en "
      "pausa; unos segundos en grande el nombre y qué mirar, y después el nombre fijo, con «*» si "

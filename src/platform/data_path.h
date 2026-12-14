@@ -6,9 +6,9 @@
 // Rutas de los datos del repositorio, sin raylib (para probarlas sin ventana).
 namespace rally::platform {
 
-// Ruta de una cadena UTF-8. OJO: GetApplicationDirectory de raylib y argv de main llegan en la página
-// de códigos ANSI, no en UTF-8: la plataforma usa platform/utf8_args para la carpeta del exe y los
-// argumentos que son rutas.
+// Ruta de una cadena UTF-8. OJO: GetApplicationDirectory de raylib y argv de main llegan en la
+// página de códigos ANSI, no en UTF-8: la plataforma usa platform/utf8_args para la carpeta del exe
+// y los argumentos que son rutas.
 inline std::filesystem::path utf8_path(const std::string& text) {
     return std::filesystem::path(std::u8string(text.begin(), text.end()));
 }

@@ -75,8 +75,8 @@ struct Tree {
 
     fs::path profiles() const { return root / "mensajes" / "lote-10" / "perfiles"; }
     void write_profile(const std::string& car_text, const std::string& stage_text) const {
-        write(profiles() / "01-a.txt", "nombre = a\ncoche = " + car_text +
-                                           "\nmundo = tramo\ntramo = " + stage_text + "\n");
+        write(profiles() / "01-a.txt",
+              "nombre = a\ncoche = " + car_text + "\nmundo = tramo\ntramo = " + stage_text + "\n");
     }
 };
 

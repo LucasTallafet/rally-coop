@@ -198,7 +198,8 @@ TEST_CASE(
     CHECK(rally::platform::layers_overdraw(Layer::Help, Layer::ActionRing));
     CHECK(rally::platform::layers_overdraw(Layer::ActionRing, Layer::Help));
     for (int l = 0; l < kLayerCount; ++l) {
-        if (Layer(l) != Layer::Help && Layer(l) != Layer::ActionRing && Layer(l) != Layer::Profile) {
+        if (Layer(l) != Layer::Help && Layer(l) != Layer::ActionRing &&
+            Layer(l) != Layer::Profile) {
             CHECK_FALSE(rally::platform::layers_may_overlap(Layer::ActionRing, Layer(l)));
         }
     }
@@ -262,7 +263,8 @@ TEST_CASE("screen_layout: the copilot screen at 640x360 and 1920x1080 has no ove
             CHECK(layer_content_width(layer, layout) <= content.w);
             for (int b = a + 1; b < kLayerCount; ++b) {
                 const Layer other = static_cast<Layer>(b);
-                if (other == Layer::Graphs || other == Layer::ActionRing || other == Layer::Profile) {
+                if (other == Layer::Graphs || other == Layer::ActionRing ||
+                    other == Layer::Profile) {
                     continue;
                 }
                 INFO("frente a ", std::string(layer_name(other)));

@@ -104,8 +104,9 @@ private:
     DemoContext& ctx_;
     std::string car_text_;      // va a la cabecera de las grabaciones
     std::string settings_path_; // UTF-8
-    PlayerSettings base_settings_; // ajustes.txt tal como se cargó (lo que un perfil no pisa al guardar)
-    std::string profile_shown_;    // el indicador fijo que se ve del perfil
+    PlayerSettings
+        base_settings_; // ajustes.txt tal como se cargó (lo que un perfil no pisa al guardar)
+    std::string profile_shown_; // el indicador fijo que se ve del perfil
     ZoneDraw zone_draw_;
     StageScene stage_scene_;   // el tramo dibujado (modo tramo)
     StageEvents stage_events_; // contadores de la pasada vistos, para los mensajes

@@ -25,8 +25,8 @@
 #include <cstring>
 #include <optional>
 #include <string>
-#include <vector>
 #include <system_error>
+#include <vector>
 
 // Piden la gráfica dedicada en PCs con dos gráficas (AMD PowerXpress y NVIDIA Optimus).
 // Sin ellas, OpenGL puede elegir la integrada aunque el monitor esté en la dedicada.

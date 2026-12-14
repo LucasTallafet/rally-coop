@@ -44,8 +44,8 @@ PlayState default_state() {
     REQUIRE_FALSE(state.car_path.empty());
     std::string error;
     REQUIRE(rally::io::read_file(state.car_path, state.car_text, error));
-    state.car = rally::sim::load_car_or_abort(state.car_text, state.car_path,
-                                              rally::sim::CarKeys::Full);
+    state.car =
+        rally::sim::load_car_or_abort(state.car_text, state.car_path, rally::sim::CarKeys::Full);
     return state;
 }
 
@@ -120,10 +120,11 @@ PlayState by_keys(const Profile& p) {
     if (p.steer_assist && s.settings.steer_assist != *p.steer_assist) {
         toggle_steer_assist(s.settings); // F6
     }
-    for (int i = 0; p.sensitivity_pct && s.settings.steer_sensitivity_pct != *p.sensitivity_pct &&
-                    i < 20;
+    for (int i = 0;
+         p.sensitivity_pct && s.settings.steer_sensitivity_pct != *p.sensitivity_pct && i < 20;
          ++i) {
-        step_sensitivity(s.settings, *p.sensitivity_pct < s.settings.steer_sensitivity_pct ? -1 : 1);
+        step_sensitivity(s.settings,
+                         *p.sensitivity_pct < s.settings.steer_sensitivity_pct ? -1 : 1);
     }
     if (p.bot) {
         s.bot = *p.bot; // F
@@ -149,8 +150,9 @@ TEST_CASE("profiles: the reader accepts the 15 profiles of the test and sorts th
     CHECK(set.profiles.back().file.substr(0, 3) == "15-");
 }
 
-TEST_CASE("profiles: the reader rejects with file and line an unknown key, a value out of range and "
-          "a file without nombre") {
+TEST_CASE(
+    "profiles: the reader rejects with file and line an unknown key, a value out of range and "
+    "a file without nombre") {
     Profile p;
     std::string error;
     CHECK_FALSE(parse_profile("nombre = a\n# nada\nvelocidad = 3\n", "x.txt", p, error));
@@ -188,7 +190,8 @@ TEST_CASE("profiles: a folder with a profile whose car does not exist loads the 
     fs::remove_all(dir);
     fs::create_directories(dir);
     {
-        std::ofstream(dir / "01-bueno.txt") << "nombre = bueno\ncoche = data/cars/mid_awd_turbo.car\n";
+        std::ofstream(dir / "01-bueno.txt")
+            << "nombre = bueno\ncoche = data/cars/mid_awd_turbo.car\n";
         std::ofstream(dir / "02-roto.txt") << "nombre = roto\ncoche = data/cars/no-existe.car\n";
         std::ofstream(dir / "LEEME.md") << "nada\n";
     }
@@ -342,7 +345,8 @@ TEST_CASE("profiles: the two keys need the car stopped or the game paused") {
 TEST_CASE("profiles: perfiles.csv has one row per written recording with the right profile and "
           "the modified mark") {
     namespace fs = std::filesystem;
-    const fs::path dir = fs::temp_directory_path() / ("rally-perfiles-csv-" + std::to_string(_getpid()));
+    const fs::path dir =
+        fs::temp_directory_path() / ("rally-perfiles-csv-" + std::to_string(_getpid()));
     fs::remove_all(dir);
     const std::u8string csv8 = (dir / "grabaciones" / "perfiles.csv").u8string();
     const std::string csv(csv8.begin(), csv8.end());
@@ -387,13 +391,12 @@ TEST_CASE("profiles: perfiles.csv has one row per written recording with the rig
     std::string text;
     REQUIRE(rally::io::read_file(csv, text, error));
     fs::remove_all(dir);
-    const std::string expected =
-        "fecha,grabacion,archivo_perfil,nombre,modificado\n"
-        "2026-12-14 18:30:05,20261214-183005.rrec," +
-        set.profiles[0].file + "," + set.profiles[0].name +
-        ",no\n"
-        "2026-12-14 18:30:05,20261214-183100.rrec," +
-        set.profiles[7].file + ",\"con, coma y \"\"comillas\"\"\",si\n";
+    const std::string expected = "fecha,grabacion,archivo_perfil,nombre,modificado\n"
+                                 "2026-12-14 18:30:05,20261214-183005.rrec," +
+                                 set.profiles[0].file + "," + set.profiles[0].name +
+                                 ",no\n"
+                                 "2026-12-14 18:30:05,20261214-183100.rrec," +
+                                 set.profiles[7].file + ",\"con, coma y \"\"comillas\"\"\",si\n";
     CHECK(text == expected);
 }
 

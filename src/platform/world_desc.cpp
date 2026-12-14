@@ -14,12 +14,12 @@ sim::WorldDesc describe_world(const WorldMode& mode, const StageSelection& stage
     } else if (mode.zone) {
         // A ciegas, cada prueba sale en la pista ciega; si no, al principio de la recta.
         // Y: al principio de la recta o en la salida de la carretera de prueba.
-        desc = mode.blind
-                   ? sim::zone_world(mode.blind_trial_surface, car, sim::ZoneStart::BlindTrack)
-                   : sim::zone_world(mode.blind_surface, car,
-                                     mode.road_start ? sim::ZoneStart::Road
-                                                     : sim::ZoneStart::Straight,
-                                     mode.road_surface);
+        desc =
+            mode.blind
+                ? sim::zone_world(mode.blind_trial_surface, car, sim::ZoneStart::BlindTrack)
+                : sim::zone_world(mode.blind_surface, car,
+                                  mode.road_start ? sim::ZoneStart::Road : sim::ZoneStart::Straight,
+                                  mode.road_surface);
     } else {
         desc = sim::demo_arena(mode.far_from_origin ? kFarOffset : 0.0, car);
     }
