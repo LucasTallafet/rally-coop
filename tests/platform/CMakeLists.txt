@@ -38,6 +38,8 @@ rally_add_test_executable(rally_tests_platform
     test_note_panel.cpp
     test_pad_controls.cpp
     test_pad_roles.cpp
+    test_profile_paths.cpp
+    test_profiles.cpp
     test_panel_geometry.cpp
     test_perf_stats.cpp
     test_player_settings.cpp

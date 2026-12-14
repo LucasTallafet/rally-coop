@@ -1,0 +1,14 @@
+# Prueba del lote 10 (consultor, 2026-12-14)
+nombre = turbo-normal
+mirar = Sal de la horquilla de R 17 (km 1,26) en 2ª: ¿empuja? Turbo en 2ª desde 37 km/h.
+coche = data/cars/mid_awd_turbo.car
+mundo = tramo
+tramo = data/stages/sierra.stage
+irregularidad = si
+abs = no
+control_traccion = bajo
+suspension = media
+caja = secuencial
+ayuda_direccion = si
+sensibilidad = 60
+bot_copiloto = no

@@ -1,0 +1,14 @@
+# Prueba del lote 10 (consultor, 2026-12-14)
+nombre = turbo-umbral3000
+mirar = La misma salida en 2ª, con el turbo desde 32 km/h. Compara con el 03.
+coche = data/cars/mid_awd_turbo_umbral3000.car
+mundo = tramo
+tramo = data/stages/sierra.stage
+irregularidad = si
+abs = no
+control_traccion = bajo
+suspension = media
+caja = secuencial
+ayuda_direccion = si
+sensibilidad = 60
+bot_copiloto = no

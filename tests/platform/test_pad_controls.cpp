@@ -267,7 +267,7 @@ TEST_CASE("controls: exactly the 16 rebuilding actions need the car stopped") {
     for (const KeyBinding& b : key_table()) {
         rows += b.needs_stop ? 1 : 0;
     }
-    CHECK(rows == 16); // ninguna más: 4/5, F7, F9, F4, H y la depuración se quedan libres
+    CHECK(rows == 17); // ninguna más (con 8 / 9, los perfiles): 4/5, F7, F9, F4, H y la depuración se quedan libres
     CHECK_FALSE(action_needs_stop(action(WorldAction::SensitivityDown)));
     CHECK_FALSE(action_needs_stop(action(WorldAction::SteerDevice)));
     CHECK_FALSE(action_needs_stop(action(CameraAction::HeadMotion)));
@@ -282,7 +282,7 @@ TEST_CASE("controls: exactly the 16 rebuilding actions need the car stopped") {
          at = doc.find("solo con el coche parado", at + 1)) {
         ++count;
     }
-    CHECK(count == 16);
+    CHECK(count == 17);
 }
 
 TEST_CASE("controls: F10 is the monitor and 30 fps key and F is free in the game") {

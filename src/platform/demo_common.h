@@ -27,6 +27,8 @@ inline constexpr Color kDebugBackground{20, 22, 26, 107};
 // Duración de los mensajes que no son errores persistentes.
 inline constexpr std::int64_t kShortMessageNs = 5'000'000'000;
 inline constexpr std::int64_t kSettingsMessageNs = 10'000'000'000;
+// El aviso grande al cambiar de perfil de prueba (valor de partida; lo juzga Lucas).
+inline constexpr std::int64_t kProfileBannerNs = 6'000'000'000;
 
 inline std::int64_t now_ns() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(

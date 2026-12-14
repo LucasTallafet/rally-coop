@@ -94,6 +94,10 @@ std::string_view suspension_name(sim::SuspensionSetting suspension);
 // Línea de F3: «ayudas: dirección sí, ABS sí, control alto, suspensión blanda».
 std::string aids_summary(const PlayerSettings& settings);
 
+// Quita los espacios, tabuladores y '\r' de los extremos (lo que usa ajustes.txt; los perfiles de
+// prueba lo reutilizan).
+std::string_view trim_text(std::string_view s);
+
 // Teclas 4 / 5: la sensibilidad un paso (10 %) por debajo (dir < 0) o por encima (dir > 0), en
 // múltiplos de 10 (desde 75, + da 80 y - da 70), con tope en 50 y en 150.
 int next_sensitivity_pct(int sensitivity_pct, int dir);

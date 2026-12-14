@@ -1,0 +1,14 @@
+# Prueba del lote 10 (consultor, 2026-12-14)
+nombre = sierra-irregularidad
+mirar = Conduce un rato sierra: ¿la irregularidad marea o se nota peor que en el lote 9?
+coche = data/cars/mid_awd_turbo.car
+mundo = tramo
+tramo = data/stages/sierra.stage
+irregularidad = si
+abs = no
+control_traccion = bajo
+suspension = media
+caja = secuencial
+ayuda_direccion = si
+sensibilidad = 60
+bot_copiloto = no

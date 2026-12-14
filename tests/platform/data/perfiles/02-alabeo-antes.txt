@@ -1,0 +1,13 @@
+# Prueba del lote 10 (consultor, 2026-12-14)
+nombre = alabeo-antes
+mirar = Las mismas curvas con el alabeo de antes. Compara con el 01: cuál se siente mejor y cuál avisa antes.
+coche = data/cars/mid_awd_turbo_alabeo_antes.car
+mundo = zona
+carretera = asfalto
+salida = carretera
+abs = no
+control_traccion = bajo
+suspension = media
+caja = secuencial
+ayuda_direccion = si
+sensibilidad = 60

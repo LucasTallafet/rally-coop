@@ -17,6 +17,7 @@
 #include "platform/mouse_steer.h"
 #include "platform/net_debug_text.h"
 #include "platform/perf_counter.h"
+#include "platform/profile_banner.h"
 #include "platform/recording_session.h"
 #include "platform/screen_layout.h"
 #include "platform/stage_hud.h"
@@ -139,6 +140,38 @@ void DemoScreen::draw_2d(DemoContext& ctx, const DemoFrame& frame) {
     }
     // El anillo, siempre y el último: encima de la ayuda si está abierta.
     draw_action_ring(ctx, frame);
+    draw_profile_banner(ctx);
+}
+
+void DemoScreen::draw_profile_banner(DemoContext& ctx) {
+    // Al cambiar de perfil de prueba, unos segundos en grande: el nombre y qué mirar, partido por
+    // palabras (nunca cortado). A ciegas no se ve (el nombre dice la superficie y el coche); con
+    // --hide-config, solo el número.
+    ProfileRun& run = ctx.profiles;
+    if (!run.active() || ctx.mode.blind || ctx.golden != nullptr ||
+        now_ns() >= run.banner_until_ns) {
+        return;
+    }
+    const Profile& profile = run.selected();
+    const int count = static_cast<int>(run.set.profiles.size());
+    ctx.overlay.panel(Layer::Profile, kPanelBackground);
+    const UiMetrics& m = ctx.overlay.metrics();
+    const UiRect& r = ctx.overlay.rect(Layer::Profile);
+    const int x = ctx.overlay.content_x(Layer::Profile);
+    int y = ctx.overlay.content_y(Layer::Profile);
+    const int width = r.w - 2 * m.padding;
+    const std::string title =
+        profile_label(run.index, count, profile, false, ctx.mode.config_hidden());
+    ctx.overlay.text(Layer::Profile, x, y, title, kStrong, true);
+    y += m.big_line;
+    if (ctx.mode.config_hidden()) {
+        return;
+    }
+    for (const std::string& line :
+         wrap_text(profile.look, m.big_font, width, kProfileBannerLines - 1)) {
+        ctx.overlay.text(Layer::Profile, x, y, line, kText, true);
+        y += m.big_line;
+    }
 }
 
 void DemoScreen::draw_action_ring(DemoContext& ctx, const DemoFrame& frame) {

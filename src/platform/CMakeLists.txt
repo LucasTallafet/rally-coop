@@ -47,6 +47,11 @@ add_library(rally_loop STATIC
     demo_screen_keys.cpp
     demo_world_keys.cpp
     demo_zone_modes_keys.cpp
+    demo_profile_keys.cpp
+    key_effects.cpp
+    profile.cpp
+    profile_banner.cpp
+    world_desc.cpp
     drive_keys.cpp
     fixed_step_clock.cpp
     forest_layout.cpp
@@ -101,6 +106,7 @@ target_link_libraries(rally_loop PRIVATE rally_sim rally_game rally_io rally_war
 # mandos (platform/gamepad).
 add_library(rally_platform STATIC
     audio_output.cpp
+    utf8_args.cpp
     cockpit_draw.cpp
     near_grid.cpp
     stage_draw.cpp
@@ -143,5 +149,5 @@ add_library(rally_platform STATIC
 target_include_directories(rally_platform PUBLIC ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(rally_platform
     PUBLIC raylib rally_loop rally_io rally_game rally_sim rally_net
-    PRIVATE rally_warnings SDL3::SDL3 user32 winmm
+    PRIVATE rally_warnings SDL3::SDL3 user32 winmm shell32
 )

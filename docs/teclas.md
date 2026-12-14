@@ -85,6 +85,7 @@ El test `keys: docs/teclas.md matches the generated table` comprueba que coincid
 | F8 | Configuración siguiente: mid_awd_turbo, front_awd_turbo_5cyl, front_rwd_na y front_awd_turbo_groupa, por turnos, de la carpeta del coche; reconstruye el mundo; a ciegas o con --hide-config, la pantalla no dice cuál; solo con el coche parado (menos de 2 km/h) o en pausa |
 | Retroceso | Reiniciar el mundo: cierra la grabación y empieza otra; solo con el coche parado (menos de 2 km/h) o en pausa |
 | K | Zona de pruebas / tramo / recinto: recorre los tres; el tramo es data/stages/lazadas_irregular.stage (o lazadas.stage si no está) o el de --tramo; el recinto es el de la fase 1; reconstruye el mundo y empieza otra grabación; solo con el coche parado (menos de 2 km/h) o en pausa |
+| 8/9 | Perfil de prueba: anterior / siguiente: únicamente con rally.exe --perfiles <carpeta> (la carpeta se busca como --tramo): pasa al perfil anterior o al siguiente, en bucle, y aplica todo lo que fija: ajustes, mundo, coche y tramo, con una sola reconstrucción y una sola grabación; con el coche parado o en pausa; unos segundos en grande el nombre y qué mirar, y después el nombre fijo, con «*» si se ha cambiado algo a mano; cada grabación queda apuntada en grabaciones/perfiles.csv; lo que fija un perfil no se guarda en ajustes.txt; solo con el coche parado (menos de 2 km/h) o en pausa |
 | F11 o Alt+Intro | Pantalla completa sin bordes |
 | Esc | Salir |
 
