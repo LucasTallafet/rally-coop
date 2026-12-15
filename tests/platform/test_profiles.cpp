@@ -402,12 +402,16 @@ TEST_CASE("profiles: perfiles.csv has one row per written recording with the rig
 
 TEST_CASE("profiles: ajustes.txt keeps the base values of the six keys a profile sets") {
     const ProfileSet set = load_all();
-    PlayerSettings base; // los de Lucas al arrancar
-    base.sequential = true;
-    base.traction = rally::sim::TractionControl::Low;
-    base.steer_sensitivity_pct = 60;
-    base.steer_assist = true;
-    base.abs = false;
+    // Los del arranque, distintos de lo que fijan los perfiles en los seis campos (los perfiles:
+    // secuencial, control bajo o no/alto, suspensión media, sin ABS, sensibilidad 60), para que
+    // el test mida que se guarda la base y no lo del perfil.
+    PlayerSettings base;
+    base.sequential = false;
+    base.traction = rally::sim::TractionControl::High;
+    base.suspension = rally::sim::SuspensionSetting::Hard;
+    base.steer_sensitivity_pct = 80;
+    base.steer_assist = false;
+    base.abs = true;
     PlayState state = default_state();
     state.settings = base;
     for (std::size_t step = 0; step <= set.profiles.size(); ++step) {
