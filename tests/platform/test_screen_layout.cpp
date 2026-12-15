@@ -183,6 +183,19 @@ TEST_CASE("screen_layout: every help row has its section title above it in the s
                 columns[{cell.page, cell.column}].push_back(cell);
             }
             CHECK_FALSE(columns.empty());
+            // Una sección que cabe en una columna va entera en una sola (no se parte).
+            std::map<int, std::set<std::pair<int, int>>> sections;
+            std::map<int, int> sizes;
+            for (const rally::platform::HelpCell& cell : grid.cells) {
+                sections[static_cast<int>(cell.block)].insert({cell.page, cell.column});
+                sizes[static_cast<int>(cell.block)] += cell.binding >= 0 ? 1 : 0;
+            }
+            for (const auto& [block, places] : sections) {
+                if (sizes[block] + 1 <= help.h / layout.m.line - 1) {
+                    INFO("sección ", block);
+                    CHECK(places.size() == 1);
+                }
+            }
             for (auto& [where, cells] : columns) {
                 std::sort(cells.begin(), cells.end(),
                           [](const auto& a, const auto& b) { return a.row < b.row; });
