@@ -6,7 +6,9 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstdlib>
+#include <map>
 #include <set>
 #include <string>
 #include <tuple>
@@ -161,6 +163,49 @@ TEST_CASE("screen_layout: every help page fits its rectangle and each key shows 
             }
             CHECK(grid.text_x + rally::platform::text_width(b.text, layout.m.font) <=
                   grid.column_width);
+        }
+    }
+}
+
+TEST_CASE("screen_layout: every help row has its section title above it in the same column") {
+    for (const Resolution res : kResolutions) {
+        const ScreenLayout layout = layout_screen(res.width, res.height);
+        const UiRect help = inner(layout.rect(Layer::Help), layout.m.padding);
+        for (const rally::platform::ScreenKind kind :
+             {rally::platform::ScreenKind::Game, rally::platform::ScreenKind::Copilot}) {
+            INFO(res.width, "×", res.height, " kind ", static_cast<int>(kind));
+            const rally::platform::HelpGrid grid = rally::platform::help_grid(
+                rally::platform::help_table(kind), layout.m, help.h / layout.m.line, help.w);
+            // Por columna (página, columna), las celdas en orden de fila: la primera es un título
+            // y cada entrada tiene debajo del título de su bloque, sin saltos de fila.
+            std::map<std::pair<int, int>, std::vector<rally::platform::HelpCell>> columns;
+            for (const rally::platform::HelpCell& cell : grid.cells) {
+                columns[{cell.page, cell.column}].push_back(cell);
+            }
+            CHECK_FALSE(columns.empty());
+            for (auto& [where, cells] : columns) {
+                std::sort(cells.begin(), cells.end(),
+                          [](const auto& a, const auto& b) { return a.row < b.row; });
+                INFO("página ", where.first, " columna ", where.second);
+                REQUIRE_FALSE(cells.empty());
+                CHECK(cells[0].row == 1);
+                CHECK(cells[0].binding < 0);
+                for (std::size_t i = 1; i < cells.size(); ++i) {
+                    CHECK(cells[i].row == cells[i - 1].row + 1);
+                    if (cells[i].binding >= 0) {
+                        // El título que manda es el último que hay por encima: el de su bloque.
+                        std::size_t t = i;
+                        while (cells[t].binding >= 0) {
+                            --t;
+                        }
+                        CHECK(cells[t].block == cells[i].block);
+                    }
+                    // Un título nunca queda solo al final de su columna.
+                    if (cells[i].binding < 0) {
+                        CHECK(i + 1 < cells.size());
+                    }
+                }
+            }
         }
     }
 }

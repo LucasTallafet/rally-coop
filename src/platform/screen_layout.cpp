@@ -405,29 +405,38 @@ HelpGrid help_grid(std::span<const KeyBinding> table, const UiMetrics& m, int ma
     if (max_rows < 3) {
         return grid;
     }
+    // Una sección (encabezado y entradas) se mueve entera a la columna siguiente si no cabe en lo
+    // que queda de la actual y cabe entera en una columna; solo se parte si es más alta que una
+    // columna, y entonces cada columna que la continúa repite su encabezado.
+    const int capacity = max_rows - 1; // filas por columna, sin la del título
     int column = 0;
     int row = 1;
     for (int block = 0; block < kKeyBlockCount; ++block) {
-        bool header = false;
+        int count = 0;
+        for (const KeyBinding& b : table) {
+            count += static_cast<int>(b.block) == block ? 1 : 0;
+        }
+        if (count == 0) {
+            continue;
+        }
+        const bool fits_whole = count + 1 <= capacity;
+        if (row > 1 && (fits_whole ? row + count + 1 > max_rows : row + 2 > max_rows)) {
+            ++column;
+            row = 1;
+        }
+        const KeyBlock kind = static_cast<KeyBlock>(block);
+        grid.cells.push_back({0, column, row++, kind, -1});
         for (std::size_t i = 0; i < table.size(); ++i) {
             const KeyBinding& b = table[i];
             if (static_cast<int>(b.block) != block) {
                 continue;
             }
-            if (!header) {
-                // Un encabezado necesita debajo al menos una entrada en la misma columna.
-                if (row + 2 > max_rows) {
-                    ++column;
-                    row = 1;
-                }
-                grid.cells.push_back({0, column, row++, b.block, -1});
-                header = true;
-            }
             if (row >= max_rows) {
                 ++column;
                 row = 1;
+                grid.cells.push_back({0, column, row++, kind, -1});
             }
-            grid.cells.push_back({0, column, row++, b.block, static_cast<int>(i)});
+            grid.cells.push_back({0, column, row++, kind, static_cast<int>(i)});
             grid.rows = std::max(grid.rows, row);
         }
     }

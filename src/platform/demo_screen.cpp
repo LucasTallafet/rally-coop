@@ -5,6 +5,7 @@
 #include "platform/debug_lines.h"
 #include "platform/debug_panel.h"
 #include "platform/demo_common.h"
+#include "platform/demo_profile_keys.h"
 #include "platform/demo_screen_keys.h"
 #include "platform/fixed_step_clock.h"
 #include "platform/forest_layout.h"
@@ -310,7 +311,10 @@ void DemoScreen::draw_help(DemoContext& ctx, PadFamily family, const char* type)
             continue;
         }
         const KeyBinding& b = table[static_cast<std::size_t>(cell.binding)];
-        const Color color = (b.contexts & context) != 0 ? kText : kUnavailable;
+        // Las teclas de perfil (8 / 9) valen solo con --perfiles: sin ellos, en gris.
+        const bool applies =
+            (b.contexts & context) != 0 && (b.table != &kProfileKeys || ctx.profiles.active());
+        const Color color = applies ? kText : kUnavailable;
         ctx.overlay.text(Layer::Help, x, y, binding_label_short(b, family, type), color);
         ctx.overlay.text(Layer::Help, x + grid.text_x, y, b.text, color);
     }
