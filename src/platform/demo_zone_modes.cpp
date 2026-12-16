@@ -4,6 +4,7 @@
 #include "platform/demo_common.h"
 #include "platform/demo_world.h"
 #include "platform/demo_zone_modes_keys.h"
+#include "platform/key_effects.h"
 #include "platform/keys_raylib.h"
 
 #include <algorithm>
@@ -15,35 +16,17 @@ using namespace demo;
 
 bool DemoZoneModes::advance(DemoContext& ctx) {
     WorldMode& mode = ctx.mode;
-    const WorldKind current = mode.kind();
     StageFile file;
-    if (cycle_world_kind(current, true) == WorldKind::Stage) {
-        if (ctx.stage.path.empty()) {
-            // El de por defecto: lazadas_irregular si existe (lote 7: para comparar con la tecla
-            // U), y si no, lazadas. `--tramo` manda: ya trae su ruta.
-            file.path = find_data_file("data/stages/lazadas_irregular.stage");
-            if (file.path.empty()) {
-                file.path = find_data_file("data/stages/lazadas.stage");
-            }
-        } else {
-            file.path = ctx.stage.path;
-        }
-        std::string bytes;
-        if (!file.path.empty()) {
-            if (io::read_file(file.path, bytes, file.error)) {
-                file.text = std::move(bytes);
-            }
-        }
+    if (cycle_world_kind(mode.kind(), true) == WorldKind::Stage) {
+        file = load_stage_file(ctx.stage.path, search_start_dir());
     }
-    const WorldStep step = step_world_kind(current, ctx.stage, file);
+    const WorldStep step = advance_world_kind(mode, ctx.stage, file);
     if (!step.message.empty()) {
         ctx.overlay.set_message(Overlay::Message::Stage, step.message, kError, kSettingsMessageNs);
     }
     if (!step.changed) {
         return false;
     }
-    mode.set_kind(step.kind);
-    mode.blind = mode.blind && !step.clear_blind;
     ctx.view = 0;
     ctx.rebuild = Rebuild::Describe;
     return true;
@@ -88,9 +71,7 @@ void DemoZoneModes::handle_keys(DemoContext& ctx, FramePacer& /*pacer*/, PerfCou
         ctx.rebuild = Rebuild::Describe;
     }
     if (action_pressed(action(ZoneModeAction::RoadSurface), context)) {
-        mode.road_surface = mode.road_surface == sim::Surface::Gravel ? sim::Surface::Asphalt
-                                                                      : sim::Surface::Gravel;
-        mode.road_start = true;
+        toggle_road_surface(mode);
         ctx.rebuild = Rebuild::Describe;
         ctx.overlay.set_message(Overlay::Message::Car,
                                 std::string("U: carretera de ") +
@@ -98,7 +79,7 @@ void DemoZoneModes::handle_keys(DemoContext& ctx, FramePacer& /*pacer*/, PerfCou
                                 kText, kShortMessageNs);
     }
     if (action_pressed(action(ZoneModeAction::ZoneStart), context)) {
-        mode.road_start = !mode.road_start;
+        toggle_zone_start(mode);
         ctx.rebuild = Rebuild::Describe;
         ctx.overlay.set_message(Overlay::Message::Car,
                                 mode.road_start ? "Y: salida en la carretera de prueba"

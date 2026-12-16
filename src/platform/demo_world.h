@@ -30,6 +30,9 @@ std::string find_data_file(const std::string& relative);
 // actual o ruta absoluta); si no, buscado desde la carpeta del exe hacia arriba; si tampoco, tal
 // cual (el error dice lo que se escribió).
 std::string resolve_data_arg(const std::string& arg);
+// La carpeta del exe en UTF-8 desde la que se buscan los datos (la de GetApplicationDirectory, que
+// llega en ANSI, no sirve para rutas con tildes).
+std::string search_start_dir();
 
 // Mundo y grabación de la demo: la descripción según el modo (zona o recinto), la construcción y
 // el reinicio (cada mundo nuevo cierra la grabación de la partida y empieza otra,
@@ -66,6 +69,11 @@ public:
     // --bot-copiloto: el copiloto bot de las notas empieza encendido (la tecla F lo cambia).
     void set_bot_enabled(bool enabled) { notes_.set_bot_enabled(enabled); }
 
+    // --perfiles <carpeta> (lote 10): carga los perfiles, aplica el primero y deja las teclas 8 y
+    // 9 para recorrerlos. Si la carpeta no vale, lo dice (con las dos carpetas) y el juego sigue
+    // sin perfiles.
+    void start_profiles(DemoContext& ctx, const std::string& folder_arg);
+
     void handle_keys(DemoContext& ctx, FramePacer& pacer, PerfCounter& perf) override;
     void after_steps(DemoContext& ctx, Gamepads& pads, float frame_impact,
                      std::int64_t frame_ns) override;
@@ -80,6 +88,13 @@ private:
     void save_settings(DemoContext& ctx);
     void read_poses(DemoContext& ctx);
     void handle_aid_keys(DemoContext& ctx, std::uint8_t context);
+    void handle_profile_keys(DemoContext& ctx, std::uint8_t context);
+    // Aplica el perfil `index` (todo o nada) y pide una sola reconstrucción; false con el error
+    // en pantalla.
+    bool apply_profile_index(DemoContext& ctx, int index);
+    PlayState play_state(const DemoContext& ctx) const;
+    RecordingTag profile_tag(const DemoContext& ctx) const;
+    void update_profile_indicator(DemoContext& ctx);
     void show_tablet_order(DemoContext& ctx, const TabletApplied& applied);
     void prepare_stage(DemoContext& ctx);
     void publish_world(DemoContext& ctx);
@@ -89,6 +104,9 @@ private:
     DemoContext& ctx_;
     std::string car_text_;      // va a la cabecera de las grabaciones
     std::string settings_path_; // UTF-8
+    PlayerSettings
+        base_settings_; // ajustes.txt tal como se cargó (lo que un perfil no pisa al guardar)
+    std::string profile_shown_; // el indicador fijo que se ve del perfil
     ZoneDraw zone_draw_;
     StageScene stage_scene_;   // el tramo dibujado (modo tramo)
     StageEvents stage_events_; // contadores de la pasada vistos, para los mensajes

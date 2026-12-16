@@ -11,9 +11,12 @@
 #include "platform/keys.h"
 #include "platform/pad_roles.h"
 #include "platform/perf_counter.h"
+#include "platform/utf8_args.h"
 #include "platform/window.h"
 #include "sim/check.h"
 #include "sim/jolt_runtime.h"
+
+#include <raylib.h>
 
 #include <algorithm>
 #include <charconv>
@@ -23,6 +26,7 @@
 #include <optional>
 #include <string>
 #include <system_error>
+#include <vector>
 
 // Piden la gráfica dedicada en PCs con dos gráficas (AMD PowerXpress y NVIDIA Optimus).
 // Sin ellas, OpenGL puede elegir la integrada aunque el monitor esté en la dedicada.
@@ -83,17 +87,29 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "--golden: %s\n", error.c_str());
         return 2;
     }
-    // --car <archivo> antes de crear la demo; por defecto, el coche del repositorio.
+    // Los argumentos que son rutas, en UTF-8 (argv llega en la página de códigos ANSI).
+    const std::vector<std::string> utf8_args = rally::platform::command_line_utf8();
+    const auto arg = [&](int index) -> std::string {
+        return utf8_args.size() == static_cast<std::size_t>(argc)
+                   ? utf8_args[static_cast<std::size_t>(index)]
+                   : std::string(argv[index]);
+    };
+    // --car <archivo> antes de crear la demo, resuelto como --tramo (tal cual si existe, y si no
+    // desde la carpeta del exe hacia arriba); por defecto, el coche del repositorio.
     std::string car_path;
+    std::string profiles_folder;
     for (int i = 1; i + 1 < argc; ++i) {
         if (std::strcmp(argv[i], "--car") == 0) {
-            car_path = argv[i + 1];
+            car_path = rally::platform::resolve_data_arg(arg(i + 1));
+        } else if (std::strcmp(argv[i], "--perfiles") == 0) {
+            profiles_folder = arg(i + 1);
         }
     }
     if (car_path.empty()) {
         car_path = rally::platform::default_car_path();
     }
     rally::platform::DriveDemo demo(car_path);
+    TraceLog(LOG_INFO, "coche: %s", car_path.c_str());
     rally::platform::DriverInput driver;
     driver.gamepads().set_role(rally::platform::PadRole::Driver, copilot.pad);
     std::optional<rally::platform::ForestBench> bench;
@@ -134,7 +150,7 @@ int main(int argc, char** argv) {
             // Con --tramo <archivo> (en cualquier posición de la línea) mide ese tramo.
             for (int k = 1; k + 1 < argc; ++k) {
                 if (std::strcmp(argv[k], "--tramo") == 0) {
-                    demo.set_stage_bench_path(rally::platform::resolve_data_arg(argv[k + 1]));
+                    demo.set_stage_bench_path(rally::platform::resolve_data_arg(arg(k + 1)));
                 }
             }
             demo.start_stage_bench();
@@ -168,7 +184,7 @@ int main(int argc, char** argv) {
             // que el resto de los datos.
             for (int k = 1; k + 1 < argc; ++k) {
                 if (std::strcmp(argv[k], "--tramo") == 0) {
-                    demo.set_stage_bench_path(rally::platform::resolve_data_arg(argv[k + 1]));
+                    demo.set_stage_bench_path(rally::platform::resolve_data_arg(arg(k + 1)));
                 }
             }
             demo.start_stage_shot(shot);
@@ -195,9 +211,11 @@ int main(int argc, char** argv) {
             if (bench_stage) {
                 ++i;
             } else {
-                demo.use_stage(rally::platform::resolve_data_arg(argv[++i]));
+                demo.use_stage(rally::platform::resolve_data_arg(arg(++i)));
             }
-        } else if (std::strcmp(argv[i], "--car") == 0 && i + 1 < argc) {
+        } else if ((std::strcmp(argv[i], "--car") == 0 ||
+                    std::strcmp(argv[i], "--perfiles") == 0) &&
+                   i + 1 < argc) {
             ++i; // ya leído
         } else if (std::strcmp(argv[i], "--bot-copiloto") == 0) {
             // El copiloto bot canta las notas del tramo (la tecla F lo cambia en marcha).
@@ -223,6 +241,15 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         benchmark = benchmark || std::strncmp(argv[i], "--bench-", 8) == 0 ||
                     std::strcmp(argv[i], "--stage-shot") == 0;
+    }
+    // --perfiles <carpeta> (lote 10): los perfiles de prueba; el primero se aplica ya, sobre lo que
+    // dejaron --car, --tramo y las demás. Con las medidas (--bench-*) no vale.
+    if (!profiles_folder.empty()) {
+        if (benchmark) {
+            std::fprintf(stderr, "--perfiles: se ignora con --bench-* y --stage-shot\n");
+        } else {
+            demo.use_profiles(profiles_folder);
+        }
     }
     if (!benchmark) {
         demo.start_host(copilot.open);

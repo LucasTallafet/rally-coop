@@ -300,6 +300,8 @@ std::string aids_summary(const PlayerSettings& settings) {
     return out;
 }
 
+std::string_view trim_text(std::string_view s) { return trim(s); }
+
 int next_sensitivity_pct(int sensitivity_pct, int dir) {
     const int step = kSteerSensitivityStepPct;
     // Al múltiplo de 10 siguiente en la dirección pedida (desde uno exacto, ±10).

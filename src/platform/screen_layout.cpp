@@ -193,7 +193,9 @@ bool layers_overdraw(Layer a, Layer b) {
            (b == Layer::Help && a == Layer::ActionRing) ||
            (a == Layer::Tablet && b == Layer::Perf) || (b == Layer::Tablet && a == Layer::Perf) ||
            (a == Layer::DialsRight && b == Layer::Perf) ||
-           (b == Layer::DialsRight && a == Layer::Perf);
+           (b == Layer::DialsRight && a == Layer::Perf) ||
+           // El aviso del perfil se dibuja encima de todo, unos segundos, con su propio fondo.
+           ((a == Layer::Profile) != (b == Layer::Profile));
 }
 
 bool layer_copilot_only(Layer layer) {
@@ -228,6 +230,8 @@ std::string_view layer_name(Layer layer) {
         return "diales de la izquierda";
     case Layer::DialsRight:
         return "diales de la derecha";
+    case Layer::Profile:
+        return "aviso del perfil";
     case Layer::Count:
         break;
     }
@@ -401,29 +405,38 @@ HelpGrid help_grid(std::span<const KeyBinding> table, const UiMetrics& m, int ma
     if (max_rows < 3) {
         return grid;
     }
+    // Una sección (encabezado y entradas) se mueve entera a la columna siguiente si no cabe en lo
+    // que queda de la actual y cabe entera en una columna; solo se parte si es más alta que una
+    // columna, y entonces cada columna que la continúa repite su encabezado.
+    const int capacity = max_rows - 1; // filas por columna, sin la del título
     int column = 0;
     int row = 1;
     for (int block = 0; block < kKeyBlockCount; ++block) {
-        bool header = false;
+        int count = 0;
+        for (const KeyBinding& b : table) {
+            count += static_cast<int>(b.block) == block ? 1 : 0;
+        }
+        if (count == 0) {
+            continue;
+        }
+        const bool fits_whole = count + 1 <= capacity;
+        if (row > 1 && (fits_whole ? row + count + 1 > max_rows : row + 2 > max_rows)) {
+            ++column;
+            row = 1;
+        }
+        const KeyBlock kind = static_cast<KeyBlock>(block);
+        grid.cells.push_back({0, column, row++, kind, -1});
         for (std::size_t i = 0; i < table.size(); ++i) {
             const KeyBinding& b = table[i];
             if (static_cast<int>(b.block) != block) {
                 continue;
             }
-            if (!header) {
-                // Un encabezado necesita debajo al menos una entrada en la misma columna.
-                if (row + 2 > max_rows) {
-                    ++column;
-                    row = 1;
-                }
-                grid.cells.push_back({0, column, row++, b.block, -1});
-                header = true;
-            }
             if (row >= max_rows) {
                 ++column;
                 row = 1;
+                grid.cells.push_back({0, column, row++, kind, -1});
             }
-            grid.cells.push_back({0, column, row++, b.block, static_cast<int>(i)});
+            grid.cells.push_back({0, column, row++, kind, static_cast<int>(i)});
             grid.rows = std::max(grid.rows, row);
         }
     }
@@ -519,6 +532,15 @@ ScreenLayout layout_screen(int width, int height, ScreenKind kind) {
     messages.h = kMessageLines * m.line;
     messages.y = indicator.y - m.gap / 2 - messages.h;
 
+    // El aviso del perfil de prueba, sobre los mensajes (solo en la pantalla del juego).
+    if (!copilot) {
+        UiRect& profile = at(Layer::Profile);
+        profile.x = m.margin;
+        profile.w = width - 2 * m.margin;
+        profile.h = kProfileBannerLines * m.big_line + 2 * m.padding;
+        profile.y = std::max(0, messages.y - m.gap / 2 - profile.h);
+    }
+
     // La ayuda, en tantas columnas como pida su alto, desde arriba hasta los mensajes: mientras
     // se ve, no se dibujan la depuración, el rendimiento ni las gráficas (layers_exclusive).
     UiRect& help = at(Layer::Help);
@@ -592,6 +614,7 @@ std::span<const std::string_view> layer_samples(Layer layer, ScreenKind kind) {
     case Layer::Tablet:
     case Layer::DialsLeft:
     case Layer::DialsRight:
+    case Layer::Profile:
     case Layer::Count:
         break;
     }
@@ -638,6 +661,7 @@ int layer_content_width(Layer layer, const ScreenLayout& layout) {
     case Layer::Tablet:
     case Layer::DialsLeft:
     case Layer::DialsRight:
+    case Layer::Profile:
     case Layer::Count:
         break;
     }

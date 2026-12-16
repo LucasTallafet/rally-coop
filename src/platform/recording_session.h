@@ -1,6 +1,7 @@
 #pragma once
 
 #include "io/recording.h"
+#include "platform/profile.h"
 #include "sim/sim_input.h"
 #include "sim/sim_world.h"
 
@@ -27,7 +28,8 @@ public:
     // `settings`: los ajustes de la plataforma al empezar (RecordingHeader::settings).
     // `actions_text`: el texto de data/game/actions.txt (vacío: sin acciones).
     void start(const sim::WorldDesc& desc, const sim::SimWorld& world, const std::string& car_text,
-               const std::string& settings, const std::string& actions_text);
+               const std::string& settings, const std::string& actions_text,
+               const RecordingTag& tag = {});
     // Antes de los pasos del fotograma.
     void prepare(int steps) { recorder_.ensure_capacity(steps); }
     // Tras cada paso simulado, con su entrada.
@@ -49,6 +51,7 @@ private:
     std::string name_;
     std::string path_;
     std::string error_;
+    RecordingTag tag_; // el perfil de prueba con el que empezó (lote 10); sin perfil: no vale
 };
 
 } // namespace rally::platform

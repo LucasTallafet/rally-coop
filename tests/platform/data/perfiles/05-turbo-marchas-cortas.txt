@@ -1,0 +1,14 @@
+# Prueba del lote 10 (consultor, 2026-12-14)
+nombre = turbo-marchas-cortas
+mirar = La misma salida en 2ª, con 1ª y 2ª un 15 % más cortas. ¿Empuja antes sin quedarse sin marcha?
+coche = data/cars/mid_awd_turbo_marchas_cortas.car
+mundo = tramo
+tramo = data/stages/sierra.stage
+irregularidad = si
+abs = no
+control_traccion = bajo
+suspension = media
+caja = secuencial
+ayuda_direccion = si
+sensibilidad = 60
+bot_copiloto = no

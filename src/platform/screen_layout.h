@@ -64,6 +64,8 @@ enum class Layer : std::uint8_t {
     Tablet,     // la tablet del copiloto (lote 6): solo en ScreenKind::Copilot, abajo y centrada
     DialsLeft, // los diales del copiloto (lote 7): a la izquierda de la tablet (principal y borrar)
     DialsRight, // y a su derecha (secundario y distancia); solo en ScreenKind::Copilot
+    Profile,    // el aviso grande al cambiar de perfil de prueba (lote 10): solo en la pantalla del
+                // juego, sobre los mensajes, con fondo propio y unos segundos
     Count,
 };
 inline constexpr int kLayerCount = static_cast<int>(Layer::Count);
@@ -83,6 +85,8 @@ bool layer_copilot_only(Layer layer);
 bool layers_may_overlap(Layer a, Layer b);
 
 inline constexpr int kMessageLines = 2;
+// El aviso del perfil: el título y, debajo, qué mirar partido en líneas, todo en la fuente grande.
+inline constexpr int kProfileBannerLines = 5;
 
 // Contador de rendimiento (F1): filas de texto con columnas alineadas a la derecha y, debajo,
 // la gráfica de fotogramas (platform/frame_graph).

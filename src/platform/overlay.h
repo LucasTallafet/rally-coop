@@ -32,6 +32,8 @@ public:
         Action,  // acciones del copiloto (la tablet, F y las cancelaciones)
         Network, // red: copiloto conectado o desconectado, puerto ocupado (lote 3)
         Bot,     // el copiloto bot de las notas: activo o en espera (fijo mientras dure; lote 8)
+        Profile, // el perfil de prueba activo (--perfiles, lote 10): fijo; el último, para que un
+                 // aviso puntual lo tape unos segundos y nunca al revés
         Count,
     };
 

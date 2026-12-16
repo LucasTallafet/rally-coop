@@ -48,7 +48,7 @@ TEST_CASE("fallos-prueba: moving at 30 km/h in the stage, every stop-only key is
 
     // 1, 2, 3, F2, F5, F6, F8, K, U y Retroceso; M no vale en el tramo.
     const std::vector<ActionRef> gated = stage_gated_actions();
-    CHECK(gated.size() == 10);
+    CHECK(gated.size() == 11); // y 8 / 9, los perfiles de prueba (lote 10)
     // Toda fila con una de esas teclas que valga en el tramo lleva la marca: ninguna otra función
     // (otra fila) puede dejar pasar 1, 2, 3, F2, F5, F6, F8, K, U o Retroceso.
     const Key keys[] = {Key::One, Key::Two, Key::Three, Key::F2, Key::F5,

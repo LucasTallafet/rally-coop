@@ -1,0 +1,14 @@
+# Prueba del lote 10 (consultor, 2026-12-14)
+nombre = ayuda-direccion-si
+mirar = Horquilla de R 17 (km 1,26) en 2ª, una vez sin y otra con freno de mano: ¿el volante se queda corto?
+coche = data/cars/mid_awd_turbo.car
+mundo = tramo
+tramo = data/stages/sierra.stage
+irregularidad = si
+abs = no
+control_traccion = bajo
+suspension = media
+caja = secuencial
+ayuda_direccion = si
+sensibilidad = 60
+bot_copiloto = no

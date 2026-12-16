@@ -85,6 +85,11 @@ bool DriveDemo::use_stage(const std::string& path) {
     return true;
 }
 
+void DriveDemo::use_profiles(const std::string& folder_arg) {
+    world_.start_profiles(ctx_, folder_arg);
+    apply_rebuild();
+}
+
 void DriveDemo::start_stage_bench() {
     measure_.start_stage_bench(ctx_);
     apply_rebuild();

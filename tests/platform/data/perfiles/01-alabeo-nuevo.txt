@@ -1,0 +1,13 @@
+# Prueba del lote 10 (consultor, 2026-12-14)
+nombre = alabeo-nuevo
+mirar = Curvas rápidas de la carretera de asfalto: cuánto balancea y si avisa antes del límite. Después pasa al 02 y repite las mismas curvas.
+coche = data/cars/mid_awd_turbo.car
+mundo = zona
+carretera = asfalto
+salida = carretera
+abs = no
+control_traccion = bajo
+suspension = media
+caja = secuencial
+ayuda_direccion = si
+sensibilidad = 60

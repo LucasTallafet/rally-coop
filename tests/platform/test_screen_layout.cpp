@@ -6,7 +6,9 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstdlib>
+#include <map>
 #include <set>
 #include <string>
 #include <tuple>
@@ -165,6 +167,62 @@ TEST_CASE("screen_layout: every help page fits its rectangle and each key shows 
     }
 }
 
+TEST_CASE("screen_layout: every help row has its section title above it in the same column") {
+    for (const Resolution res : kResolutions) {
+        const ScreenLayout layout = layout_screen(res.width, res.height);
+        const UiRect help = inner(layout.rect(Layer::Help), layout.m.padding);
+        for (const rally::platform::ScreenKind kind :
+             {rally::platform::ScreenKind::Game, rally::platform::ScreenKind::Copilot}) {
+            INFO(res.width, "×", res.height, " kind ", static_cast<int>(kind));
+            const rally::platform::HelpGrid grid = rally::platform::help_grid(
+                rally::platform::help_table(kind), layout.m, help.h / layout.m.line, help.w);
+            // Por columna (página, columna), las celdas en orden de fila: la primera es un título
+            // y cada entrada tiene debajo del título de su bloque, sin saltos de fila.
+            std::map<std::pair<int, int>, std::vector<rally::platform::HelpCell>> columns;
+            for (const rally::platform::HelpCell& cell : grid.cells) {
+                columns[{cell.page, cell.column}].push_back(cell);
+            }
+            CHECK_FALSE(columns.empty());
+            // Una sección que cabe en una columna va entera en una sola (no se parte).
+            std::map<int, std::set<std::pair<int, int>>> sections;
+            std::map<int, int> sizes;
+            for (const rally::platform::HelpCell& cell : grid.cells) {
+                sections[static_cast<int>(cell.block)].insert({cell.page, cell.column});
+                sizes[static_cast<int>(cell.block)] += cell.binding >= 0 ? 1 : 0;
+            }
+            for (const auto& [block, places] : sections) {
+                if (sizes[block] + 1 <= help.h / layout.m.line - 1) {
+                    INFO("sección ", block);
+                    CHECK(places.size() == 1);
+                }
+            }
+            for (auto& [where, cells] : columns) {
+                std::sort(cells.begin(), cells.end(),
+                          [](const auto& a, const auto& b) { return a.row < b.row; });
+                INFO("página ", where.first, " columna ", where.second);
+                REQUIRE_FALSE(cells.empty());
+                CHECK(cells[0].row == 1);
+                CHECK(cells[0].binding < 0);
+                for (std::size_t i = 1; i < cells.size(); ++i) {
+                    CHECK(cells[i].row == cells[i - 1].row + 1);
+                    if (cells[i].binding >= 0) {
+                        // El título que manda es el último que hay por encima: el de su bloque.
+                        std::size_t t = i;
+                        while (cells[t].binding >= 0) {
+                            --t;
+                        }
+                        CHECK(cells[t].block == cells[i].block);
+                    }
+                    // Un título nunca queda solo al final de su columna.
+                    if (cells[i].binding < 0) {
+                        CHECK(i + 1 < cells.size());
+                    }
+                }
+            }
+        }
+    }
+}
+
 TEST_CASE("screen_layout: graph headers fit their panel") {
     for (const Resolution res : kResolutions) {
         const ScreenLayout layout = layout_screen(res.width, res.height);
@@ -198,7 +256,8 @@ TEST_CASE(
     CHECK(rally::platform::layers_overdraw(Layer::Help, Layer::ActionRing));
     CHECK(rally::platform::layers_overdraw(Layer::ActionRing, Layer::Help));
     for (int l = 0; l < kLayerCount; ++l) {
-        if (Layer(l) != Layer::Help && Layer(l) != Layer::ActionRing) {
+        if (Layer(l) != Layer::Help && Layer(l) != Layer::ActionRing &&
+            Layer(l) != Layer::Profile) {
             CHECK_FALSE(rally::platform::layers_may_overlap(Layer::ActionRing, Layer(l)));
         }
     }
@@ -247,7 +306,8 @@ TEST_CASE("screen_layout: the copilot screen at 640x360 and 1920x1080 has no ove
             const Layer layer = static_cast<Layer>(a);
             const UiRect& ra = layout.rects[static_cast<std::size_t>(a)];
             INFO(std::string(layer_name(layer)), " ", describe(ra));
-            const bool unused = layer == Layer::Graphs || layer == Layer::ActionRing;
+            const bool unused =
+                layer == Layer::Graphs || layer == Layer::ActionRing || layer == Layer::Profile;
             if (unused) {
                 CHECK(ra.w == 0);
                 CHECK(ra.h == 0);
@@ -261,7 +321,8 @@ TEST_CASE("screen_layout: the copilot screen at 640x360 and 1920x1080 has no ove
             CHECK(layer_content_width(layer, layout) <= content.w);
             for (int b = a + 1; b < kLayerCount; ++b) {
                 const Layer other = static_cast<Layer>(b);
-                if (other == Layer::Graphs || other == Layer::ActionRing) {
+                if (other == Layer::Graphs || other == Layer::ActionRing ||
+                    other == Layer::Profile) {
                     continue;
                 }
                 INFO("frente a ", std::string(layer_name(other)));

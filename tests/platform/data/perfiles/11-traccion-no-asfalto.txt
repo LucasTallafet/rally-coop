@@ -1,0 +1,13 @@
+# Prueba del lote 10 (consultor, 2026-12-14)
+nombre = traccion-no-asfalto
+mirar = Control de tracción no, en asfalto: sal en 1ª desde parado, en marcha atrás y después de un trompo (freno de mano y gas). ¿Se queda un instante sin empuje?
+coche = data/cars/mid_awd_turbo.car
+mundo = zona
+carretera = asfalto
+salida = carretera
+abs = no
+control_traccion = no
+suspension = media
+caja = secuencial
+ayuda_direccion = si
+sensibilidad = 60

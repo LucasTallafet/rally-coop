@@ -4,6 +4,7 @@
 #include "platform/demo_camera_keys.h"
 #include "platform/demo_driver_feel_keys.h"
 #include "platform/demo_measure_keys.h"
+#include "platform/demo_profile_keys.h"
 #include "platform/demo_screen_keys.h"
 #include "platform/demo_world_keys.h"
 #include "platform/demo_zone_modes_keys.h"
@@ -16,7 +17,7 @@ namespace {
 
 constexpr const KeyTable* kTables[] = {
     &kDriveKeys,  &kWorldKeys,   &kZoneModeKeys, &kCameraKeys,  &kDriverFeelKeys,
-    &kScreenKeys, &kMeasureKeys, &kWindowKeys,   &kCopilotKeys,
+    &kScreenKeys, &kMeasureKeys, &kWindowKeys,   &kCopilotKeys, &kProfileKeys,
 };
 
 } // namespace

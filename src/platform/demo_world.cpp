@@ -4,13 +4,17 @@
 #include "net/protocol.h"
 #include "platform/camera_space.h"
 #include "platform/demo_common.h"
+#include "platform/demo_profile_keys.h"
 #include "platform/demo_world_keys.h"
 #include "platform/fixed_step_clock.h"
+#include "platform/key_effects.h"
 #include "platform/keys_raylib.h"
 #include "platform/scene_draw.h"
 #include "platform/stage_draw.h"
 #include "platform/stage_hud.h"
+#include "platform/utf8_args.h"
 #include "platform/wheel_spin.h"
+#include "platform/world_desc.h"
 #include "sim/check.h"
 #include "sim/demo_world.h"
 
@@ -23,6 +27,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <ctime>
 #include <filesystem>
 #include <string_view>
 #include <utility>
@@ -32,9 +37,6 @@ namespace rally::platform {
 using namespace demo;
 
 namespace {
-
-// O: el mundo se reconstruye a esta distancia del origen en x y z.
-constexpr double kFarOffset = 20000.0;
 
 // La meta del tramo se queda en pantalla más que un suceso.
 constexpr std::int64_t kStageFinishMessageNs = 30'000'000'000;
@@ -93,12 +95,18 @@ bool read_golden_recording(const std::string& path, io::Recording& recording, st
     return true;
 }
 
+std::string search_start_dir() {
+    // En UTF-8 (GetApplicationDirectory da la página de códigos ANSI); solo para buscar.
+    const std::string folder = exe_folder_utf8();
+    return folder.empty() ? std::string(GetApplicationDirectory()) : folder;
+}
+
 std::string find_data_file(const std::string& relative) {
-    return find_upwards(GetApplicationDirectory(), relative);
+    return find_upwards(search_start_dir(), relative);
 }
 
 std::string resolve_data_arg(const std::string& arg) {
-    return resolve_data_path(arg, GetApplicationDirectory());
+    return resolve_data_path(arg, search_start_dir());
 }
 
 std::string default_car_path() { return find_data_file("data/cars/mid_awd_turbo.car"); }
@@ -110,13 +118,15 @@ DemoWorld::DemoWorld(DemoContext& ctx, std::string car_path) : ctx_(ctx) {
     ctx.stage_scene = &stage_scene_;
     static std::string message; // vive hasta el abort
     message = "no se puede leer el coche '" + ctx.car_path +
-              "' (por defecto se busca data/cars/mid_awd_turbo.car desde la carpeta del exe "
+              "': " + missing_path_message(ctx.car_path, search_start_dir()) +
+              " (por defecto se busca data/cars/mid_awd_turbo.car desde la carpeta del exe "
               "hacia arriba; o --car <archivo>)";
     std::string error;
     RALLY_CHECK(!ctx.car_path.empty() && io::read_file(ctx.car_path, car_text_, error),
                 message.c_str());
     ctx.car = sim::load_car_or_abort(car_text_, ctx.car_path, sim::CarKeys::Full);
     load_settings(ctx);
+    base_settings_ = ctx.settings;
     // Acciones del copiloto (tarea 2.9): data/game/actions.txt, buscado como el coche. Si no está,
     // el juego sigue sin acciones (la orden de la tablet lo dice); si tiene un error, aborta con su
     // línea.
@@ -194,7 +204,10 @@ void DemoWorld::load_settings(DemoContext& ctx) {
 
 void DemoWorld::save_settings(DemoContext& ctx) {
     std::string error;
-    if (!save_settings_file(settings_path_, ctx.settings, InstanceRole::Host, error)) {
+    // Con perfiles, lo que fija un perfil no se guarda: Lucas conserva sus ajustes de siempre.
+    const PlayerSettings to_save =
+        ctx.profiles.active() ? settings_for_saving(ctx.settings, base_settings_) : ctx.settings;
+    if (!save_settings_file(settings_path_, to_save, InstanceRole::Host, error)) {
         ctx.overlay.set_message(Overlay::Message::Settings,
                                 "ajustes.txt no se ha guardado: " + error, kError,
                                 kSettingsMessageNs);
@@ -203,26 +216,7 @@ void DemoWorld::save_settings(DemoContext& ctx) {
 }
 
 void DemoWorld::describe(DemoContext& ctx) const {
-    const WorldMode& mode = ctx.mode;
-    if (mode.stage) {
-        // El tramo elegido con K o --tramo (ya leído y validado): el coche parado 5 m antes de la
-        // salida. Las ayudas se ponen abajo, como en la zona.
-        ctx.desc = stage_world_desc(ctx.stage, ctx.car, {});
-    } else if (mode.zone) {
-        // A ciegas, cada prueba sale en la pista ciega; si no, al principio de la recta.
-        // Y: al principio de la recta o en la salida de la carretera de prueba.
-        ctx.desc =
-            mode.blind
-                ? sim::zone_world(mode.blind_trial_surface, ctx.car, sim::ZoneStart::BlindTrack)
-                : sim::zone_world(mode.blind_surface, ctx.car,
-                                  mode.road_start ? sim::ZoneStart::Road : sim::ZoneStart::Straight,
-                                  mode.road_surface);
-    } else {
-        ctx.desc = sim::demo_arena(mode.far_from_origin ? kFarOffset : 0.0, ctx.car);
-    }
-    // Las ayudas (dirección, caja, ABS, control de tracción y suspensión) cambian la simulación:
-    // van en la descripción (y en la grabación).
-    ctx.desc.aids = driver_aids(ctx.settings);
+    ctx.desc = describe_world(ctx.mode, ctx.stage, ctx.car, ctx.settings);
 }
 
 void DemoWorld::reset(DemoContext& ctx) {
@@ -255,7 +249,7 @@ void DemoWorld::reset(DemoContext& ctx) {
     }
     if (ctx.golden == nullptr) {
         recording_.start(ctx.desc, *ctx.world, car_text_, recording_settings_text(ctx.settings),
-                         actions_.text());
+                         actions_.text(), profile_tag(ctx));
     }
     // Las notas del copiloto empiezan con el mundo; su registro (junto a las grabaciones, con el
     // nombre de la de la partida) se abre con la primera orden.
@@ -366,7 +360,7 @@ void DemoWorld::handle_keys(DemoContext& ctx, FramePacer& /*pacer*/, PerfCounter
     }
     if (action_pressed(action(WorldAction::SteerAssist), context)) {
         // Cambia la simulación: mundo nuevo y otra grabación.
-        ctx.settings.steer_assist = !ctx.settings.steer_assist;
+        toggle_steer_assist(ctx.settings);
         ctx.settings_saver.changed(now_ns());
         ctx.rebuild = Rebuild::Describe;
         ctx.overlay.set_message(Overlay::Message::Settings,
@@ -376,7 +370,7 @@ void DemoWorld::handle_keys(DemoContext& ctx, FramePacer& /*pacer*/, PerfCounter
     }
     if (action_pressed(action(WorldAction::Gearbox), context)) {
         // Cambia la simulación: mundo nuevo y otra grabación.
-        ctx.settings.sequential = !ctx.settings.sequential;
+        toggle_gearbox(ctx.settings);
         ctx.settings_saver.changed(now_ns());
         ctx.rebuild = Rebuild::Describe;
         ctx.overlay.set_message(Overlay::Message::Settings,
@@ -407,8 +401,7 @@ void DemoWorld::handle_keys(DemoContext& ctx, FramePacer& /*pacer*/, PerfCounter
         if (!action_pressed_repeat(key, context)) {
             continue;
         }
-        ctx.settings.steer_sensitivity_pct =
-            next_sensitivity_pct(ctx.settings.steer_sensitivity_pct, dir);
+        step_sensitivity(ctx.settings, dir);
         ctx.settings_saver.changed(now_ns());
         ctx.overlay.set_message(Overlay::Message::Settings,
                                 "4/5: sensibilidad del stick " +
@@ -416,6 +409,7 @@ void DemoWorld::handle_keys(DemoContext& ctx, FramePacer& /*pacer*/, PerfCounter
                                 kText, kShortMessageNs);
     }
     handle_aid_keys(ctx, context);
+    handle_profile_keys(ctx, context);
     if (action_pressed(action(WorldAction::BotCopilot), context)) {
         notes_.set_bot_enabled(!notes_.bot_enabled());
         ctx.overlay.set_message(Overlay::Message::Action,
@@ -439,16 +433,152 @@ void DemoWorld::handle_aid_keys(DemoContext& ctx, std::uint8_t context) {
                                 kShortMessageNs);
     };
     if (action_pressed(action(WorldAction::Abs), context)) {
-        ctx.settings.abs = !ctx.settings.abs;
+        toggle_abs(ctx.settings);
         changed(ctx.settings.abs ? "1: ABS activado" : "1: ABS desactivado");
     }
     if (action_pressed(action(WorldAction::TractionControl), context)) {
-        ctx.settings.traction = next_traction(ctx.settings.traction);
+        cycle_traction(ctx.settings);
         changed("2: control de tracción " + std::string(traction_name(ctx.settings.traction)));
     }
     if (action_pressed(action(WorldAction::Suspension), context)) {
-        ctx.settings.suspension = next_suspension(ctx.settings.suspension);
+        cycle_suspension(ctx.settings);
         changed("3: suspensión " + std::string(suspension_name(ctx.settings.suspension)));
+    }
+}
+
+PlayState DemoWorld::play_state(const DemoContext& ctx) const {
+    PlayState state;
+    state.settings = ctx.settings;
+    state.mode = ctx.mode;
+    state.stage = ctx.stage;
+    state.car_path = ctx.car_path;
+    state.car_text = car_text_;
+    state.car = ctx.car;
+    state.bot = notes_.bot_enabled();
+    return state;
+}
+
+bool DemoWorld::apply_profile_index(DemoContext& ctx, int index) {
+    ProfileRun& run = ctx.profiles;
+    const Profile& profile = run.set.profiles[static_cast<std::size_t>(index)];
+    // El índice avanza aunque el perfil no se pueda aplicar: así Lucas puede pasarlo.
+    run.index = index;
+    run.banner_until_ns = now_ns() + kProfileBannerNs;
+    PlayState state = play_state(ctx);
+    const ProfileApplied applied = apply_profile(profile, state, search_start_dir());
+    if (!applied.ok) {
+        const std::string text = profile_label(index, static_cast<int>(run.set.profiles.size()),
+                                               profile, false, ctx.mode.config_hidden()) +
+                                 ": no se aplica: " + applied.error;
+        ctx.overlay.set_message(Overlay::Message::Settings, text, kError, kSettingsMessageNs);
+        TraceLog(LOG_WARNING, "perfiles: %s", text.c_str());
+        return false;
+    }
+    ctx.settings = state.settings;
+    ctx.mode = state.mode;
+    ctx.stage = std::move(state.stage);
+    ctx.car_path = state.car_path;
+    car_text_ = std::move(state.car_text);
+    ctx.car = state.car;
+    if (state.bot != notes_.bot_enabled()) {
+        notes_.set_bot_enabled(state.bot);
+    }
+    ctx.view = 0;
+    // Una sola reconstrucción por perfil, aunque cambien varias cosas (y una grabación nueva).
+    ctx.rebuild = std::max(ctx.rebuild, applied.rebuild);
+    run.applied_index = index;
+    run.snapshot =
+        take_snapshot(ctx.settings, ctx.mode, ctx.stage, ctx.car_path, notes_.bot_enabled());
+    return true;
+}
+
+void DemoWorld::start_profiles(DemoContext& ctx, const std::string& folder_arg) {
+    ProfileSet set;
+    std::string error;
+    if (!load_profiles(folder_arg, search_start_dir(), set, error)) {
+        ctx.overlay.set_message(Overlay::Message::Settings, "perfiles: " + error, kError,
+                                kSettingsMessageNs);
+        TraceLog(LOG_WARNING, "perfiles: error: %s", error.c_str());
+        return;
+    }
+    for (const Profile& profile : set.profiles) {
+        if (!profile.error.empty()) {
+            TraceLog(LOG_WARNING, "perfiles: %s", profile.error.c_str());
+        }
+    }
+    ctx.profiles.set = std::move(set);
+    ctx.profiles.base = base_settings_;
+    ctx.profiles.index = 0;
+    const auto begin = std::chrono::steady_clock::now();
+    if (apply_profile_index(ctx, 0)) {
+        TraceLog(LOG_INFO, "perfiles: %s (%d) · perfil 1/%d %s · coche %s (aplicado en %.0f ms)",
+                 ctx.profiles.set.folder.c_str(),
+                 static_cast<int>(ctx.profiles.set.profiles.size()),
+                 static_cast<int>(ctx.profiles.set.profiles.size()),
+                 ctx.profiles.selected().name.c_str(), ctx.car_path.c_str(),
+                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin)
+                     .count());
+    }
+}
+
+void DemoWorld::handle_profile_keys(DemoContext& ctx, std::uint8_t context) {
+    for (const int dir : {-1, 1}) {
+        const ActionRef key = action(dir < 0 ? ProfileAction::Previous : ProfileAction::Next);
+        if (!action_pressed(key, context)) {
+            continue;
+        }
+        if (!ctx.profiles.active()) {
+            ctx.overlay.set_message(Overlay::Message::Settings,
+                                    "8/9: sin perfiles (rally.exe --perfiles <carpeta>)", kText,
+                                    kShortMessageNs);
+            continue;
+        }
+        const int count = static_cast<int>(ctx.profiles.set.profiles.size());
+        apply_profile_index(ctx, next_profile_index(ctx.profiles.index, count, dir));
+        return; // un solo cambio de perfil por fotograma
+    }
+}
+
+RecordingTag DemoWorld::profile_tag(const DemoContext& ctx) const {
+    RecordingTag tag;
+    const Profile* profile = ctx.profiles.applied();
+    if (profile == nullptr || ctx.mode.blind) {
+        return tag;
+    }
+    const std::time_t now = std::time(nullptr);
+    std::tm local{};
+    localtime_s(&local, &now);
+    char stamp[32];
+    std::strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", &local);
+    tag.valid = true;
+    tag.stamp = stamp;
+    tag.profile_file = profile->file;
+    tag.profile_name = profile->name;
+    tag.modified = ctx.profiles.snapshot != take_snapshot(ctx.settings, ctx.mode, ctx.stage,
+                                                          ctx.car_path, notes_.bot_enabled());
+    return tag;
+}
+
+void DemoWorld::update_profile_indicator(DemoContext& ctx) {
+    // El indicador fijo: el perfil aplicado, con «*» si el estado ya no es el suyo. Un solo sitio,
+    // una vez por fotograma y fuera del paso; a ciegas no se ve.
+    const Profile* profile = ctx.profiles.applied();
+    if (profile == nullptr || ctx.mode.blind) {
+        if (!profile_shown_.empty()) {
+            ctx.overlay.clear_message(Overlay::Message::Profile);
+            profile_shown_.clear();
+        }
+        return;
+    }
+    ctx.profiles.modified =
+        ctx.profiles.snapshot !=
+        take_snapshot(ctx.settings, ctx.mode, ctx.stage, ctx.car_path, notes_.bot_enabled());
+    std::string label = profile_label(ctx.profiles.applied_index,
+                                      static_cast<int>(ctx.profiles.set.profiles.size()), *profile,
+                                      ctx.profiles.modified, ctx.mode.hide_config);
+    if (label != profile_shown_) {
+        ctx.overlay.set_message(Overlay::Message::Profile, label, kStrong);
+        profile_shown_ = std::move(label);
     }
 }
 
@@ -695,6 +825,7 @@ bool DemoWorld::load_car(DemoContext& ctx, const std::string& path, const char* 
 void DemoWorld::begin_frame(DemoContext& ctx, const DemoFrame& frame) {
     // En pausa se dibuja siempre el mismo estado: todos los fotogramas son idénticos.
     ctx.blend = ctx.interpolate && !ctx.paused;
+    update_profile_indicator(ctx);
     ScenePoses& p = ctx.poses;
     p.drawn.resize(p.current.size());
     for (std::size_t i = 0; i < p.current.size(); ++i) {

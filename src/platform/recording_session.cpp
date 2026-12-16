@@ -38,7 +38,8 @@ RecordingSession::~RecordingSession() {
 
 void RecordingSession::start(const sim::WorldDesc& desc, const sim::SimWorld& world,
                              const std::string& car_text, const std::string& settings,
-                             const std::string& actions_text) {
+                             const std::string& actions_text, const RecordingTag& tag) {
+    tag_ = tag;
     const std::string folder = std::string(GetApplicationDirectory()) + "grabaciones/";
     name_ = free_name(folder, name_);
     path_ = folder + name_;
@@ -56,6 +57,13 @@ void RecordingSession::finish(const sim::SimWorld& world, std::uint64_t actions_
     const io::Recording recording = finish_recording(recorder_, world, actions_hash);
     if (has_steps && !io::write_file(path_, io::serialize(recording), error_)) {
         TraceLog(LOG_WARNING, "grabación: %s", error_.c_str());
+    } else if (should_log_row(has_steps, tag_)) {
+        // Una fila por grabación escrita, junto a las grabaciones (nunca en la carpeta actual).
+        std::string log_error;
+        const std::string csv = std::string(GetApplicationDirectory()) + "grabaciones/perfiles.csv";
+        if (!append_profile_row(csv, tag_, name_, log_error)) {
+            TraceLog(LOG_WARNING, "perfiles.csv: %s", log_error.c_str());
+        }
     }
 }
 
