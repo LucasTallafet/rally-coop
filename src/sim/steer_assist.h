@@ -24,8 +24,9 @@ namespace rally::sim {
 //
 // Alivio dentro de la banda (manejo-1, lote 10; docs/05-decisiones.md, «Dirección»): si el coche
 // ya gira hacia ese lado o lleva el freno de mano echado, la mezcla deja más giro. Por lado,
-//   r = max(r_guiñada, freno de mano), con r_guiñada = clamp(2·guiñada·v/(μ_pico·g), 0, 1)
-// (la guiñada hacia ese lado frente a la mitad de la que da el agarre, μ_pico·g/v), y la
+//   r = max(r_guiñada, freno de mano), con r_guiñada = clamp(G·guiñada·v/(μ_pico·g), 0, 1)
+// (G = kAssistYawReliefGain: la guiñada hacia ese lado frente a 1/G de la que da el agarre,
+// μ_pico·g/v), y la
 // fracción de la mezcla t pasa a (1 − r)·t + r·t⁴: continua en t = 1, y con r = 1 a media banda
 // deja un 6 % del recorte. Desde kAssistFullSpeed, la ventana de antes sin cambios.
 //
@@ -41,6 +42,11 @@ namespace rally::sim {
 // ABS recortaba 0,38 de media; mensajes/lote-10/manejo-medida-respuesta.md, parte 3).
 inline constexpr float kAssistStartSpeed = 25.0f / 3.6f; // m/s: desde aquí, mezcla
 inline constexpr float kAssistFullSpeed = 50.0f / 3.6f;  // m/s: desde aquí, la ventana entera
+// manejo-2 (lote 11): G pasa de 2 a 4, el alivio entero con la cuarta parte de la guiñada del
+// agarre. En la horquilla de R 17 (rally_hairpin_measure, rejilla de 50 a 66 km/h con 2ª y 1ª,
+// sin ABS), la mediana con la ayuda frente a sin ella pasa de 1,066 × de tiempo y 0,918 × de
+// salida (peor gesto) a 0,932 × y 1,124 ×; prueba del lote 10: sin la ayuda Lucas salía mejor.
+inline constexpr float kAssistYawReliefGain = 4.0f;
 
 // Control de tracción (tarea 2.8; sim/car_controller.h): deslizamiento permitido de las
 // motrices, kTractionLowLimit o kTractionHighLimit × κ pico.

@@ -42,10 +42,10 @@ std::int32_t side_limit(const CarData& car, const SteerSide& side, float edge) {
     return to_axis_units(axis_for_wheel_angle(car, edge, side.outer));
 }
 
-// Alivio por guiñada de un lado: clamp(2·guiñada·v/(μ·g), 0, 1), sin dividir por μ ni por v
+// Alivio por guiñada de un lado: clamp(G·guiñada·v/(μ·g), 0, 1), sin dividir por μ ni por v
 // (μ = 0 o v = 0 no dan NaN). `yaw_toward` es la guiñada hacia ese lado (rad/s).
 float yaw_relief(float yaw_toward, float speed, float mu_peak) {
-    const float demand = 2.0f * yaw_toward * speed;
+    const float demand = kAssistYawReliefGain * yaw_toward * speed;
     const float reference = mu_peak * kGravity;
     if (demand <= 0.0f) {
         return 0.0f;

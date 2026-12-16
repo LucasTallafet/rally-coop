@@ -236,17 +236,18 @@ std::int32_t blended(float fraction, std::int32_t limit) {
 }
 
 // Guiñada (rad/s, + derecha) con la que el alivio por guiñada llega a `r` a `kmh` sobre
-// `surface`: r = 2·guiñada·v/(μ·g).
+// `surface`: r = G·guiñada·v/(μ·g), G = kAssistYawReliefGain.
 float yaw_for_relief(double r, double kmh, Surface surface) {
-    return static_cast<float>(r * mu_peak(surface) * kGravity / (2.0 * kmh / 3.6));
+    return static_cast<float>(r * mu_peak(surface) * kGravity /
+                              (static_cast<double>(rally::sim::kAssistYawReliefGain) * kmh / 3.6));
 }
 
 } // namespace
 
 // manejo-1, parte 3: alivio dentro de la banda. A media banda (t = 0,5), con la guiñada hacia
-// ese lado de la mitad de la del agarre (o más) o el freno de mano a fondo, la fracción es t⁴ =
-// 0,0625; la guiñada hacia el otro lado no alivia; el tope crece de forma monótona con la
-// guiñada; el freno de mano a medias deja la mezcla de r = 0,5.
+// ese lado de 1/G de la del agarre (o más; G = kAssistYawReliefGain) o el freno de mano a fondo, la
+// fracción es t⁴ = 0,0625; la guiñada hacia el otro lado no alivia; el tope crece de forma monótona
+// con la guiñada; el freno de mano a medias deja la mezcla de r = 0,5.
 TEST_CASE("steer assist: in the band yaw toward the side or the handbrake give back lock") {
     const CarData& car = rally::tests::reference_car();
     for (const Surface surface : {Surface::Asphalt, Surface::Gravel}) {
@@ -257,7 +258,7 @@ TEST_CASE("steer assist: in the band yaw toward the side or the handbrake give b
         const SteerContext plain = rally::sim::steer_context(driving(37.5, surface), car, true);
         CHECK(plain.right_max == blended(0.5f, limit));
 
-        // Guiñada a la derecha de la mitad de la del agarre: la derecha, t⁴; la izquierda, igual.
+        // Guiñada a la derecha de 1/G de la del agarre: la derecha, t⁴; la izquierda, igual.
         SteerAssistInput in = driving(37.5, surface);
         in.yaw_rate = yaw_for_relief(1.0, 37.5, surface) * 1.01f;
         const SteerContext yawing = rally::sim::steer_context(in, car, true);

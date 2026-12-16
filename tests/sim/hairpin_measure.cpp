@@ -17,6 +17,19 @@
 // s que sin ella, y si sin ella llega a la salida, con ella también) y devuelve 1 si alguno falla
 // (revisión de la tarea, cambio 8). El caso de 77 km/h sin pedales solo informa (0,66 antes del
 // alabeo; revisión de la tarea, cambio 9).
+// manejo-2 (lote 11, parte 3; mensajes/lote-11/manejo-2-revision.md, cambios 2 y 3): casos como
+// los de Lucas en la prueba del lote 10, sin y con 0,5 s de freno de mano al girar: sin ABS, 2ª y
+// una pulsación a 1ª en s 1275 (como en sus dos pasadas), secuencial, control bajo, suspensión
+// media, con data/cars/mid_awd_turbo.car (y reference.car, informado). La dirección la lleva
+// StageDriver (el ángulo que pide la trazada, hasta el tope) y los pedales siguen una regla fija,
+// la misma con y sin la ayuda: hasta el giro, la velocidad de entrada; del giro al vértice (la s
+// de curvatura máxima), los del conductor (frena hasta su velocidad de la curva); desde el
+// vértice, gas a fondo. Tiempo de kTurnS a kExitS y velocidad en kExitS, con y sin la ayuda.
+// Con el gas a fondo en 1ª el robot trompea o no según décimas de km/h, en los dos sentidos, así
+// que la entrada recorre una rejilla de 50 a 66 km/h (Lucas entró a 54,4 y 64,3 en la parte 0.2)
+// y el criterio 3.1 compara medianas: con la ayuda, tiempo ≤ 1,02 veces y velocidad de salida ≥
+// 0,98 veces las de sin ella, en el peor de los dos gestos (no llegar cuenta como tiempo infinito
+// y salida 0). P4 de la revisión: con la ayuda del lote 10 (G = 2), 1,066 × y 0,918 ×.
 
 #include "car_worlds.h"
 #include "io/recording.h"
@@ -317,6 +330,160 @@ int outcome(const Hairpin& h) {
 
 double outcome_s(const Hairpin& h) { return h.left_road ? h.left_s : h.end_s; }
 
+// manejo-2, parte 3: los casos de Lucas.
+// Las velocidades de entrada: de 50 a 66 km/h cada 2 (la parte 0.2 midió 64,3 km/h en el perfil 06
+// y 54,4 en el 07, las dos en 2ª), y la s a la que Lucas bajó a 1ª en las dos pasadas. Una sola
+// entrada no vale: con el gas a fondo en 1ª el robot trompea o no según décimas de km/h, en los
+// dos sentidos (54 km/h: 1,48 ×; 64: 0,74 ×), así que se compara la mediana de la rejilla.
+constexpr std::array kLucasEntryKmh = {50.0, 52.0, 54.0, 56.0, 58.0, 60.0, 62.0, 64.0, 66.0};
+constexpr double kLucasSpawnS = 1225.0; // en la recta, 38 m antes del giro
+constexpr double kLucasFirstGearS = 1275.0;
+constexpr double kLucasMaxSeconds = 12.0;
+
+const rally::sim::CarData& lucas_car() {
+    static const rally::sim::CarData car = [] {
+        std::string bytes;
+        std::string error;
+        RALLY_CHECK(
+            rally::io::read_file(RALLY_SOURCE_DIR "/data/cars/mid_awd_turbo.car", bytes, error),
+            "tests: no se puede leer data/cars/mid_awd_turbo.car");
+        return rally::sim::load_car_or_abort(bytes, "mid_awd_turbo", rally::sim::CarKeys::Full);
+    }();
+    return car;
+}
+
+// La s de curvatura máxima entre kTurnS y kExitS (el vértice de la regla del gas).
+double apex_s(const StageTrack& track) {
+    double best = kTurnS;
+    double curvature = 0.0;
+    for (double s = kTurnS; s <= kExitS; s += 0.1) {
+        const double k = std::abs(track.pose(s).curvature);
+        if (k > curvature) {
+            curvature = k;
+            best = s;
+        }
+    }
+    return best;
+}
+
+struct LucasRun {
+    double entry_kmh = 0.0;
+    double seconds = -1.0; // de kTurnS a kExitS; −1 si no llega
+    double exit_kmh = 0.0;
+    double min_kmh = 1e9;
+    double cut_mean = 0.0; // recorte medio de la ayuda con la dirección girada y la ayuda activa
+    int cut_samples = 0;
+    double inner_deg_mean = 0.0;
+    int samples = 0;
+    bool left_road = false;
+    bool placed = false;
+};
+
+LucasRun run_lucas(bool assist, bool handbrake, double entry_kmh, const rally::sim::CarData& car) {
+    const StageTrack& track = sierra();
+    const double apex = apex_s(track);
+    const double v_entry = entry_kmh / 3.6;
+    WorldDesc desc;
+    desc.stage_text = rally::tests::sierra_stage_text();
+    desc.car = true;
+    desc.car_data = car;
+    desc.car_spawn = rally::sim::stage_spawn(track, kLucasSpawnS, static_cast<float>(v_entry));
+    desc.car_spawn.gear = 2;
+    desc.aids.steer_assist = assist;
+    desc.aids.gearbox = rally::sim::GearboxMode::Sequential;
+    desc.aids.abs = false;
+    desc.aids.traction = rally::sim::TractionControl::Low;
+    desc.aids.suspension = rally::sim::SuspensionSetting::Medium;
+    SimWorld world;
+    world.build(desc);
+    world.seal();
+    world.set_telemetry(true);
+    rally::tests::StageDriver driver(track, v_entry);
+    const std::int32_t shortcuts = world.stage_run()->shortcuts;
+    LucasRun r;
+    bool shifted = false;
+    int turn_step = -1;
+    double cut_sum = 0.0;
+    double inner_sum = 0.0;
+    for (int step = 0; step < 20 * kStepsPerSecond; ++step) {
+        const rally::sim::BodyPose pose = world.car_pose();
+        const rally::sim::BodyVelocity v = world.car_velocity();
+        const double speed = std::hypot(static_cast<double>(v.vx), static_cast<double>(v.vz));
+        SimInput in = driver.input(pose, v);
+        const double s = driver.s();
+        if (turn_step < 0 && s >= kTurnS) {
+            turn_step = step;
+            r.entry_kmh = speed * 3.6;
+        }
+        if (turn_step < 0) {
+            // Hasta el giro, el gas sujeta la velocidad de entrada (la dirección, la del
+            // conductor).
+            in.brake = 0;
+            in.throttle =
+                static_cast<std::int16_t>(std::clamp(0.5 * (v_entry - speed), 0.0, 1.0) * kAxisMax);
+        } else if (s >= apex) {
+            in.brake = 0;
+            in.throttle = kAxisMax;
+        } else {
+            // Del giro al vértice, el gas y el freno del conductor (su velocidad objetivo por la
+            // curvatura, √(3 m/s²·R): unos 25 km/h en la horquilla, el mínimo de Lucas es
+            // 17,5–29,8 km/h); sin ABS, el freno bloquea como el de Lucas.
+            if (handbrake && step - turn_step < kHandbrakeSeconds * kStepsPerSecond) {
+                in.buttons = rally::sim::kButtonHandbrake;
+            }
+        }
+        // Una pulsación (un paso) para bajar a 1ª, como Lucas en las dos pasadas de la parte 0.2.
+        if (!shifted && s >= kLucasFirstGearS) {
+            in.buttons = static_cast<std::uint16_t>(in.buttons | rally::sim::kButtonShiftDown);
+            shifted = true;
+        }
+        world.step(in);
+        if (world.stage_run()->shortcuts != shortcuts) {
+            r.placed = true;
+            break;
+        }
+        if (turn_step < 0) {
+            if (step >= 10 * kStepsPerSecond) {
+                break;
+            }
+            continue;
+        }
+        const rally::sim::CarTelemetry& tel = world.telemetry();
+        const rally::sim::BodyPose after = world.car_pose();
+        const rally::sim::StageProjection p =
+            track.project(after.x, after.z, driver.s() - 20.0, driver.s() + 40.0);
+        const double kmh = static_cast<double>(tel.speed) * 3.6;
+        r.min_kmh = std::min(r.min_kmh, kmh);
+        if (rally::tests::outside_road_edge(track, after.x, after.z) > 0.0) {
+            r.left_road = true;
+        }
+        if (std::abs(tel.steer) > 0.1f && tel.v_forward > 3.0f) {
+            const double target = static_cast<double>(tel.target.steer) / kAxisMax;
+            if (tel.assist_active && std::abs(target) > 0.05) {
+                cut_sum += 1.0 - std::abs(static_cast<double>(tel.steer_aided) / target);
+                ++r.cut_samples;
+            }
+            inner_sum += rally::sim::wheel_angle_for_axis(car, std::abs(tel.steer), false) * kDeg;
+            ++r.samples;
+        }
+        if (p.s >= kExitS) {
+            r.seconds = static_cast<double>(step + 1 - turn_step) / kStepsPerSecond;
+            r.exit_kmh = kmh;
+            break;
+        }
+        if (step - turn_step >= kLucasMaxSeconds * kStepsPerSecond || tel.speed < 1.0f) {
+            break;
+        }
+    }
+    if (r.cut_samples > 0) {
+        r.cut_mean = cut_sum / r.cut_samples;
+    }
+    if (r.samples > 0) {
+        r.inner_deg_mean = inner_sum / r.samples;
+    }
+    return r;
+}
+
 } // namespace
 
 int main() {
@@ -414,12 +581,83 @@ int main() {
                   "informa, sin pedales a 77 km/h: recorte medio %.3f (0,66 antes de manejo-1)\n",
                   runs[0][0].cut_mean);
     verdicts += line;
+    // manejo-2, parte 3. Para cada coche, la rejilla de entradas con y sin freno de mano; un caso
+    // que no llega a la salida cuenta como tiempo infinito y salida 0 (entra así en la mediana).
+    std::string lucas;
+    const auto median = [](std::vector<double> x) {
+        std::sort(x.begin(), x.end());
+        const std::size_t n = x.size();
+        return n % 2 == 1 ? x[n / 2] : 0.5 * (x[n / 2 - 1] + x[n / 2]);
+    };
+    double time_ratio_median = 0.0;
+    double exit_ratio_median = 0.0;
+    for (const bool reference : {false, true}) {
+        const rally::sim::CarData& car = reference ? rally::tests::reference_car() : lucas_car();
+        const char* name = reference ? "reference.car" : "mid_awd_turbo.car";
+        for (const bool handbrake : {false, true}) {
+            std::array<std::vector<double>, 2> seconds;
+            std::array<std::vector<double>, 2> exits;
+            std::array<int, 2> arrived{};
+            std::string cells;
+            for (const double entry : kLucasEntryKmh) {
+                for (int a = 0; a < 2; ++a) {
+                    const LucasRun r = run_lucas(a == 0, handbrake, entry, car);
+                    seconds[a].push_back(r.seconds > 0.0 ? r.seconds : 1e9);
+                    exits[a].push_back(r.seconds > 0.0 ? r.exit_kmh : 0.0);
+                    arrived[a] += r.seconds > 0.0 ? 1 : 0;
+                    if (!reference && std::abs(r.entry_kmh - entry) > 3.0) {
+                        std::fprintf(stderr, "el guion de Lucas no vale: entra a %.1f km/h\n",
+                                     r.entry_kmh);
+                        valid = false;
+                    }
+                    char cell[96];
+                    if (r.seconds > 0.0) {
+                        std::snprintf(cell, sizeof(cell), "%s%.2f s/%.0f", a == 0 ? " " : " | ",
+                                      r.seconds, r.exit_kmh);
+                    } else {
+                        std::snprintf(cell, sizeof(cell), "%sno llega", a == 0 ? " " : " | ");
+                    }
+                    cells += a == 0 ? std::string("; ") + std::to_string(static_cast<int>(entry)) +
+                                          ":" + cell
+                                    : cell;
+                }
+            }
+            const double on_s = median(seconds[0]);
+            const double off_s = median(seconds[1]);
+            const double on_v = median(exits[0]);
+            const double off_v = median(exits[1]);
+            const double t_ratio = on_s < 1e8 && off_s < 1e8 ? on_s / off_s : 1e9;
+            const double v_ratio = off_v > 0.0 ? on_v / off_v : 0.0;
+            if (!reference) {
+                time_ratio_median = std::max(time_ratio_median, t_ratio);
+                exit_ratio_median = handbrake ? std::min(exit_ratio_median, v_ratio) : v_ratio;
+            }
+            char row[400];
+            std::snprintf(row, sizeof(row),
+                          "%s, %s freno de mano: llegan %d/%zu con la ayuda y %d/%zu sin ella; "
+                          "mediana %.3f s y %.1f km/h con ella, %.3f s y %.1f km/h sin ella "
+                          "(tiempo %.3f ×, salida %.3f ×); por entrada, con | sin "
+                          "(s/km/h a la salida)",
+                          name, handbrake ? "con" : "sin", arrived[0], seconds[0].size(),
+                          arrived[1], seconds[1].size(), on_s, on_v, off_s, off_v, t_ratio,
+                          v_ratio);
+            lucas += row + cells + "\n";
+        }
+    }
+    std::snprintf(text, sizeof(text),
+                  "criterio 3.1 (manejo-2), mid_awd_turbo.car, mediana de la rejilla de 50 a 66 "
+                  "km/h: tiempo con la ayuda %.3f × (≤ 1,02) y salida %.3f × (≥ 0,98), en el peor "
+                  "de los dos gestos",
+                  time_ratio_median, exit_ratio_median);
+    verdict(time_ratio_median <= 1.02 && exit_ratio_median >= 0.98, text);
     std::printf(
         "horquilla de R 17 de sierra (s 1263,3), mando a tope a la derecha sin pedales; frente "
         "a las pasadas de Lucas: recorte 0,40 sin pedales en las curvas lentas y 0,43 en las "
         "horquillas, y en la R 17 entera 0,31 / 0,21 / 0,55 / 0,33; α relajada del. 14,9 / 16,1 / "
         "9,4 / 11,8°, tras. 13,9 / 29,3 / 7,5 / 4,6°; carga delante 0,433 / 0,413 / 0,466 / "
-        "0,452 (recorte −1: ayuda apagada):\n%s\n%s",
-        table.c_str(), verdicts.c_str());
+        "0,452 (recorte −1: ayuda apagada):\n%s\nmanejo-2, casos de Lucas (2ª y 1ª desde s 1275, "
+        "sin ABS, "
+        "StageDriver, gas a fondo desde el vértice):\n%s\n%s",
+        table.c_str(), lucas.c_str(), verdicts.c_str());
     return valid && pass ? 0 : 1;
 }
