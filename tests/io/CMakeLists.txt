@@ -1,11 +1,38 @@
 # Carril de los formatos (src/io): grabaciones, su repetición y el guardado de emergencia.
 rally_add_test_executable(rally_tests_io test_recording.cpp test_format7.cpp
-    test_actions_recording.cpp test_csv_hash.cpp test_stage_v8.cpp test_notes_log.cpp test_rewrite_recordings.cpp)
+    test_actions_recording.cpp test_csv_hash.cpp test_stage_v8.cpp test_notes_log.cpp test_rewrite_recordings.cpp
+    test_fuzz_seeds.cpp fuzz/fuzz_rrec_one.cpp)
 target_link_libraries(rally_tests_io PRIVATE rally_game)
 target_compile_definitions(rally_tests_io PRIVATE
     RALLY_GAME_DATA_DIR="${PROJECT_SOURCE_DIR}/data/game"
     RALLY_TESTS_OUT_DIR="${RALLY_TESTS_OUT}")
-target_include_directories(rally_tests_io PRIVATE ${PROJECT_SOURCE_DIR}/tests/sim/common)
+target_include_directories(rally_tests_io PRIVATE ${PROJECT_SOURCE_DIR}/tests/sim/common
+    ${CMAKE_CURRENT_SOURCE_DIR}/fuzz)
+
+# Fuzzing del lector del .rrec (lote 11, fuzz-juego); misma estructura que tests/net. El corpus
+# son copias de tests/data/recordings (se quedan como estaban aunque cambie kSimVersion: parse no
+# la comprueba) y los reproductores de las caídas arregladas.
+set(RALLY_IO_FUZZ_CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
+target_compile_definitions(rally_tests_io PRIVATE
+    RALLY_IO_FUZZ_CORPUS_DIR="${RALLY_IO_FUZZ_CORPUS}")
+if(RALLY_FUZZ)
+    add_executable(fuzz_rrec fuzz/fuzz_rrec.cpp fuzz/fuzz_rrec_one.cpp)
+    target_link_libraries(fuzz_rrec PRIVATE rally_io rally_warnings)
+    target_compile_options(fuzz_rrec PRIVATE /fsanitize=fuzzer)
+    target_link_options(fuzz_rrec PRIVATE /fsanitize=fuzzer)
+    target_compile_options(rally_io PRIVATE /fsanitize-coverage=inline-8bit-counters
+        /fsanitize-coverage=edge /fsanitize-coverage=trace-cmp /fsanitize-coverage=trace-div)
+    get_filename_component(_asan_dir ${CMAKE_CXX_COMPILER} DIRECTORY)
+    add_custom_command(TARGET fuzz_rrec POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${_asan_dir}/clang_rt.asan_dynamic-x86_64.dll $<TARGET_FILE_DIR:fuzz_rrec>)
+    add_test(NAME fuzz_corpus.rrec COMMAND fuzz_rrec ${RALLY_IO_FUZZ_CORPUS} -runs=0)
+else()
+    add_executable(fuzz_corpus_rrec fuzz/corpus_main.cpp fuzz/fuzz_rrec.cpp fuzz/fuzz_rrec_one.cpp)
+    target_link_libraries(fuzz_corpus_rrec PRIVATE rally_io rally_warnings)
+    target_include_directories(fuzz_corpus_rrec PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/fuzz)
+    add_test(NAME fuzz_corpus.rrec COMMAND fuzz_corpus_rrec ${RALLY_IO_FUZZ_CORPUS})
+endif()
 
 # Grabación incompleta: rally_abort_recording graba 600 pasos y aborta con un RALLY_CHECK de
 # verdad; su manejador la guarda como la partida. Después rally_replay la repite hasta el
