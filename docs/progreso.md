@@ -9,7 +9,7 @@ Se actualiza al cerrar cada sesión de trabajo. Sirve para ver la línea de desa
 | 0 · Pruebas del concepto | 0 | 0 | Omitida | | |
 | 1 · Base del motor | 60 | 6 | Terminada | 2026-10-01 | 2026-10-02 |
 | 2 · Coche | 76–128 | ~70 (hasta el 2026-10-25, con el lote 3 de la fase 3 dentro) | En curso: faltan la 2.10 y la 2.11 | 2026-10-02 | |
-| 3 · Corte vertical | 51–85 | en la fila de la fase 2 hasta el lote 3; desde el lote 4, aparte | En curso (lotes 3 a 6) | 2026-10-22 | |
+| 3 · Corte vertical | 51–85 | en la fila de la fase 2 hasta el lote 3; desde el lote 4, aparte | En curso: falta la sesión a dos, que no frena el lote 12 | 2026-10-22 | |
 | 4 · Generador | 50–90 | 0 | Sin empezar | | |
 | 5 · Entre casas | 20–40 | 0 | Sin empezar | | |
 | 6 · Calidad visual y sonora | 62–110 | 0 | Sin empezar | | |

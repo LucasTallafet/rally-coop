@@ -24,6 +24,16 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # Tiene que coincidir con el que fija Jolt (USE_STATIC_MSVC_RUNTIME_LIBRARY).
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
+# Fuzzing (lote 11): ASan en todo, dependencias incluidas, porque las anotaciones de los
+# contenedores de la STL tienen que coincidir en todas las unidades. Solo con el preset
+# windows-fuzz (Release: /RTC de Debug no es compatible con ASan). Los objetivos de libFuzzer
+# los declaran tests/io y tests/net con if(RALLY_FUZZ).
+option(RALLY_FUZZ "Objetivos de fuzzing con ASan y libFuzzer de MSVC" OFF)
+if(RALLY_FUZZ)
+    add_compile_options(/fsanitize=address /Zi)
+    add_link_options(/DEBUG /INCREMENTAL:NO)
+endif()
+
 include(cmake/Dependencies.cmake)
 
 # Flags de coma flotante para todo lo que compila simulación.
