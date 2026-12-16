@@ -47,9 +47,9 @@ bool decode_as(std::string_view decoder, std::span<const std::uint8_t> bytes) {
 
 int fuzz_net_one(const std::uint8_t* data, std::size_t size) {
     const std::span<const std::uint8_t> bytes(data, size);
-    static constexpr std::string_view kDecoders[] = {
-        "car_state",  "hello",       "reply",        "world",
-        "note_order", "notes_state", "tablet_order", "tablet_state"};
+    static constexpr std::string_view kDecoders[] = {"car_state",    "hello",       "reply",
+                                                     "world",        "note_order",  "notes_state",
+                                                     "tablet_order", "tablet_state"};
     int accepted = 0;
     for (const std::string_view decoder : kDecoders) {
         accepted += decode_as(decoder, bytes) ? 1 : 0;

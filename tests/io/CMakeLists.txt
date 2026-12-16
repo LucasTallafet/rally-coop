@@ -19,7 +19,6 @@ if(RALLY_FUZZ)
     add_executable(fuzz_rrec fuzz/fuzz_rrec.cpp fuzz/fuzz_rrec_one.cpp)
     target_link_libraries(fuzz_rrec PRIVATE rally_io rally_warnings)
     target_compile_options(fuzz_rrec PRIVATE /fsanitize=fuzzer)
-    target_link_options(fuzz_rrec PRIVATE /fsanitize=fuzzer)
     target_compile_options(rally_io PRIVATE /fsanitize-coverage=inline-8bit-counters
         /fsanitize-coverage=edge /fsanitize-coverage=trace-cmp /fsanitize-coverage=trace-div)
     get_filename_component(_asan_dir ${CMAKE_CXX_COMPILER} DIRECTORY)

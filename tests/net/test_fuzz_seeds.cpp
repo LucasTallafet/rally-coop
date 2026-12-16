@@ -32,9 +32,9 @@ std::span<const std::uint8_t> bytes_of(const std::string& s) {
     return {reinterpret_cast<const std::uint8_t*>(s.data()), s.size()};
 }
 
-constexpr std::array<std::string_view, 8> kDecoders = {
-    "car_state", "hello",       "reply",        "world",
-    "note_order", "notes_state", "tablet_order", "tablet_state"};
+constexpr std::array<std::string_view, 8> kDecoders = {"car_state",    "hello",       "reply",
+                                                       "world",        "note_order",  "notes_state",
+                                                       "tablet_order", "tablet_state"};
 
 // "valid_world_full.bin" -> "world"; "" si el nombre no sigue el patrón.
 std::string_view decoder_of(std::string_view name, std::string_view prefix) {
@@ -124,7 +124,7 @@ TEST_CASE("fuzz_seeds_net: write the seeds when RALLY_WRITE_FUZZ_NET_CORPUS is s
                                     clear_all_order(),
                                     correct_order(123.4, NoteGrade::G2, NoteSide::Right),
                                     erase_this_order(88.8)};
-        const char* names[] = {"corner", "hazard", "mark", "distance",
+        const char* names[] = {"corner",     "hazard",    "mark",    "distance",
                                "erase_last", "clear_all", "correct", "erase_this"};
         for (int i = 0; i < 8; ++i) {
             write_seed(dir, std::string("valid_note_order_") + names[i] + ".bin",
@@ -191,8 +191,8 @@ TEST_CASE("fuzz_seeds_net: every valid seed decodes and every crash seed is reje
             ++crashes;
         }
         // Cada mensaje lleva su byte de tipo: solo lo acepta su decodificador.
-        const int accepted = fuzz::fuzz_net_one(
-            reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size());
+        const int accepted =
+            fuzz::fuzz_net_one(reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size());
         if (name.starts_with("valid_")) {
             CHECK(accepted == 1);
         } else if (name.starts_with("crash_")) {

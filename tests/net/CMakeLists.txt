@@ -24,15 +24,12 @@ target_compile_definitions(rally_tests_net PRIVATE
 if(RALLY_FUZZ)
     add_executable(fuzz_net_messages fuzz/fuzz_net_messages.cpp fuzz/fuzz_net_one.cpp)
     target_link_libraries(fuzz_net_messages PRIVATE rally_net rally_warnings)
-    target_compile_definitions(fuzz_net_messages PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    # El /fsanitize=fuzzer del compilador ya trae libFuzzer al enlazar (en el enlazador no existe).
     target_compile_options(fuzz_net_messages PRIVATE /fsanitize=fuzzer)
-    target_link_options(fuzz_net_messages PRIVATE /fsanitize=fuzzer)
     # /fsanitize=fuzzer solo instrumenta lo que se compila con él: la biblioteca que se prueba
     # lleva la cobertura aparte.
-    if(NOT RALLY_FUZZ_NO_COV)
-        target_compile_options(rally_net PRIVATE /fsanitize-coverage=inline-8bit-counters
-            /fsanitize-coverage=edge /fsanitize-coverage=trace-cmp /fsanitize-coverage=trace-div)
-    endif()
+    target_compile_options(rally_net PRIVATE /fsanitize-coverage=inline-8bit-counters
+        /fsanitize-coverage=edge /fsanitize-coverage=trace-cmp /fsanitize-coverage=trace-div)
     # ASan en MSVC solo trae el runtime dinámico: el DLL junto al exe.
     get_filename_component(_asan_dir ${CMAKE_CXX_COMPILER} DIRECTORY)
     add_custom_command(TARGET fuzz_net_messages POST_BUILD
