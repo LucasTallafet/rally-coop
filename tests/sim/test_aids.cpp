@@ -894,6 +894,40 @@ TEST_CASE("aids: quasi-static roll per g follows the bars of the file in the thr
     MESSAGE("balanceo cuasiestático en asfalto a 60 km/h (diferenciales abiertos):\n", table);
 }
 
+// manejo-2 (lote 11), parte 2, criterios 1 y 2 (prompt; revisión de la tarea, cambio 4): con
+// data/cars/mid_awd_turbo.car y la suspensión media, el balanceo cuasiestático (la misma regresión
+// a 0,3, 0,45 y 0,6 g) es 0,54 °/g ± 10 % (el de antes; alabeo_antes da 0,538) y el reparto
+// delantero de la transferencia lateral, entre 0,50 y 0,55 (el lote 10 daba 0,484). P2 de la
+// revisión: a ±5 % de la cuenta m·g·h/K_φ con la K del archivo.
+TEST_CASE("aids: the manejo-2 car rolls 0.54 degrees per g with 0.50 to 0.55 of the transfer in "
+          "front") {
+    const rally::sim::JoltRuntime runtime;
+    std::string bytes;
+    std::string error;
+    REQUIRE(rally::io::read_file(RALLY_SOURCE_DIR "/data/cars/mid_awd_turbo.car", bytes, error));
+    const CarData car =
+        rally::sim::load_car_or_abort(bytes, "mid_awd_turbo", rally::sim::CarKeys::Full);
+    double sum_ra = 0.0;
+    double sum_aa = 0.0;
+    double split = 0.0;
+    for (const double g : {0.3, 0.45, 0.6}) {
+        const SteadyRoll r = steady_roll_with(SuspensionSetting::Medium, g, car);
+        CHECK(std::abs(r.lateral - g) <= 0.03);
+        sum_ra += r.roll * r.lateral;
+        sum_aa += r.lateral * r.lateral;
+        split += r.front_split / 3.0;
+    }
+    const double per_g = sum_ra / sum_aa;
+    const double predicted = predicted_roll_per_g(car, SuspensionSetting::Medium, false);
+    MESSAGE("mid_awd_turbo.car (media): ", per_g, " °/g (cuenta ", predicted, " °/g, ",
+            100.0 * (per_g / predicted - 1.0), " %); reparto delante ", split);
+    CHECK(per_g >= 0.54 * 0.9);
+    CHECK(per_g <= 0.54 * 1.1);
+    CHECK(split >= 0.50);
+    CHECK(split <= 0.55);
+    CHECK(std::abs(per_g / predicted - 1.0) <= 0.05);
+}
+
 TEST_CASE("aids: dropped from 0.5 m soft and hard bounce at most once more than medium") {
     const rally::sim::JoltRuntime runtime;
     std::array<int, 3> bounces{};
@@ -1202,26 +1236,48 @@ TEST_CASE("aids: ms per step on bench_lap with ABS, traction control high and so
 
 // --- Riesgos del prompt: lo que se pregunta a Lucas -------------------------------------------
 
+// manejo-2 (lote 11; revisión de la tarea, cambio 1, y del plan, cambio 1): también con
+// data/cars/mid_awd_turbo.car, el coche que ajusta el manejo, y con el del lote 10. Como el de
+// reference.car, solo informa.
 TEST_CASE("aids: power-on circle on gravel, maximum beta with traction control low and off") {
     const rally::sim::JoltRuntime runtime;
     std::string table;
-    for (const TractionControl t : {TractionControl::Off, TractionControl::Low}) {
-        WorldDesc desc = flat_world(Surface::Gravel, false, static_cast<float>(40.0 * kKmh));
-        desc.bodies[0].half_x = 300.0f;
-        desc.aids.traction = t;
-        SimWorld world;
-        world.build(desc);
-        world.seal();
-        world.set_telemetry(true);
-        double beta = 0.0;
-        for (int s = 0; s < 6 * kStepsPerSecond; ++s) {
-            world.step(axes_input(0.5, 1.0, 0.0));
-            if (horizontal_speed(world) > 5.0) {
-                beta = std::max(beta, std::abs(static_cast<double>(world.telemetry().beta)));
+    std::string bytes;
+    std::string error;
+    REQUIRE(rally::io::read_file(RALLY_SOURCE_DIR "/data/cars/mid_awd_turbo.car", bytes, error));
+    const CarData lucas_car =
+        rally::sim::load_car_or_abort(bytes, "mid_awd_turbo", rally::sim::CarKeys::Full);
+    REQUIRE(
+        rally::io::read_file(RALLY_SOURCE_DIR "/data/cars/mid_awd_turbo_lote10.car", bytes, error));
+    const CarData lote10_car =
+        rally::sim::load_car_or_abort(bytes, "mid_awd_turbo_lote10", rally::sim::CarKeys::Full);
+    for (const int which : {0, 1, 2}) {
+        table += which == 0   ? "reference.car: "
+                 : which == 1 ? "mid_awd_turbo.car: "
+                              : "mid_awd_turbo_lote10.car: ";
+        for (const TractionControl t : {TractionControl::Off, TractionControl::Low}) {
+            WorldDesc desc = flat_world(Surface::Gravel, false, static_cast<float>(40.0 * kKmh));
+            if (which == 1) {
+                desc.car_data = lucas_car;
+            } else if (which == 2) {
+                desc.car_data = lote10_car;
             }
+            desc.bodies[0].half_x = 300.0f;
+            desc.aids.traction = t;
+            SimWorld world;
+            world.build(desc);
+            world.seal();
+            world.set_telemetry(true);
+            double beta = 0.0;
+            for (int s = 0; s < 6 * kStepsPerSecond; ++s) {
+                world.step(axes_input(0.5, 1.0, 0.0));
+                if (horizontal_speed(world) > 5.0) {
+                    beta = std::max(beta, std::abs(static_cast<double>(world.telemetry().beta)));
+                }
+            }
+            table +=
+                std::string(traction_name(t)) + ": β máximo " + std::to_string(beta * kDeg) + "°; ";
         }
-        table +=
-            std::string(traction_name(t)) + ": β máximo " + std::to_string(beta * kDeg) + "°; ";
     }
     MESSAGE("círculo en grava a fondo con el 50 % de dirección desde 40 km/h (solo se informa): ",
             table);

@@ -31,8 +31,8 @@ travel = 0.20             # m de recorrido total. Estimado (grava)
 frequency_front = 1.6     # Hz. Estimado (grava)
 frequency_rear = 1.8      # Hz. Estimado (grava)
 damping_ratio = 0.35      # fracción del crítico. Estimado
-antiroll_front = 15000    # N/m. Estimado
-antiroll_rear = 10000     # N/m. Estimado
+antiroll_front = 123550   # N/m. manejo-2 (lote 11): 0,54 °/g con la suspensión media (el alabeo de antes) y 0,54 de la transferencia lateral delante (lote 10: 15000, 2,4 °/g y 0,484)
+antiroll_rear = 96550     # N/m. manejo-2 (lote 11): ídem (lote 10: 10000)
 
 # Durezas de la suspensión que elige el jugador (tarea 2.8): multiplicadores sobre la
 # frecuencia del muelle, la fracción del crítico del amortiguador y la rigidez de las barras de

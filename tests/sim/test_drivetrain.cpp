@@ -2785,7 +2785,8 @@ TEST_CASE("drivetrain: the manejo-1 car variants are mid_awd_turbo except their 
          {Variant{"mid_awd_turbo_umbral3000", {"threshold_rpm", "full_rpm"}},
           Variant{"mid_awd_turbo_marchas_cortas", {"gear_1", "gear_2"}},
           Variant{"mid_awd_turbo_alabeo_antes", {"antiroll_front", "antiroll_rear"}},
-          Variant{"mid_awd_turbo", {"threshold_rpm", "full_rpm"}}}) {
+          Variant{"mid_awd_turbo",
+                  {"threshold_rpm", "full_rpm", "antiroll_front", "antiroll_rear"}}}) {
         INFO(v.name);
         const std::vector<CarLine> lines = car_lines(v.name);
         REQUIRE(lines.size() == base.size());
