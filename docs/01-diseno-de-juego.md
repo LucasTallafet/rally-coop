@@ -84,6 +84,7 @@ La velocidad de paso de referencia de una curva es la velocidad límite de su pu
 - La nota se ancla a un punto de la carretera (su distancia `s` a lo largo del trazado), no a un momento. Aparece en el sitio correcto aunque la red vaya con retraso.
 - El cursor puede ir a **cualquier punto** de la carretera, no solo a las curvas que el juego considera importantes. Así se puede cantar, por ejemplo, un quiebro suave sobre una cresta ("6 derecha sobre cresta").
 - Por defecto apunta al siguiente cambio de dirección sin nota por delante del coche. Al enviar una nota, salta al siguiente. Si el coche pasa el cursor, salta al siguiente por delante del coche.
+- El cursor recorre también las curvas que ya tienen nota (anillo doble en el mapa). Cantar con el cursor sobre una la **corrige**: la nota cambia en su sitio, en el panel y en el registro (orden «corregir»). Una nota ya pasada no se corrige.
 - La cruceta salta al cambio de dirección siguiente (arriba) o anterior (abajo). Mantenerla desliza el cursor a lo largo de la carretera, más rápido cuanto más tiempo se mantiene. Con ratón, un clic en cualquier punto de la carretera coloca el cursor ahí (con el puntero fuera, §2).
 
 ### 5.3 Diales
@@ -111,7 +112,7 @@ La velocidad de paso de referencia de una curva es la velocidad límite de su pu
 
 **Borrar.** Un botón con dos gestos:
 
-- **Pulsación:** borra la última nota enviada, con su distancia.
+- **Pulsación:** con el cursor sobre una curva con nota, borra esa nota; si no, borra la última enviada. En los dos casos, con su distancia.
 - **Mantener 1 s:** vacía todas las notas, también las ya pasadas.
 - Una nota borrada no desaparece en silencio: se tacha medio segundo en el panel y suena un aviso de anulado.
 

@@ -25,7 +25,7 @@ Versión final de trabajo · 1 de octubre de 2026
 | Disco | ≤ 1 GB instalado; el estilo low-poly apenas ocupa y el grueso es el audio |
 | Física del tramo cargada entera | Del orden de decenas de MB en tramos largos; se mide en la fase 3 |
 | Espera de validación antes de una pasada | Que no se note: se valida mientras se eligen coche y ajustes. Objetivo a fijar con la medida de la fase 4 |
-| Red | Estado del coche a 30 Hz; < 5 KB/s por sentido sin voz |
+| Red | Estado del coche a 30 Hz; < 5 KB/s por sentido sin voz, de media durante una pasada y medidos en IPv4/UDP (sin lo que añade el túnel de Tailscale; los picos del estado de notas con la cola llena no cuentan) |
 | Latencia de nota (de que el copiloto envía a que el conductor la ve) | La de la red más el búfer de interpolación (60–150 ms) |
 | Simulación del coche | ≤ 0,5 ms por paso de 240 Hz (coche y mundo de pruebas) en un i3-8100 |
 
