@@ -94,8 +94,9 @@ TEST_CASE("notes_log: the rows of a test run in lazadas") {
          "110,curva,ok,5," + a5 + ",H izquierda,,,,500.000,0"},
         {120, 500.0, hazard_order(300.0, NoteMark::DontCut),
          "120,peligro,ok,6,300.000,no cortes,,,140.000,500.000,0"},
+        // La nota de 300 m ya está pasada (coche en 500): «ya pasada», con la nota como está.
         {125, 500.0, mark_order(NoteMark::Bumps),
-         "125,modificador,ok,6,300.000,no cortes baches,,,140.000,500.000,0"},
+         "125,modificador,ya pasada,6,300.000,no cortes,,,140.000,500.000,0"},
         {130, 500.0, clear_all_order(), "130,vaciar,ok,,,,,,,500.000,2"},
         // Sin nada que vaciar, el resultado no es «ok».
         {140, 500.0, clear_all_order(), "140,vaciar,sin nota,,,,,,,500.000,0"},

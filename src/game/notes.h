@@ -129,16 +129,18 @@ enum class NoteResult : std::uint8_t {
     NoNote,  // modificador, distancia, borrado o vaciado sin nota previa; corregir o borrar esta
              // sin una nota con ese ancla
     Invalid, // fuera de rango
-    Passed,  // corregir una nota que el coche ya ha pasado (ancla < `car_s`)
+    Passed,  // corregir, modificar o poner distancia a una nota que el coche ya ha pasado
+             // (ancla < `car_s`)
 };
 
 // Lo que hizo una orden; también lo que necesita el registro.
 struct NoteApplied {
     NoteResult result = NoteResult::Applied;
     bool has_note = false; // `note`: la añadida o cambiada; en EraseLast y EraseThis, la borrada
-                           // tal como era; en CorrectNote, la nueva
+                           // tal como era; en CorrectNote, la nueva; en Mark y Distance
+                           // rechazadas por Passed, la nota destino tal como está
     Note note;
-    // CorrectNote: la nota tal como era (aplicada, o rechazada por Passed).
+    // Solo CorrectNote: la nota tal como era (aplicada, o rechazada por Passed).
     bool has_old = false;
     Note old_note;
     // Notas quitadas: EraseLast 0 o 1; ClearAll 0..kMaxNotes; con la cola llena, la orden que
@@ -165,7 +167,8 @@ public:
 
     // Aplica una orden en el orden en que llega. Sin reservas. Con la cola llena (kMaxNotes), una
     // curva o un peligro echa la nota que llegó primero (por llegada, no por ancla). `car_s`: la
-    // de SimWorld::stage_run() del host; solo CorrectNote la usa (Passed si n.s < car_s).
+    // de SimWorld::stage_run() del host; CorrectNote, Mark y Distance la usan (Passed si la nota
+    // destino tiene s < car_s).
     // Resultados, en este orden: Invalid, NoNote, Passed.
     // CorrectNote: la nota con ese ancla en mm (la última llegada) cambia de grado y de lado,
     // pierde marcas y distancia, conserva su `s`, pasa al final de la llegada con un id nuevo y no
