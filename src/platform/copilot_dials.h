@@ -59,10 +59,17 @@ private:
 // vacía todas las notas). Nunca las dos.
 inline constexpr double kEraseHoldS = 1.0;
 enum class EraseEvent : std::uint8_t { None, EraseLast, ClearAll };
+// Texto del botón de borrar: «borrar» mientras se mantiene y se llena (una pulsación corta borra
+// una sola nota); «vaciado» solo cuando la orden de vaciar ya salió. Escribir «vaciando...» desde
+// la primera pulsación hacía soltar a quien mantenía y a quien solo borraba una nota (lote 11).
+inline const char* erase_button_label(bool cleared) { return cleared ? "vaciado" : "borrar"; }
+
 class EraseButton {
 public:
     EraseEvent update(bool down, double dt_s);
     // 0..1 hacia el vaciado, para dibujar el progreso.
+    // Ya salió la orden de vaciar y el botón sigue pulsado.
+    bool cleared() const { return down_ && fired_; }
     double progress() const {
         return down_ ? (held_s_ < kEraseHoldS ? held_s_ / kEraseHoldS : 1.0) : 0.0;
     }
@@ -152,6 +159,7 @@ struct DialsView {
     int selected = -1;                          // posición elegida del dial abierto
     int counter_m = kCounterStartM;
     double erase_progress = 0.0;
+    bool erase_cleared = false; // la orden de vaciar ya salió (botón aún pulsado)
     // El destello de lo que se acaba de confirmar: qué dial, la posición (−1 en la distancia, que
     // enseña todo el contador), el lado del principal y cuánto queda (1 → 0).
     DialKind flash = DialKind::None;

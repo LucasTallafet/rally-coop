@@ -147,8 +147,7 @@ void DialsDraw::draw(Overlay& overlay, const DialsGeometry& g, const DialsView& 
                       g.erase.h, Fade(kSelected, 0.55f));
     }
     centered(overlay, Layer::DialsLeft, g.erase.x + g.erase.w / 2, g.erase.y + g.erase.h / 2,
-             view.erase_progress > 0.0 ? "vaciando..." : "borrar",
-             view.erase_progress > 0.0 ? kSelected : kText, true);
+             erase_button_label(view.erase_cleared), view.erase_cleared ? kSelected : kText, true);
     if (cursor_note >= 0 && cursor_note < notes.count) {
         overlay.text_fit(Layer::DialsLeft, g.cursor_note_line.x, g.cursor_note_line.y,
                          "cursor: " +
