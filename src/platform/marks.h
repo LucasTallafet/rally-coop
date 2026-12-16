@@ -37,7 +37,7 @@ enum class MarkOutcome : std::uint8_t {
     Written,
     NoSteps, // paso 0: la grabación no se escribirá (RecordingSession::finish), no hay momento que
              // marcar
-    NoFile, // sin ruta: no hay grabación
+    NoFile,  // sin ruta: no hay grabación
     Error,
 };
 
