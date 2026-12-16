@@ -78,3 +78,10 @@ Se activa si la rama toca `src/sim`, `src/gen`, `src/net`, `src/game` o `src/io`
    - las grabaciones de `tests/data/recordings` tienen que estar regeneradas.
 5. **Nada de la simulación lee la plataforma, el render ni el audio.**
 6. **Informe en `<tarea>-determinismo.md`:** **Pasa** o **No pasa**, con la línea de cada problema.
+
+## Lecciones de los lotes
+
+- **Lote 10.** Un test que pasa no prueba que el gesto del jugador funcione: «vaciar» pasaba sus tests y Lucas no consigue usarlo. En las tareas de entrada, el revisor pide un criterio con el gesto real (ratón, mando y teclado) y la orden que debe quedar en el registro.
+- **Lote 10.** Los criterios escritos como cociente necesitan un suelo absoluto cuando las cifras son pequeñas (`stage_exits` 1a, `stage_world`).
+- **Lote 10.** Las rutas de archivo se resuelven siempre con `resolve_data_path`. El verificador prueba el exe lanzado desde su carpeta y desde la raíz (`--car`, lote 10).
+- **Lote 10.** Un cambio de la física se mide antes de aplicarlo (`manejo-medida` → `manejo-1`): evitó tocar el embrague, que no habría arreglado nada.
