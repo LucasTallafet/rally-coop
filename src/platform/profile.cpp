@@ -507,8 +507,6 @@ std::string profile_label(int index, int count, const Profile& profile, bool mod
 
 std::string profile_csv_header() { return "fecha,grabacion,archivo_perfil,nombre,modificado\n"; }
 
-namespace {
-
 std::string csv_field(const std::string& value) {
     if (value.find_first_of(",\"\n\r") == std::string::npos) {
         return value;
@@ -522,8 +520,6 @@ std::string csv_field(const std::string& value) {
     }
     return out + "\"";
 }
-
-} // namespace
 
 bool should_log_row(bool recording_written, const RecordingTag& tag) {
     return recording_written && tag.valid;

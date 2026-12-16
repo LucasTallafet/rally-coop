@@ -55,6 +55,7 @@ El test `keys: docs/teclas.md matches the generated table` comprueba que coincid
 | --- | --- |
 | C | Captura del fotograma: captura_NNN.png junto al exe |
 | L | Registro por fotograma: fotogramas_NNN.csv junto al exe |
+| Intro · botón de la derecha de la cara derecha (B Xbox, Círculo PlayStation, A Switch Pro) | Marcar este momento: apunta el paso, la s y la t del tramo, la velocidad y el perfil en una fila de grabaciones/<grabación>-marcas.csv, junto a la grabación, y avisa un segundo con «marca N» y un pitido; vale en marcha, en pausa, en la zona, en el tramo y a ciegas; no entra en la grabación ni en la simulación; sin pasos simulados no marca; con el mando llega unos 4 pasos tarde |
 
 **Depuración**
 

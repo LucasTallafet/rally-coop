@@ -151,6 +151,41 @@ TEST_CASE("note beeps: pause is silent, blind mode does not mute, a new world ta
     CHECK(e.left == 0.0);
 }
 
+TEST_CASE("note beeps: the driver's mark sounds in pause, on both channels, and does not repeat") {
+    NoteBeeps beeps;
+    AudioSnapshot s = base_snapshot();
+    s.paused = true;
+    render_energy(beeps, s, 480); // la base, en pausa
+    s.mark_beeps = 1;
+    Energy e = render_energy(beeps, s, 4800);
+    CHECK(e.left > 1.0);
+    CHECK(e.right > 1.0);
+    CHECK(e.left == doctest::Approx(e.right));
+    // No se repite sin otro incremento.
+    e = render_energy(beeps, s, kSecond);
+    CHECK(e.left == 0.0);
+    // Una nota en pausa sigue callando (suena al reanudar) y la marca no se repite entonces.
+    s.note_beeps_left = 1;
+    e = render_energy(beeps, s, 4800);
+    CHECK(e.left == 0.0);
+    s.paused = false;
+    e = render_energy(beeps, s, 4800);
+    CHECK(e.left > 1.0);
+    CHECK(e.right == 0.0);
+    // Una marca con un pitido de nota sonando no lo corta: las dos suenan a la vez.
+    s.note_beeps_left = 2;
+    s.mark_beeps = 2;
+    e = render_energy(beeps, s, 4800);
+    CHECK(e.right > 1.0);
+    // Volumen cero y otra generación: nada.
+    NoteBeeps fresh;
+    AudioSnapshot w = base_snapshot();
+    render_energy(fresh, w, 480);
+    w.generation = 2;
+    w.mark_beeps = 5;
+    e = render_energy(fresh, w, 4800);
+    CHECK(e.left == 0.0);
+}
 TEST_CASE("note beeps: cost of a callback with a beep") {
     NoteBeeps beeps;
     AudioSnapshot s = base_snapshot();

@@ -24,7 +24,8 @@ public:
         Pause,
         Glyphs,
         Overflow,
-        Stage,       // el tramo: carga, errores y sucesos de la pasada (parciales, recolocaciones)
+        Mark,  // «marca N» (lote 11): 1 s; antes del resto para que se vea aunque haya dos fijos
+        Stage, // el tramo: carga, errores y sucesos de la pasada (parciales, recolocaciones)
         StageFinish, // la meta del tramo: su resultado, más tiempo en pantalla
         Car,
         Recording,

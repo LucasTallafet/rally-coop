@@ -145,6 +145,20 @@ constexpr KeyBinding kRows[] = {
      "quedan en la carpeta grabaciones, en el registro de la partida (-notas.csv), junto a las "
      "de un copiloto: la columna origin dice si cada orden fue del bot o de una persona; no se "
      "guarda en ajustes.txt"},
+    {a(WorldAction::Mark),
+     {chord(Key::Enter), {}},
+     kNoAction,
+     {},
+     PadControl::FaceEast,
+     kContextAll,
+     KeyBlock::Recording,
+     30,
+     "Marcar este momento",
+     "apunta el paso, la s y la t del tramo, la velocidad y el perfil en una fila de "
+     "grabaciones/<grabación>-marcas.csv, junto a la grabación, y avisa un segundo con «marca N» y "
+     "un pitido; vale en marcha, en pausa, en la zona, en el tramo y a ciegas; no entra en la "
+     "grabación ni en la simulación; sin pasos simulados no marca; con el mando llega unos 4 pasos "
+     "tarde"},
 };
 
 } // namespace

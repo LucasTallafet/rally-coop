@@ -16,8 +16,9 @@ constexpr float kTwoPi = 6.283185307179586476925f;
 void NoteBeeps::reset() {
     started_ = false;
     generation_ = 0;
-    left_ = right_ = hazard_ = erase_ = 0;
+    left_ = right_ = hazard_ = erase_ = mark_ = 0;
     voices_ = {};
+    mark_voice_ = {};
 }
 
 void NoteBeeps::Voice::start(float start_hz, float end_hz, float seconds) {
@@ -52,43 +53,58 @@ void NoteBeeps::render_add(float* out, int frames, const AudioSnapshot& s, float
     if (!s.active) {
         started_ = false;
         voices_ = {};
+        mark_voice_ = {};
         return;
     }
-    if (s.paused && started_ && s.generation == generation_) {
-        return; // en pausa no se consumen los contadores: suenan al reanudar
-    }
+    // En pausa no se consumen los contadores de las notas (ni avanzan sus voces): suenan al
+    // reanudar. La marca sí suena.
+    const bool hold = s.paused && started_ && s.generation == generation_;
     if (!started_ || s.generation != generation_) {
         generation_ = s.generation;
         left_ = s.note_beeps_left;
         right_ = s.note_beeps_right;
         hazard_ = s.note_hazard_beeps;
         erase_ = s.note_erase_beeps;
+        mark_ = s.mark_beeps;
         voices_ = {};
+        mark_voice_ = {};
         started_ = true;
     }
-    if (s.note_beeps_left != left_) {
-        left_ = s.note_beeps_left;
-        voices_[0].start(kBeepNoteHz, kBeepNoteHz, kBeepNoteSeconds);
+    if (s.mark_beeps != mark_) {
+        mark_ = s.mark_beeps;
+        mark_voice_.start(kBeepHazardHz, kBeepHazardHz, kBeepHazardSeconds);
     }
-    if (s.note_beeps_right != right_) {
-        right_ = s.note_beeps_right;
-        voices_[1].start(kBeepNoteHz, kBeepNoteHz, kBeepNoteSeconds);
+    if (!hold) {
+        if (s.note_beeps_left != left_) {
+            left_ = s.note_beeps_left;
+            voices_[0].start(kBeepNoteHz, kBeepNoteHz, kBeepNoteSeconds);
+        }
+        if (s.note_beeps_right != right_) {
+            right_ = s.note_beeps_right;
+            voices_[1].start(kBeepNoteHz, kBeepNoteHz, kBeepNoteSeconds);
+        }
+        if (s.note_hazard_beeps != hazard_) {
+            hazard_ = s.note_hazard_beeps;
+            voices_[0].start(kBeepHazardHz, kBeepHazardHz, kBeepHazardSeconds);
+            voices_[1].start(kBeepHazardHz, kBeepHazardHz, kBeepHazardSeconds);
+        }
+        if (s.note_erase_beeps != erase_) {
+            erase_ = s.note_erase_beeps;
+            voices_[0].start(kBeepEraseStartHz, kBeepEraseEndHz, kBeepEraseSeconds);
+            voices_[1].start(kBeepEraseStartHz, kBeepEraseEndHz, kBeepEraseSeconds);
+        }
     }
-    if (s.note_hazard_beeps != hazard_) {
-        hazard_ = s.note_hazard_beeps;
-        voices_[0].start(kBeepHazardHz, kBeepHazardHz, kBeepHazardSeconds);
-        voices_[1].start(kBeepHazardHz, kBeepHazardHz, kBeepHazardSeconds);
-    }
-    if (s.note_erase_beeps != erase_) {
-        erase_ = s.note_erase_beeps;
-        voices_[0].start(kBeepEraseStartHz, kBeepEraseEndHz, kBeepEraseSeconds);
-        voices_[1].start(kBeepEraseStartHz, kBeepEraseEndHz, kBeepEraseSeconds);
-    }
-    const float gain = kBeepGain * std::clamp(volume, 0.0f, 1.0f) * (s.paused ? 0.0f : 1.0f);
+    const float level = kBeepGain * std::clamp(volume, 0.0f, 1.0f);
+    const float note_gain = level * (s.paused ? 0.0f : 1.0f);
     for (int i = 0; i < frames; ++i) {
-        out[2 * i] += gain * voices_[0].step();
-        out[2 * i + 1] += gain * voices_[1].step();
+        const float mark = level * mark_voice_.step();
+        if (hold) {
+            out[2 * i] += mark;
+            out[2 * i + 1] += mark;
+        } else {
+            out[2 * i] += note_gain * voices_[0].step() + mark;
+            out[2 * i + 1] += note_gain * voices_[1].step() + mark;
+        }
     }
 }
-
 } // namespace rally::platform

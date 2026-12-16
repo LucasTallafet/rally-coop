@@ -1,12 +1,14 @@
 #pragma once
 
 #include "io/recording.h"
+#include "platform/marks.h"
 #include "platform/profile.h"
 #include "sim/sim_input.h"
 #include "sim/sim_world.h"
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace rally::platform {
 
@@ -46,11 +48,25 @@ public:
     // Último error al escribir (vacío si ninguno).
     const std::string& error() const { return error_; }
 
+    // La ruta de un archivo hermano de la grabación (UTF-8, en la carpeta de las grabaciones y con
+    // su nombre sin .rrec): sibling_path("-notas.csv"), sibling_path("-marcas.csv"). Sin grabación,
+    // «partida». Es la única forma de calcularla (recording_sibling_name).
+    std::string sibling_path(std::string_view suffix) const;
+    // El perfil de prueba con el que empezó (vacío sin perfil).
+    const std::string& profile_name() const { return tag_.profile_name; }
+    // Apunta una marca del conductor en <grabación>-marcas.csv (platform/marks). Sin grabación
+    // activa
+    // (--golden) no hace nada: NoFile.
+    MarkOutcome mark(const MarkInput& input, int& number, std::string& error) {
+        return active() ? marks_.add(input, number, error) : MarkOutcome::NoFile;
+    }
+
 private:
     io::Recorder recorder_;
     std::string name_;
     std::string path_;
     std::string error_;
+    MarkLog marks_;    // las marcas de esta grabación (start() lo reinicia)
     RecordingTag tag_; // el perfil de prueba con el que empezó (lote 10); sin perfil: no vale
 };
 

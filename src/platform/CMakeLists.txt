@@ -49,6 +49,7 @@ add_library(rally_loop STATIC
     demo_zone_modes_keys.cpp
     demo_profile_keys.cpp
     key_effects.cpp
+    marks.cpp
     profile.cpp
     profile_banner.cpp
     world_desc.cpp
