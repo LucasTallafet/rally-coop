@@ -863,7 +863,14 @@ TEST_CASE("stage_world: the lote 7 layer does not make the car jump on the strai
     // sin contacto, de hasta un 8 % a 0) y el cociente sube aunque la capa salta menos que antes
     // en todas las celdas. El p99 con la capa se compara con 1,30 × el mayor de lazadas en esta
     // ejecución y lazadas con kSimVersion 8 (kPlainP99V8, la base con la que se fijó el
-    // criterio); el cociente con la de ahora se informa. Aviso de manejo-1 para el consultor.
+    // criterio); el cociente con la de ahora se informa.
+    // Origen de kPlainP99V8 (manejo-2, lote 11, parte 5): el p99 de lazadas sin capa medido por
+    // este test en la base de manejo-1 (lote 10): integracion 87bcec0, kSimVersion 8, huella
+    // 0x66c9e3a86632750e (mensajes/lote-10/manejo-1-informe.md). Con las barras corregidas y el
+    // cociente contra lazadas de ahora fallaban 6 de las 12 celdas, con cocientes de 1,45 a 2,77
+    // sobre el 1,30 (manejo-1-informe-3.md). Decisión del consultor (manejo-1-respuesta-3.md
+    // §1.1): la comparación con el mayor de las dos bases se queda; cuando se vuelva a tocar la
+    // capa, esta base congelada deja de valer y se sustituye por un límite absoluto (2.10).
     constexpr double kPlainP99V8[3][4] = {{188.109, 518.427, 490.821, 291.001},
                                           {340.389, 605.486, 562.206, 311.118},
                                           {436.851, 611.166, 631.897, 365.879}};
