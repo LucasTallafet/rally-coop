@@ -67,12 +67,18 @@ struct Model {
             if (notes.empty()) {
                 return NoteResult::NoNote;
             }
+            if (notes.back().s < car_s) {
+                return NoteResult::Passed;
+            }
             notes.back().marks = static_cast<std::uint16_t>(notes.back().marks |
                                                             (1u << static_cast<unsigned>(o.mark)));
             return NoteResult::Applied;
         case NoteOrderKind::Distance:
             if (notes.empty()) {
                 return NoteResult::NoNote;
+            }
+            if (notes.back().s < car_s) {
+                return NoteResult::Passed;
             }
             notes.back().distance = o.distance;
             return NoteResult::Applied;
@@ -543,7 +549,7 @@ TEST_CASE("notes: a full queue drops the note that arrived first, by arrival and
     CHECK(q.last().id == 257);
     CHECK_FALSE(q.view(3000.0).has_next); // ya no queda nada por delante del coche
     // Un modificador posterior cae en la nueva.
-    q.apply(mark_order(NoteMark::Opens), 3000.0);
+    q.apply(mark_order(NoteMark::Opens), 300.0); // coche antes del ancla de la nueva (300)
     CHECK(q.last().id == 257);
     CHECK(q.last().marks == mark_bit(NoteMark::Opens));
     // Un peligro suelto con la cola llena también echa a la primera.
@@ -1051,4 +1057,165 @@ TEST_CASE("notes: two passes with the same orders leave the same queue") {
     CHECK(a.first == b.first);
     CHECK(a.second == b.second);
     CHECK_FALSE(a.first.empty());
+}
+
+// ---- Modificador y distancia sobre una nota ya pasada (lote 11, N2) ----
+
+namespace {
+
+std::vector<Note> snapshot(const NoteQueue& q) {
+    std::vector<Note> v;
+    for (int i = 0; i < q.size(); ++i) {
+        v.push_back(q.at(i));
+    }
+    return v;
+}
+
+// Una orden rechazada no cambia ninguna nota ni cuenta borradas.
+void check_untouched(const NoteQueue& q, const std::vector<Note>& before, std::uint32_t erased) {
+    REQUIRE(q.size() == static_cast<int>(before.size()));
+    for (int i = 0; i < q.size(); ++i) {
+        CHECK(q.at(i) == before[static_cast<std::size_t>(i)]);
+    }
+    CHECK(q.erased_total() == erased);
+}
+
+} // namespace
+
+TEST_CASE("notes: mark and distance on a passed note are refused and change nothing") {
+    for (const bool use_mark : {true, false}) {
+        INFO("orden: ", use_mark ? "modificador" : "distancia");
+        const NoteOrder order =
+            use_mark ? mark_order(NoteMark::Tightens) : distance_order(counter_distance(50));
+        NoteQueue q = three_notes(); // 100, 200, 300; la última con «larga» y 80
+        const std::vector<Note> before = snapshot(q);
+        // Coche en el ancla: se aplica. Un milímetro más allá: ya pasada.
+        NoteApplied a = q.apply(order, 300.0);
+        CHECK(a.result == NoteResult::Applied);
+        q = three_notes();
+        const std::uint32_t revision = q.revision();
+        a = q.apply(order, 300.001);
+        CHECK(a.result == NoteResult::Passed);
+        REQUIRE(a.has_note);
+        CHECK(a.note == before.back()); // la nota destino, tal como está
+        CHECK_FALSE(a.has_old);
+        CHECK(a.erased == 0);
+        check_untouched(q, before, 0);
+        CHECK(q.last_result() == NoteResult::Passed);
+        CHECK(q.revision() == revision + 1); // la revisión sube: la tablet recibe el aviso
+        // Coche recolocado por detrás del ancla: vuelve a aplicarse.
+        a = q.apply(order, 50.0);
+        CHECK(a.result == NoteResult::Applied);
+        CHECK_FALSE(q.at(2) == before.back());
+    }
+}
+
+TEST_CASE("notes: mark and distance keep the order Invalid, NoNote, Passed") {
+    NoteQueue q;
+    q.reset(1000.0);
+    CHECK(q.apply(mark_order(NoteMark::Opens), 900.0).result == NoteResult::NoNote);
+    CHECK(q.apply(distance_order(counter_distance(50)), 900.0).result == NoteResult::NoNote);
+    q.apply(corner(100.0, NoteGrade::G3, NoteSide::Left), 0.0);
+    NoteOrder bad = distance_order(counter_distance(50));
+    bad.distance.metres = 995; // fuera de rango
+    CHECK(q.apply(bad, 900.0).result == NoteResult::Invalid);
+    CHECK(q.apply(mark_order(NoteMark::Opens), 900.0).result == NoteResult::Passed);
+}
+
+TEST_CASE("notes: a lone hazard that is passed also refuses a mark") {
+    NoteQueue q;
+    q.reset(1000.0);
+    q.apply(hazard_order(400.0, NoteMark::Crest), 0.0);
+    const std::vector<Note> before = snapshot(q);
+    // El dial de peligros manda mark_order: sobre un peligro ya pasado, «ya pasada».
+    CHECK(q.apply(mark_order(NoteMark::Bumps), 450.0).result == NoteResult::Passed);
+    check_untouched(q, before, 0);
+    CHECK(q.apply(mark_order(NoteMark::Bumps), 399.0).result == NoteResult::Applied);
+}
+
+TEST_CASE("notes: after erase the new last note may be passed and then refuses a mark") {
+    NoteQueue q = three_notes();
+    q.apply(corner(250.0, NoteGrade::G2, NoteSide::Right), 0.0); // la última, por delante
+    CHECK(q.apply(erase_last_order(), 400.0).result == NoteResult::Applied);
+    const std::vector<Note> before = snapshot(q);
+    CHECK(q.apply(mark_order(NoteMark::Opens), 400.0).result == NoteResult::Passed);
+    check_untouched(q, before, 1);
+    // Con «borrar esta» de la última, igual.
+    q = three_notes();
+    CHECK(q.apply(erase_this_order(300.0), 400.0).result == NoteResult::Applied);
+    CHECK(q.apply(distance_order(counter_distance(50)), 400.0).result == NoteResult::Passed);
+}
+
+// Datos de `grabaciones/20261216-113201-notas.csv` (sesión de Lucas del 2026-12-16, tramo Sierra),
+// pasos 9505 a 24246: cada fila con su `car_s`. El CSV solo da el texto de la nota, no el
+// modificador pedido: donde la fila no cambia el texto se usa uno que la nota no tiene
+// (Tightens), y en 17498 y 17522 Opens (la única marca que había).
+TEST_CASE("notes: the 113201 log replays with ya pasada where the car was past the note") {
+    struct Row {
+        int step;
+        NoteOrder order;
+        double car_s;
+        NoteResult result;
+        std::uint32_t id;       // id de la nota de la fila; 0 = vaciar
+        const char* note_after; // texto de la nota destino tras la orden
+    };
+    const NoteResult ok = NoteResult::Applied;
+    const NoteResult passed = NoteResult::Passed;
+    const Row rows[] = {
+        {9505, corner(242.356, NoteGrade::G3, NoteSide::Left), 197.769, ok, 1, "3 izquierda"},
+        {9748, corner(382.887, NoteGrade::G3, NoteSide::Left), 205.818, ok, 2, "3 izquierda"},
+        {15899, mark_order(NoteMark::Opens), 603.305, passed, 2, "3 izquierda"},
+        {17102, distance_order(counter_distance(50)), 758.030, passed, 2, "3 izquierda"},
+        {17498, mark_order(NoteMark::Opens), 805.333, passed, 2, "3 izquierda"},
+        {17522, mark_order(NoteMark::Opens), 807.968, passed, 2, "3 izquierda"},
+        {18008, mark_order(NoteMark::Long), 855.319, passed, 2, "3 izquierda"},
+        {18672, corner(995.483, NoteGrade::G2, NoteSide::Left), 919.348, ok, 3, "2 izquierda"},
+        {18924, mark_order(NoteMark::Long), 940.208, ok, 3, "2 izquierda larga"},
+        {19272, mark_order(NoteMark::Opens), 968.965, ok, 3, "2 izquierda se abre larga"},
+        {20019, mark_order(NoteMark::Tightens), 1025.269, passed, 3, "2 izquierda se abre larga"},
+        {20319, mark_order(NoteMark::Tightens), 1051.567, passed, 3, "2 izquierda se abre larga"},
+        {20583, corner(1140.990, NoteGrade::G4, NoteSide::Right), 1071.821, ok, 4, "4 derecha"},
+        {21815, mark_order(NoteMark::Long), 1143.005, passed, 4, "4 derecha"},
+        {21935, distance_order(counter_distance(50)), 1150.787, passed, 4, "4 derecha"},
+        {21975, erase_last_order(), 1152.927, ok, 4, "4 derecha"},
+        // El fallo N2: la última pasa a ser la 3, ya pasada.
+        {22979, mark_order(NoteMark::Tightens), 1186.672, passed, 3, "2 izquierda se abre larga"},
+        // Añadida: no está en el registro; comprueba la distancia sobre la nota 3 ya pasada.
+        {22980, distance_order(counter_distance(50)), 1186.672, passed, 3,
+         "2 izquierda se abre larga"},
+        {23098, corner(1263.255, NoteGrade::G4, NoteSide::Right), 1190.707, ok, 5, "4 derecha"},
+        {23526, clear_all_order(), 1196.996, ok, 0, ""},
+        {24246, corner(1263.255, NoteGrade::G3, NoteSide::Left), 1195.913, ok, 6, "3 izquierda"},
+    };
+    NoteQueue q;
+    q.reset(2000.0);
+    for (const Row& r : rows) {
+        INFO("paso ", r.step);
+        const std::vector<Note> before = snapshot(q);
+        const std::uint32_t erased = q.erased_total();
+        const NoteApplied a = q.apply(r.order, r.car_s);
+        CHECK(a.result == r.result);
+        CHECK(q.last_result() == r.result);
+        if (r.id != 0) {
+            REQUIRE(a.has_note);
+            CHECK(a.note.id == r.id);
+            CHECK(note_call_text(a.note) == r.note_after);
+        }
+        if (r.result == passed) {
+            check_untouched(q, before, erased);
+            CHECK(a.erased == 0);
+            CHECK_FALSE(a.has_old);
+        }
+    }
+    // Al final: solo queda la nota 6; se borraron 1 (borrar) + 4 (vaciar: 1, 2, 3 y 5).
+    REQUIRE(q.size() == 1);
+    CHECK(q.at(0).id == 6);
+    CHECK(q.at(0).s == doctest::Approx(1263.255));
+    REQUIRE(q.erased_total() == 5);
+    CHECK(q.erased(0).id == 4);
+    CHECK(note_call_text(q.erased(0)) == "4 derecha");
+    CHECK(note_call_text(q.erased(1)) == "3 izquierda");
+    CHECK(note_call_text(q.erased(2)) == "3 izquierda");
+    CHECK(note_call_text(q.erased(3)) == "2 izquierda se abre larga");
+    CHECK(q.erased(4).id == 5);
 }

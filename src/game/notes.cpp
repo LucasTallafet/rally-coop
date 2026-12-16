@@ -175,12 +175,17 @@ NoteApplied NoteQueue::apply(const NoteOrder& order, double car_s) {
             break;
         }
         Note& n = notes_[static_cast<std::size_t>(count_ - 1)];
+        out.has_note = true;
+        out.note = n;
+        if (n.s < car_s) {
+            out.result = NoteResult::Passed; // la misma regla que «corregir»: no cambia nada
+            break;
+        }
         if (order.kind == NoteOrderKind::Mark) {
             n.marks = static_cast<std::uint16_t>(n.marks | mark_bit(order.mark));
         } else {
             n.distance = order.distance;
         }
-        out.has_note = true;
         out.note = n;
         break;
     }

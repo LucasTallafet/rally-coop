@@ -197,6 +197,14 @@ TEST_CASE("copilot bot: at 150 kmh no note is sung closer than 60 m") {
             max_late = std::max(max_late, late);
         }
         MESSAGE(st->axis.name(), ": mayor retraso de una nota a 150 km/h: ", max_late, " pasos");
+        // Informe, sin umbral: órdenes del bot que salen «ya pasada» (marca o distancia sobre una
+        // nota que el coche ya ha pasado).
+        int passed = 0;
+        for (const Emitted& e : all) {
+            passed += e.applied.result == NoteResult::Passed ? 1 : 0;
+        }
+        MESSAGE(st->axis.name(), ": ordenes del bot en ya pasada a 150 km/h: ", passed, " de ",
+                all.size());
     }
 }
 
