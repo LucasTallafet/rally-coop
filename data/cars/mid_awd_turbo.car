@@ -168,8 +168,8 @@ cylinders = 4             # solo para el sonido del motor (tarea 2.7)
 [turbo]
 max_boost_bar = 1.45      # válvula de descarga. Fuente (1,4-1,5)
 boost_gain_per_bar = 0.8429 # g en T = T_atm·(1 + g·p): (1/0,45 - 1)/1,45, el par sin presión es el 45 %
-threshold_rpm = 3500      # por debajo, sin presión. Estimado
-full_rpm = 5000           # desde aquí, objetivo pleno. Estimado
+threshold_rpm = 3000      # por debajo, sin presión. Prueba del lote 10, perfil 04 («el más estable»); manejo-2 (lote 11)
+full_rpm = 4500           # desde aquí, objetivo pleno. Prueba del lote 10, perfil 04; manejo-2 (lote 11)
 rise_time = 0.39          # s: constante de subida a rise_reference_rpm (90 % en 0,9 s). Estimado
 rise_reference_rpm = 4500 # la constante de subida crece a bajas rpm (× 4500/rpm)
 fall_time = 0.11          # s: constante de bajada (< 10 % en 0,25 s). Estimado

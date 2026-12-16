@@ -1,4 +1,5 @@
-# Variante para el A/B de manejo-1 (lote 10): mid_awd_turbo.car con las barras que dan el alabeo
+# Variante para el A/B de manejo-1 (lote 10): el coche del lote 10 (mid_awd_turbo_lote10.car,
+# turbo a 3500/5000 rpm) con las barras que dan el alabeo
 # de antes de la parte 4. Hasta manejo-1, Jolt aplicaba la barra multiplicada por dt·(c + dt·k)
 # de su eje (×7,69 delante y ×10,65 detrás con la suspensión media); desde manejo-1 la barra
 # efectiva es la del archivo. Estas son 15000 × 7,6913 y 10000 × 10,6502: con la suspensión
