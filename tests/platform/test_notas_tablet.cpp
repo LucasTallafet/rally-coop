@@ -429,5 +429,5 @@ TEST_CASE("notas-tablet N1: dials_draw.cpp has no double-encoded UTF-8 (mojibake
     }
     CHECK(doubled == 0);
     // Y lo que debe seguir bien: la tablet dice «última» con sus bytes de siempre.
-    CHECK(src.find("\"ú" "ltima: \"") != std::string::npos);
+    CHECK(src.find("\"última: \"") != std::string::npos);
 }
