@@ -409,3 +409,25 @@ TEST_CASE("notas-tablet N1: the drawing takes the erase text from erase_button_t
     CHECK(src.find("vaciando") == std::string::npos);
     CHECK(src.find("\"borrar\"") == std::string::npos);
 }
+
+TEST_CASE("notas-tablet N1: dials_draw.cpp has no double-encoded UTF-8 (mojibake)") {
+    // Guardia de un fallo real del lote 11: reescribir el archivo con otra codificación dejó
+    // «última» como C3 83 C2 BA, y la tablet habría mostrado el texto roto. Un carácter UTF-8 leído
+    // como Latin-1 y vuelto a guardar empieza por C3 83 o C3 82 seguido de un byte C2 xx.
+    std::ifstream file(RALLY_SOURCE_DIR "/src/platform/dials_draw.cpp", std::ios::binary);
+    REQUIRE(file.good());
+    std::ostringstream text;
+    text << file.rdbuf();
+    const std::string src = text.str();
+    int doubled = 0;
+    for (std::size_t i = 0; i + 3 < src.size(); ++i) {
+        const auto b = [&](std::size_t k) { return static_cast<unsigned char>(src[i + k]); };
+        if (b(0) == 0xC3 && (b(1) == 0x83 || b(1) == 0x82) && b(2) == 0xC2 && b(3) >= 0x80 &&
+            b(3) <= 0xBF) {
+            ++doubled;
+        }
+    }
+    CHECK(doubled == 0);
+    // Y lo que debe seguir bien: la tablet dice «última» con sus bytes de siempre.
+    CHECK(src.find("\"ú" "ltima: \"") != std::string::npos);
+}
