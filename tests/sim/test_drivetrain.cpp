@@ -1824,10 +1824,17 @@ namespace {
 // centrada en el coche (800 × 800 m): los trompos de 3ª a 70 km/h no se salen de ella.
 struct TractionStart {
     double seconds = -1.0;     // desde que suelta (o desde parado) hasta 30 km/h; −1: no llega
-    double cut_fraction = 0.0; // del tiempo hasta 30 km/h con el control cortando
+    double cut_fraction = 0.0; // de los pasos hasta 30 km/h con el control cortando (> 0 N·m)
     double mean_slip = 0.0;    // |ω·r − v_x| medio de las motrices con carga en la ventana de 2 s
+    int window_steps = 0;      // pasos de la ventana medidos (kWindowSteps si se completa)
+    int window_cut_steps = 0;  // pasos de la ventana con el control cortando
     double release_kmh = 0.0;
 };
+
+// La ventana del deslizamiento: 2 s desde el primer paso con d·v > 0,1 m/s. El bucle sigue hasta
+// completarla aunque ya haya pasado de 30 km/h (revisión de Codex, vuelta 2: si no, cada nivel
+// medía una ventana distinta); el tiempo es el del primer paso a 30 km/h.
+constexpr int kWindowSteps = 2 * kStepsPerSecond;
 
 TractionStart traction_start(const CarData& car, Surface surface, int gear, double kmh, bool spin,
                              TractionControl traction) {
@@ -1848,19 +1855,20 @@ TractionStart traction_start(const CarData& car, Surface surface, int gear, doub
     r.release_kmh = forward_speed(world) / kKmh;
     const double d = gear < 0 ? -1.0 : 1.0;
     int cut_steps = 0;
-    int steps = 0;
     int window_from = -1; // primer paso con d·v > 0,1 m/s
     double slip_sum = 0.0;
     int slip_n = 0;
-    for (; steps < 10 * kStepsPerSecond; ++steps) {
+    for (int steps = 0; steps < 12 * kStepsPerSecond; ++steps) {
         world.step(input(1.0));
         const DrivetrainOutput& out = world.car_controller().drivetrain();
-        cut_steps += out.traction_torque_cut > 0.0f ? 1 : 0;
+        const bool cutting = out.traction_torque_cut > 0.0f;
         const double fwd = d * forward_speed(world);
         if (window_from < 0 && fwd > 0.1) {
             window_from = steps;
         }
-        if (window_from >= 0 && steps < window_from + 2 * kStepsPerSecond) {
+        if (window_from >= 0 && steps < window_from + kWindowSteps) {
+            ++r.window_steps;
+            r.window_cut_steps += cutting ? 1 : 0;
             for (int i = 0; i < kWheelCount; ++i) {
                 const rally::sim::WheelOutput& w = world.car_controller().wheel(i);
                 if (w.contact &&
@@ -1870,13 +1878,20 @@ TractionStart traction_start(const CarData& car, Surface surface, int gear, doub
                 }
             }
         }
-        if (r.seconds < 0.0 && fwd >= 30.0 * kKmh) {
-            r.seconds = static_cast<double>(steps + 1) / kStepsPerSecond;
-            ++steps;
+        if (r.seconds < 0.0) {
+            cut_steps += cutting ? 1 : 0;
+            if (fwd >= 30.0 * kKmh) {
+                r.seconds = static_cast<double>(steps + 1) / kStepsPerSecond;
+                r.cut_fraction = static_cast<double>(cut_steps) / static_cast<double>(steps + 1);
+            } else if (steps + 1 >= 10 * kStepsPerSecond) {
+                r.cut_fraction = static_cast<double>(cut_steps) / static_cast<double>(steps + 1);
+                break; // no llega a 30 km/h en 10 s
+            }
+        }
+        if (r.seconds > 0.0 && r.window_steps >= kWindowSteps) {
             break;
         }
     }
-    r.cut_fraction = static_cast<double>(cut_steps) / std::max(steps, 1);
     r.mean_slip = slip_n > 0 ? slip_sum / slip_n : 0.0;
     check_lcp(world);
     return r;
@@ -1889,8 +1904,11 @@ TractionStart traction_start(const CarData& car, Surface surface, int gear, doub
 // peor caso de cada una, el tiempo hasta 30 km/h frente al del control apagado: 1. «bajo» en grava
 // ≤ 1,05 veces; 2. «alto» en grava y en asfalto ≤ 1,15 veces; 3. el deslizamiento medio de las
 // motrices en los 2 s desde que el coche va en el sentido de la marcha, menor que apagado en los
-// dos niveles, en las salidas desde parado. Se informan la fracción del tiempo cortando, la bajada
-// del deslizamiento, nieve, arena y tierra, y reference.car.
+// dos niveles, en las salidas desde parado y en los trompos. Se informan la fracción del tiempo
+// cortando, la bajada del deslizamiento, nieve, arena y tierra, y reference.car. La ventana de 3
+// se completa siempre (480 pasos) en los tres niveles. Un caso sale de 3 solo si el control no
+// corta en ningún paso de la ventana con ninguno de los dos niveles: entonces no hay nada que
+// limitar y el deslizamiento es el de «no» por construcción (en asfalto, 3ª desde −70 km/h).
 // 1 y 2 solo se informan: con el control de hoy no se cumplen (P5 de la revisión se cumple: marcha
 // atrás en grava 1,23 ×, trompos en asfalto 1,23 ×) y ninguna de sus constantes globales lo
 // arregla dentro de los tests de test_aids.cpp que deben seguir pasando (límites 2,2 / 1,4: marcha
@@ -1960,12 +1978,21 @@ TEST_CASE("drivetrain: traction control low and high do not slow the way out to 
                               100.0 * r[2].cut_fraction, r[0].mean_slip, r[1].mean_slip,
                               100.0 * (r[1].mean_slip / r[0].mean_slip - 1.0), r[2].mean_slip,
                               100.0 * (r[2].mean_slip / r[0].mean_slip - 1.0));
-                table += row;
-                INFO(row);
+                const bool idle = r[1].window_cut_steps == 0 && r[2].window_cut_steps == 0;
+                std::string line = row;
+                if (idle) {
+                    line.insert(line.size() - 1,
+                                " (el control no corta en la ventana: fuera de 3)");
+                }
+                table += line;
+                INFO(line);
                 CHECK(off > 0.0);
                 CHECK(r[1].seconds > 0.0);
                 CHECK(r[2].seconds > 0.0);
-                if (lucas && main_surface && !c.spin) {
+                for (const TractionStart& t : r) {
+                    CHECK(t.window_steps == kWindowSteps);
+                }
+                if (lucas && main_surface && !idle) {
                     CHECK(r[1].mean_slip < r[0].mean_slip); // 3
                     CHECK(r[2].mean_slip < r[0].mean_slip);
                 }
