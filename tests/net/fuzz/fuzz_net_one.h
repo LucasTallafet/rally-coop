@@ -18,6 +18,11 @@ int fuzz_net_one(const std::uint8_t* data, std::size_t size);
 
 // Un decodificador por su nombre: car_state, hello, reply, world, note_order, notes_state,
 // tablet_order o tablet_state. false si lo rechaza o si el nombre no existe.
+// Lo que devolvio la ultima fuzz_net_one (-1 si no se ha llamado desde clear_last_result): el test
+// de las semillas lo usa para comprobar que LLVMFuzzerTestOneInput de verdad la llama.
+int last_result();
+void clear_last_result();
+
 bool decode_as(std::string_view decoder, std::span<const std::uint8_t> bytes);
 
 } // namespace rally::net::fuzz

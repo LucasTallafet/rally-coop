@@ -13,6 +13,8 @@
 
 namespace fs = std::filesystem;
 
+extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size);
+
 TEST_CASE("fuzz_seeds_rrec: every valid seed is read and every crash seed is rejected") {
     const fs::path dir = RALLY_IO_FUZZ_CORPUS_DIR;
     REQUIRE(fs::is_directory(dir));
@@ -25,7 +27,14 @@ TEST_CASE("fuzz_seeds_rrec: every valid seed is read and every crash seed is rej
         std::string error;
         REQUIRE_MESSAGE(rally::io::read_file(entry.path().string(), bytes, error), error);
         CAPTURE(name);
-        const bool accepted = rally::io::fuzz::fuzz_rrec_one(bytes);
+        // Entra por el mismo punto de entrada que libFuzzer (fuzz_rrec.cpp): si estuviera vacío,
+        // last_result() se quedaría en -1.
+        rally::io::fuzz::clear_last_result();
+        CHECK(LLVMFuzzerTestOneInput(reinterpret_cast<const std::uint8_t*>(bytes.data()),
+                                     bytes.size()) == 0);
+        const int result = rally::io::fuzz::last_result();
+        CHECK((result == 0 || result == 1));
+        const bool accepted = result == 1;
         if (name.starts_with("valid_")) {
             CHECK(accepted);
             ++valid;
