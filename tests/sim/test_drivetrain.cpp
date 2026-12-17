@@ -433,58 +433,66 @@ TEST_CASE("drivetrain: the automatic cruising at 90 km/h for 20 s shifts at most
 TEST_CASE("drivetrain: in a drift the automatic holds the upshift at most 0.75 s and never sits "
           "on the limiter") {
     const rally::sim::JoltRuntime runtime;
-    const CarData& car = reference_car();
-    // En grava, en 2ª a 65 km/h, con el 60 % de acelerador y la dirección a fondo sin ayuda: la
-    // trasera sale y el coche derrapa con las rpm por encima de las de subir (7280 con ese
-    // acelerador) y por debajo de la espera máxima (8000).
-    WorldDesc desc = drive_world(Surface::Gravel, 65.0 * kKmh, 2, GearboxMode::Automatic);
-    desc.bodies[0].half_x = 400.0f;
-    desc.bodies[0].half_z = 400.0f;
-    desc.bodies[0].z = 0.0;
-    SimWorld world;
-    world.build(desc);
-    world.seal();
-    world.set_telemetry(true);
-    int hold = 0;
-    int max_hold = 0;
-    int at_limit = 0;
-    int max_at_limit = 0;
-    int max_beta_steps = 0;
-    bool held = false;
-    bool shifted_in_drift = false;
-    double max_beta = 0.0;
-    for (int s = 0; s < 6 * kStepsPerSecond; ++s) {
-        world.step(input(0.6, 0.0, 1.0));
-        const rally::sim::CarTelemetry& t = world.telemetry();
-        const double beta = std::abs(t.beta) * 180.0 / kPi;
-        max_beta = std::max(max_beta, beta);
-        if (beta > 10.0) {
-            ++max_beta_steps;
-        }
-        if (t.drift_hold) {
-            held = true;
-            ++hold;
-            max_hold = std::max(max_hold, hold);
-        } else {
-            if (hold > 0 && t.shifting && beta > 10.0) {
-                shifted_in_drift = true;
+    // manejo-2 (lote 11; revisión de la tarea, cambio 1): el mismo escenario, con los mismos CHECK,
+    // también con data/cars/mid_awd_turbo.car, el coche que ajusta el manejo (reference.car no
+    // cambia con él). Es la prueba de derrape de la tarea: si falla con el coche nuevo, parada.
+    for (const bool lucas : {false, true}) {
+        const CarData& car = lucas ? data_car("mid_awd_turbo") : reference_car();
+        const std::string car_name = lucas ? "mid_awd_turbo.car" : "reference.car";
+        INFO(car_name);
+        // En grava, en 2ª a 65 km/h, con el 60 % de acelerador y la dirección a fondo sin ayuda: la
+        // trasera sale y el coche derrapa con las rpm por encima de las de subir (7280 con ese
+        // acelerador) y por debajo de la espera máxima (8000).
+        WorldDesc desc =
+            drive_world(Surface::Gravel, 65.0 * kKmh, 2, GearboxMode::Automatic, 600.0, car);
+        desc.bodies[0].half_x = 400.0f;
+        desc.bodies[0].half_z = 400.0f;
+        desc.bodies[0].z = 0.0;
+        SimWorld world;
+        world.build(desc);
+        world.seal();
+        world.set_telemetry(true);
+        int hold = 0;
+        int max_hold = 0;
+        int at_limit = 0;
+        int max_at_limit = 0;
+        int max_beta_steps = 0;
+        bool held = false;
+        bool shifted_in_drift = false;
+        double max_beta = 0.0;
+        for (int s = 0; s < 6 * kStepsPerSecond; ++s) {
+            world.step(input(0.6, 0.0, 1.0));
+            const rally::sim::CarTelemetry& t = world.telemetry();
+            const double beta = std::abs(t.beta) * 180.0 / kPi;
+            max_beta = std::max(max_beta, beta);
+            if (beta > 10.0) {
+                ++max_beta_steps;
             }
-            hold = 0;
+            if (t.drift_hold) {
+                held = true;
+                ++hold;
+                max_hold = std::max(max_hold, hold);
+            } else {
+                if (hold > 0 && t.shifting && beta > 10.0) {
+                    shifted_in_drift = true;
+                }
+                hold = 0;
+            }
+            at_limit = rpm(world) >= 8100.0 ? at_limit + 1 : 0;
+            max_at_limit = std::max(max_at_limit, at_limit);
         }
-        at_limit = rpm(world) >= 8100.0 ? at_limit + 1 : 0;
-        max_at_limit = std::max(max_at_limit, at_limit);
+        MESSAGE(car_name, ", derrape en grava: |β| máx. ", max_beta, "°, ", max_beta_steps,
+                " pasos con |β| > 10°; subida retrasada ",
+                static_cast<double>(max_hold) / kStepsPerSecond, " s como mucho (",
+                shifted_in_drift ? "cambia en el derrape al acabar la espera" : "",
+                "); en el limitador ", static_cast<double>(max_at_limit) / kStepsPerSecond,
+                " s seguidos como mucho");
+        REQUIRE(held);                           // el guion tiene que provocar la espera
+        CHECK(max_hold == car.drift_hold_steps); // llega a la espera completa y cambia
+        CHECK(shifted_in_drift);
+        CHECK(max_at_limit <= kStepsPerSecond / 10);
+        check_lcp(world);
     }
-    MESSAGE("derrape en grava: |β| máx. ", max_beta, "°, ", max_beta_steps,
-            " pasos con |β| > 10°; subida retrasada ",
-            static_cast<double>(max_hold) / kStepsPerSecond, " s como mucho (",
-            shifted_in_drift ? "cambia en el derrape al acabar la espera" : "",
-            "); en el limitador ", static_cast<double>(max_at_limit) / kStepsPerSecond,
-            " s seguidos como mucho");
-    REQUIRE(held);                           // el guion tiene que provocar la espera
-    CHECK(max_hold == car.drift_hold_steps); // llega a la espera completa y cambia
-    CHECK(shifted_in_drift);
-    CHECK(max_at_limit <= kStepsPerSecond / 10);
-    check_lcp(world);
 }
 
 TEST_CASE("drivetrain: the automatic holds an upshift in a drift for the file time, not on the "
@@ -1808,6 +1816,206 @@ TEST_CASE("drivetrain: after a spin with a forward gear the traction control doe
     MESSAGE("trompos con una marcha adelante (secuencial, gas a fondo al soltar):\n", table);
 }
 
+namespace {
+
+// manejo-2 (lote 11), parte 4 (revisión de la tarea, cambios 2 y 9): salida con gas a fondo hasta
+// 30 km/h en el sentido de la marcha, desde parado (1ª o R) o tras un trompo (el guion de
+// clutch_run: hacia atrás con una marcha adelante, freno de mano y gas 0,25 s, y suelta). Losa
+// centrada en el coche (800 × 800 m): los trompos de 3ª a 70 km/h no se salen de ella.
+struct TractionStart {
+    double seconds = -1.0;     // desde que suelta (o desde parado) hasta 30 km/h; −1: no llega
+    double cut_fraction = 0.0; // de los pasos hasta 30 km/h con el control cortando (> 0 N·m)
+    double mean_slip = 0.0;    // |ω·r − v_x| medio de las motrices con carga en la ventana de 2 s
+    int window_steps = 0;      // pasos de la ventana medidos (kWindowSteps si se completa)
+    int window_cut_steps = 0;  // pasos de la ventana con el control cortando
+    double release_kmh = 0.0;
+};
+
+// La ventana del deslizamiento: 2 s desde el primer paso con d·v > 0,1 m/s. El bucle sigue hasta
+// completarla aunque ya haya pasado de 30 km/h (revisión de Codex, vuelta 2: si no, cada nivel
+// medía una ventana distinta); el tiempo es el del primer paso a 30 km/h.
+constexpr int kWindowSteps = 2 * kStepsPerSecond;
+
+TractionStart traction_start(const CarData& car, Surface surface, int gear, double kmh, bool spin,
+                             TractionControl traction) {
+    WorldDesc desc = drive_world(surface, kmh * kKmh, static_cast<std::int8_t>(gear),
+                                 GearboxMode::Sequential, 600.0, car);
+    desc.bodies[0].half_x = 400.0f;
+    desc.bodies[0].half_z = 400.0f;
+    desc.bodies[0].z = 0.0;
+    desc.aids.traction = traction;
+    SimWorld world;
+    world.build(desc);
+    world.seal();
+    world.set_telemetry(true);
+    if (spin) {
+        run(world, input(1.0, 0.0, 0.0, rally::sim::kButtonHandbrake), kStepsPerSecond / 4);
+    }
+    TractionStart r;
+    r.release_kmh = forward_speed(world) / kKmh;
+    const double d = gear < 0 ? -1.0 : 1.0;
+    int cut_steps = 0;
+    int window_from = -1; // primer paso con d·v > 0,1 m/s
+    double slip_sum = 0.0;
+    int slip_n = 0;
+    for (int steps = 0; steps < 12 * kStepsPerSecond; ++steps) {
+        world.step(input(1.0));
+        const DrivetrainOutput& out = world.car_controller().drivetrain();
+        const bool cutting = out.traction_torque_cut > 0.0f;
+        const double fwd = d * forward_speed(world);
+        if (window_from < 0 && fwd > 0.1) {
+            window_from = steps;
+        }
+        if (window_from >= 0 && steps < window_from + kWindowSteps) {
+            ++r.window_steps;
+            r.window_cut_steps += cutting ? 1 : 0;
+            for (int i = 0; i < kWheelCount; ++i) {
+                const rally::sim::WheelOutput& w = world.car_controller().wheel(i);
+                if (w.contact &&
+                    (i < 2 ? car.drive_front_share > 0.0f : car.drive_front_share < 1.0f)) {
+                    slip_sum += std::abs(static_cast<double>(w.slip_x));
+                    ++slip_n;
+                }
+            }
+        }
+        if (r.seconds < 0.0) {
+            cut_steps += cutting ? 1 : 0;
+            if (fwd >= 30.0 * kKmh) {
+                r.seconds = static_cast<double>(steps + 1) / kStepsPerSecond;
+                r.cut_fraction = static_cast<double>(cut_steps) / static_cast<double>(steps + 1);
+            } else if (steps + 1 >= 10 * kStepsPerSecond) {
+                r.cut_fraction = static_cast<double>(cut_steps) / static_cast<double>(steps + 1);
+                break; // no llega a 30 km/h en 10 s
+            }
+        }
+        if (r.seconds > 0.0 && r.window_steps >= kWindowSteps) {
+            break;
+        }
+    }
+    r.mean_slip = slip_n > 0 ? slip_sum / slip_n : 0.0;
+    check_lcp(world);
+    return r;
+}
+
+} // namespace
+
+// manejo-2 (lote 11), parte 4 (prompt y revisión de la tarea, cambio 9): con mid_awd_turbo.car (el
+// coche de Lucas), por familia (1ª desde parado, R desde parado, los 14 trompos de arriba) y en el
+// peor caso de cada una, el tiempo hasta 30 km/h frente al del control apagado: 1. «bajo» en grava
+// ≤ 1,05 veces; 2. «alto» en grava y en asfalto ≤ 1,15 veces; 3. el deslizamiento medio de las
+// motrices en los 2 s desde que el coche va en el sentido de la marcha, menor que apagado en los
+// dos niveles, en las salidas desde parado y en los trompos. Se informan la fracción del tiempo
+// cortando, la bajada del deslizamiento, nieve, arena y tierra, y reference.car. La ventana de 3
+// se completa siempre (480 pasos) en los tres niveles. Un caso sale de 3 solo si el control no
+// corta en ningún paso de la ventana con ninguno de los dos niveles: entonces no hay nada que
+// limitar y el deslizamiento es el de «no» por construcción (en asfalto, 3ª desde −70 km/h).
+// 1 y 2 solo se informan: con el control de hoy no se cumplen (P5 de la revisión se cumple: marcha
+// atrás en grava 1,23 ×, trompos en asfalto 1,23 ×) y ninguna de sus constantes globales lo
+// arregla dentro de los tests de test_aids.cpp que deben seguir pasando (límites 2,2 / 1,4: marcha
+// atrás 1,22 ×). La pérdida es del reparto: el control corta el motor entero por la rueda que más
+// desliza; hacia atrás la carga pasa al eje delantero, la trasera (67 % del par) llega a su
+// permitido y la delantera se queda en 0,25 m/s de deslizamiento (mensajes/manejo-2-informe.md).
+// La parte 4 se queda como estaba (revisión de la tarea, cambio 9); se comprueba 3, y 4 es
+// test_drivetrain.cpp «traction control engaging against the motion».
+TEST_CASE("drivetrain: traction control low and high do not slow the way out to 30 km/h on the "
+          "manejo-2 car") {
+    const rally::sim::JoltRuntime runtime;
+    struct Case {
+        const char* family;
+        int gear;
+        double kmh;
+        bool spin;
+    };
+    constexpr std::array<Case, 9> kCases = {{{"parado", 1, 0.0, false},
+                                             {"parado", -1, 0.0, false},
+                                             {"trompo", 1, -13.0, true},
+                                             {"trompo", 1, -30.0, true},
+                                             {"trompo", 1, -40.0, true},
+                                             {"trompo", 2, -13.0, true},
+                                             {"trompo", 2, -30.0, true},
+                                             {"trompo", 2, -40.0, true},
+                                             {"trompo", 3, -70.0, true}}};
+    std::string table;
+    char row[400];
+    for (const bool lucas : {true, false}) {
+        const CarData& car = lucas ? data_car("mid_awd_turbo") : reference_car();
+        for (const Surface surface :
+             {Surface::Gravel, Surface::Asphalt, Surface::Dirt, Surface::Snow, Surface::Sand}) {
+            const bool main_surface = surface == Surface::Gravel || surface == Surface::Asphalt;
+            const char* surface_name = surface == Surface::Gravel    ? "grava"
+                                       : surface == Surface::Asphalt ? "asfalto"
+                                       : surface == Surface::Dirt    ? "tierra"
+                                       : surface == Surface::Snow    ? "nieve"
+                                                                     : "arena";
+            std::array<double, 3> worst_low{}; // por familia: 1ª, R, trompo
+            std::array<double, 3> worst_high{};
+            for (const Case& c : kCases) {
+                if (!main_surface && (c.spin || c.gear < 0)) {
+                    continue;
+                }
+                std::array<TractionStart, 3> r{};
+                for (const TractionControl t :
+                     {TractionControl::Off, TractionControl::Low, TractionControl::High}) {
+                    r[static_cast<std::size_t>(t)] =
+                        traction_start(car, surface, c.gear, c.kmh, c.spin, t);
+                }
+                // Un nivel que no llega a 30 km/h cuenta como fallo de 1 y 2 (revisión del plan,
+                // cambio 5).
+                const double off = r[0].seconds;
+                const double low = r[1].seconds > 0.0 ? r[1].seconds / off : 1e9;
+                const double high = r[2].seconds > 0.0 ? r[2].seconds / off : 1e9;
+                const std::size_t family = c.spin ? 2 : c.gear < 0 ? 1 : 0;
+                worst_low[family] = std::max(worst_low[family], low);
+                worst_high[family] = std::max(worst_high[family], high);
+                std::snprintf(row, sizeof(row),
+                              "  %s, %s, %s%d a %.0f km/h: hasta 30 km/h no %.3f s · bajo %.3f s "
+                              "(%.3f ×, corta el %.0f %%) · alto %.3f s (%.3f ×, %.0f %%); "
+                              "deslizamiento 2 s no %.2f · bajo %.2f (%+.0f %%) · alto %.2f "
+                              "(%+.0f %%) m/s\n",
+                              lucas ? "mid_awd_turbo" : "reference", surface_name,
+                              c.gear < 0 ? "R" : "", c.gear < 0 ? 0 : c.gear, -c.kmh, off,
+                              r[1].seconds, low, 100.0 * r[1].cut_fraction, r[2].seconds, high,
+                              100.0 * r[2].cut_fraction, r[0].mean_slip, r[1].mean_slip,
+                              100.0 * (r[1].mean_slip / r[0].mean_slip - 1.0), r[2].mean_slip,
+                              100.0 * (r[2].mean_slip / r[0].mean_slip - 1.0));
+                const bool idle = r[1].window_cut_steps == 0 && r[2].window_cut_steps == 0;
+                std::string line = row;
+                if (idle) {
+                    line.insert(line.size() - 1,
+                                " (el control no corta en la ventana: fuera de 3)");
+                }
+                table += line;
+                INFO(line);
+                CHECK(off > 0.0);
+                CHECK(r[1].seconds > 0.0);
+                CHECK(r[2].seconds > 0.0);
+                for (const TractionStart& t : r) {
+                    CHECK(t.window_steps == kWindowSteps);
+                }
+                // 4.3 solo se exige donde el control corta en algún nivel: si no corta en ningún
+                // paso de la ventana ni en «bajo» ni en «alto», no hay nada que limitar y el
+                // deslizamiento es el de «no» por construcción. En mid_awd_turbo solo afecta al
+                // trompo en asfalto en 3ª desde −70 km/h (0,39 m/s en los tres niveles). Aprobado
+                // por el consultor el 2026-12-17; no relaja ningún umbral.
+                if (lucas && main_surface && !idle) {
+                    CHECK(r[1].mean_slip < r[0].mean_slip); // 3
+                    CHECK(r[2].mean_slip < r[0].mean_slip);
+                }
+            }
+            if (!main_surface) {
+                continue;
+            }
+            std::snprintf(row, sizeof(row),
+                          "%s, %s, peor caso (1ª / R / trompo): bajo %.3f / %.3f / %.3f ×, alto "
+                          "%.3f / %.3f / %.3f ×\n",
+                          lucas ? "mid_awd_turbo" : "reference", surface_name, worst_low[0],
+                          worst_low[1], worst_low[2], worst_high[0], worst_high[1], worst_high[2]);
+            table += row;
+        }
+    }
+    MESSAGE("manejo-2, parte 4: salidas hasta 30 km/h (secuencial, gas a fondo):\n", table);
+}
+
 TEST_CASE("drivetrain: moving, sequential first goes to N and back only below the limiter; "
           "automatic ignores down") {
     const rally::sim::JoltRuntime runtime;
@@ -2758,40 +2966,52 @@ double kmh_at(const CarData& car, double rpm, double ratio) {
 } // namespace
 
 // manejo-1, parte 5 (05, 2026-12-01, «Turbo (umbral)»; mensajes/lote-10/manejo-medida-
-// respuesta.md §3, parte 5): las variantes del A/B de Lucas son mid_awd_turbo.car línea a línea
-// salvo sus dos claves (y lo mismo la del alabeo de antes de la parte 4). Con el CarData cargado:
-// umbral3000, el turbo empieza en 2ª a 31,9 km/h ± 0,1 (hoy, 37,2); marchas_cortas (1ª y 2ª ×
+// respuesta.md §3, parte 5): las variantes del A/B de Lucas son el coche base línea a línea salvo
+// sus dos claves (y lo mismo la del alabeo de antes de la parte 4). Con el CarData cargado:
+// umbral3000, el turbo empieza en 2ª a 31,9 km/h ± 0,1 (antes, 37,2); marchas_cortas (1ª y 2ª ×
 // 1,15), 3000 rpm en 2ª a 27,7 km/h ± 0,1, y un cambio a 6000 rpm de 2ª a 3ª cae por encima del
 // umbral del turbo (6000 × 8,2 / 12,65 = 3889 rpm > 3500).
+// manejo-2 (lote 11; revisión de la tarea, cambio 7): el coche base de las variantes es ahora
+// mid_awd_turbo_lote10.car, la copia del base del lote 10 (su comentario de cabecera no cuenta:
+// car_lines quita los comentarios), y el coche nuevo, mid_awd_turbo.car, es el del lote 10 salvo
+// el turbo (3000/4500 rpm) y las barras. Los 37,2 km/h, en el del lote 10; los 31,9, en el nuevo.
 TEST_CASE("drivetrain: the manejo-1 car variants are mid_awd_turbo except their keys") {
     struct Variant {
         const char* name;
-        std::array<const char*, 2> keys;
+        std::vector<const char*> keys;
     };
-    const std::vector<CarLine> base = car_lines("mid_awd_turbo");
+    const std::vector<CarLine> base = car_lines("mid_awd_turbo_lote10");
     for (const Variant& v :
          {Variant{"mid_awd_turbo_umbral3000", {"threshold_rpm", "full_rpm"}},
           Variant{"mid_awd_turbo_marchas_cortas", {"gear_1", "gear_2"}},
-          Variant{"mid_awd_turbo_alabeo_antes", {"antiroll_front", "antiroll_rear"}}}) {
+          Variant{"mid_awd_turbo_alabeo_antes", {"antiroll_front", "antiroll_rear"}},
+          Variant{"mid_awd_turbo",
+                  {"threshold_rpm", "full_rpm", "antiroll_front", "antiroll_rear"}}}) {
         INFO(v.name);
         const std::vector<CarLine> lines = car_lines(v.name);
         REQUIRE(lines.size() == base.size());
-        int changed = 0;
+        std::size_t changed = 0;
         for (std::size_t i = 0; i < lines.size(); ++i) {
             INFO(lines[i].text, " frente a ", base[i].text);
             CHECK(lines[i].key == base[i].key);
             if (lines[i].text != base[i].text) {
                 ++changed;
-                CHECK((lines[i].key == v.keys[0] || lines[i].key == v.keys[1]));
+                CHECK(std::find_if(v.keys.begin(), v.keys.end(), [&](const char* k) {
+                          return lines[i].key == k;
+                      }) != v.keys.end());
             }
         }
-        CHECK(changed == 2);
+        CHECK(changed == v.keys.size());
     }
     const auto load = [](const char* name) {
         return rally::sim::load_car_or_abort(data_car_bytes(name), name, rally::sim::CarKeys::Full);
     };
-    const CarData today = load("mid_awd_turbo");
+    const CarData today = load("mid_awd_turbo_lote10");
     const CarData threshold = load("mid_awd_turbo_umbral3000");
+    const CarData now = load("mid_awd_turbo");
+    CHECK(now.boost_threshold_speed == threshold.boost_threshold_speed);
+    CHECK(now.boost_full_speed == threshold.boost_full_speed);
+    CHECK(std::abs(kmh_at(now, now.boost_threshold_speed / kRpm, now.gear_ratio_2) - 31.9) <= 0.1);
     const double threshold_rpm = threshold.boost_threshold_speed / kRpm;
     CHECK(threshold_rpm == doctest::Approx(3000.0).epsilon(1.0e-4));
     CHECK(threshold.boost_full_speed / kRpm == doctest::Approx(4500.0).epsilon(1.0e-4));
@@ -2808,7 +3028,7 @@ TEST_CASE("drivetrain: the manejo-1 car variants are mid_awd_turbo except their 
     const double after_shift = 6000.0 * short_gears.gear_ratio_3 / short_gears.gear_ratio_2;
     CHECK(after_shift == doctest::Approx(3889.0).epsilon(1.0e-3));
     CHECK(after_shift > short_gears.boost_threshold_speed / kRpm);
-    MESSAGE("turbo en 2ª desde ", today_kmh, " km/h hoy y ", threshold_kmh,
-            " km/h con umbral3000; marchas_cortas: 3000 rpm en 2ª a ", short_kmh,
+    MESSAGE("turbo en 2ª desde ", today_kmh, " km/h en el coche del lote 10 y ", threshold_kmh,
+            " km/h con umbral3000 y en el nuevo; marchas_cortas: 3000 rpm en 2ª a ", short_kmh,
             " km/h, y de 2ª a 3ª a 6000 rpm cae a ", after_shift, " rpm");
 }

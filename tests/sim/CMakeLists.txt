@@ -5,6 +5,7 @@ rally_add_test_executable(rally_tests_sim
     test_aids.cpp
     test_car.cpp
     test_drivetrain.cpp
+    test_handling.cpp
     test_input_smoothing.cpp
     test_jolt.cpp
     test_pcg32.cpp
@@ -167,3 +168,10 @@ add_test(NAME replay.telemetry_twice_identical
     COMMAND ${CMAKE_COMMAND} -E compare_files ${RALLY_TESTS_OUT}/telemetry_first.csv
             ${RALLY_TESTS_OUT}/telemetry_second.csv)
 set_tests_properties(replay.telemetry_twice_identical PROPERTIES FIXTURES_REQUIRED telemetry_csv)
+
+# manejo-2 (lote 11), parte 0: las grabaciones de la prueba del lote 10 repetidas con la física de
+# hoy (alabeo, horquilla y salidas). No va en ctest: lee las grabaciones de Lucas en su sitio. Se
+# lanza a mano en Release con la carpeta de grabaciones
+# (build/windows-release/tests/sim/Release/rally_handling_measure.exe <carpeta>).
+add_executable(rally_handling_measure handling_measure.cpp)
+target_link_libraries(rally_handling_measure PRIVATE rally_sim rally_io rally_warnings)
