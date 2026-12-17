@@ -26,6 +26,7 @@ rally_add_test_executable(rally_tests_platform
     test_forest_layout.cpp
     test_frame_history.cpp
     test_head_look.cpp
+    test_help_split.cpp
     test_head_motion.cpp
     test_input_shaping.cpp
     test_interpolation.cpp
@@ -55,6 +56,7 @@ rally_add_test_executable(rally_tests_platform
     test_surface_feel.cpp
     test_tablet.cpp
     test_tablet_host.cpp
+    test_tilde_paths.cpp
     test_ui_text.cpp
 )
 target_include_directories(rally_tests_platform PRIVATE ${PROJECT_SOURCE_DIR}/tests/sim/common)

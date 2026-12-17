@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <process.h>
 #include <string>
 #include <thread>
 #include <vector>
@@ -35,7 +36,11 @@ struct Fixture {
         const sim::StageParseResult r = sim::StageTrack::build(text, track);
         REQUIRE_MESSAGE(r.ok, r.error);
         changes = game::direction_changes(track.axis());
-        dir = std::filesystem::temp_directory_path() / "rally_bot_test";
+        // Una carpeta por proceso y por Fixture (ctest -j lanza varios procesos a la vez, cada
+        // uno con su número): ningún test comparte carpeta con otro.
+        static int counter = 0;
+        dir = std::filesystem::temp_directory_path() /
+              ("rally_bot_test_" + std::to_string(_getpid()) + "_" + std::to_string(counter++));
         std::error_code ec;
         std::filesystem::remove_all(dir, ec);
         log_path = (dir / "pasada-notas.csv").string();
