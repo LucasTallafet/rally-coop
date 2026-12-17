@@ -202,6 +202,17 @@ if(Python3_Interpreter_FOUND AND Python3_VERSION VERSION_GREATER_EQUAL 3.12)
     set_tests_properties(replay.pass_line_rejects_differing PROPERTIES
         PASS_REGULAR_EXPRESSION "difiere entre info y run")
 
+    # rally_replay run --car (lote 12, replay-coche). Cuatro pasadas sobre actions_v7.rrec (3600
+    # pasos): sin --car, con el mismo coche (mismo hash), con otro (hash distinto, ruta relativa
+    # desde fuera de la raíz) y con un archivo que no existe (código 2).
+    add_test(NAME replay.car_swap
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_replay_car.py
+                $<TARGET_FILE:rally_replay> ${RALLY_TEST_DATA}/recordings/actions_v7.rrec
+                ${RALLY_TEST_DATA}/cars/reference.car data/cars/front_rwd_na.car
+                ${RALLY_TESTS_OUT})
+    set_tests_properties(replay.car_swap PROPERTIES
+        PASS_REGULAR_EXPRESSION "replay --car correcto: ")
+
     set(_variant_py ${CMAKE_CURRENT_SOURCE_DIR}/make_rrec_variant.py)
     foreach(_mode changed-stage invalid-stage no-finish)
         add_test(NAME replay.variant_${_mode}

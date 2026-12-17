@@ -5,11 +5,17 @@
 //                                            eventos y el hash de la línea de tiempo; con
 //                                            formato 8 y tramo, su nombre, longitud, hash del
 //                                            suelo y la pasada del pie (m:ss,cc truncado)
-//   rally_replay run <archivo> [--telemetry <salida.csv>] [--bench N]
+//   rally_replay run <archivo> [--telemetry <salida.csv>] [--bench N] [--car <archivo.car>]
 //                                            repite y dice "hash OK" o el primer problema;
 //                                            con --telemetry, CSV por paso; con --bench, N
 //                                            repeticiones y ms por paso, sin y con la captura
-//                                            de la telemetría
+//                                            de la telemetría; con --car, repite con el coche
+//                                            del archivo (ruta como la del exe: tal cual o
+//                                            hacia arriba desde la carpeta del exe) en vez del
+//                                            de la grabación: sirve también para grabaciones
+//                                            de otra kSimVersion, cuyo coche ya no se lee. El
+//                                            hash final no es comparable: se informa y se avisa,
+//                                            sin "hash OK" ni "FALLO"
 //   rally_replay rewrite <archivo>           pie y formato actuales (solo tests)
 //   rally_replay synth <salida.rrec> --car <archivo.car>
 //                                            120 s de entradas sintéticas deterministas en la
@@ -22,12 +28,13 @@
 //   rally_replay tire-curves <archivo.car> [--csv <salida.csv>]
 //                                            resumen del neumático por superficie; con --csv,
 //                                            las curvas (tools/telemetry/tire_curves.py)
-// Códigos de salida: 0 bien, 1 el hash no cuadra, 2 error de uso o de archivo.
+// Códigos de salida: 0 bien, 1 el hash no cuadra (nunca con --car), 2 error de uso o de archivo.
 
 #include "io/build_info.h"
 #include "io/recording.h"
 #include "io/replay.h"
 #include "io/telemetry_csv.h"
+#include "platform/data_path.h"
 #include "platform/player_settings.h"
 #include "sim/car_data.h"
 #include "sim/demo_world.h"
@@ -61,7 +68,8 @@ using rally::io::Recording;
 int usage() {
     std::fputs("uso:\n"
                "  rally_replay info <archivo.rrec>       (ajustes de la plataforma: al empezar)\n"
-               "  rally_replay run <archivo.rrec> [--telemetry <salida.csv>] [--bench N]\n"
+               "  rally_replay run <archivo.rrec> [--telemetry <salida.csv>] [--bench N] "
+               "[--car <archivo.car>]\n"
                "  rally_replay rewrite <archivo.rrec>\n"
                "  rally_replay synth <salida.rrec> --car <archivo.car>\n"
                "  rally_replay zone --json <archivo.json> [--blind <superficie>] [--road "
@@ -375,10 +383,69 @@ std::string_view file_name(std::string_view path) {
     return slash == std::string_view::npos ? path : path.substr(slash + 1);
 }
 
-int run(const char* path, int bench_repetitions, const char* telemetry_path) {
+// Carpeta del exe en UTF-8, con la barra final. Misma idea que exe_folder_utf8
+// (src/platform/utf8_args.cpp:43), que está en rally_platform (lleva raylib) y esta herramienta no
+// puede enlazarla.
+std::string exe_folder() {
+    wchar_t buffer[32768];
+    const DWORD length = GetModuleFileNameW(nullptr, buffer, 32768);
+    if (length == 0 || length >= 32768) {
+        return {};
+    }
+    std::wstring wide(buffer, length);
+    const std::size_t slash = wide.find_last_of(L"\\/");
+    if (slash == std::wstring::npos) {
+        return {};
+    }
+    wide.resize(slash + 1);
+    const int size = WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()),
+                                         nullptr, 0, nullptr, nullptr);
+    std::string out(static_cast<std::size_t>(size), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), out.data(), size,
+                        nullptr, nullptr);
+    return out;
+}
+
+// --car: cambia en memoria el coche de la grabación por el del archivo (misma regla de ruta que
+// el exe). Devuelve false con el error ya escrito.
+bool swap_car(Recording& recording, const char* car_arg, std::string& used) {
+    rally::sim::WorldDesc desc;
+    std::string error;
+    if (!rally::io::parse_world(recording.header.world, desc, error,
+                                recording.header.format_version)) {
+        std::fprintf(stderr, "error: %s\n", error.c_str());
+        return false;
+    }
+    if (!desc.car) {
+        std::fprintf(stderr, "error: la grabación no lleva coche: --car no tiene qué cambiar\n");
+        return false;
+    }
+    const std::string folder = exe_folder();
+    const std::string resolved = rally::platform::resolve_data_path(car_arg, folder);
+    std::string text;
+    if (!rally::io::read_file(resolved, text, error)) {
+        std::fprintf(stderr, "error: %s\n%s\n", error.c_str(),
+                     rally::platform::missing_path_message(car_arg, folder).c_str());
+        return false;
+    }
+    const rally::sim::CarParseResult car = rally::sim::parse_car(text, rally::sim::CarKeys::Sim);
+    if (!car.ok) {
+        std::fprintf(stderr, "error: %s: %s\n", resolved.c_str(), car.error.c_str());
+        return false;
+    }
+    recording.header.car_text = std::move(text);
+    used = resolved;
+    return true;
+}
+
+int run(const char* path, int bench_repetitions, const char* telemetry_path, const char* car_path) {
     std::string bytes;
     Recording recording;
     if (!load(path, bytes, recording)) {
+        return 2;
+    }
+    std::string car_used;
+    if (car_path != nullptr && !swap_car(recording, car_path, car_used)) {
         return 2;
     }
     rally::io::TelemetryCsvWriter writer;
@@ -425,7 +492,17 @@ int run(const char* path, int bench_repetitions, const char* telemetry_path) {
         print_stage_run(result.stage);
     }
     int code = 0;
-    if (result.hash_ok) {
+    if (car_path != nullptr) {
+        // Con otro coche el hash final no es comparable: ni «hash OK» ni «FALLO», ni los
+        // «distinto».
+        std::printf("coche: %s\n", car_used.c_str());
+        std::puts(
+            "aviso: el hash no es comparable (repetido con otro coche, no el de la grabación)");
+        if (result.incomplete || result.version_mismatch || result.zone_mismatch ||
+            result.stage_mismatch) {
+            std::printf("aviso: %s\n", result.problem.c_str());
+        }
+    } else if (result.hash_ok) {
         std::puts("hash OK");
     } else if (result.incomplete || result.version_mismatch || result.zone_mismatch ||
                result.stage_mismatch) {
@@ -811,6 +888,7 @@ int main(int argc, char** argv) {
     if (std::strcmp(command, "run") == 0) {
         int repetitions = 0;
         const char* telemetry = nullptr;
+        const char* car = nullptr;
         for (int i = 3; i < argc; i += 2) {
             if (i + 1 >= argc) {
                 return usage();
@@ -824,11 +902,13 @@ int main(int argc, char** argv) {
                 }
             } else if (std::strcmp(argv[i], "--telemetry") == 0 && telemetry == nullptr) {
                 telemetry = argv[i + 1];
+            } else if (std::strcmp(argv[i], "--car") == 0 && car == nullptr) {
+                car = argv[i + 1];
             } else {
                 return usage();
             }
         }
-        return run(path, repetitions, telemetry);
+        return run(path, repetitions, telemetry, car);
     }
     return usage();
 }
