@@ -287,3 +287,11 @@ Scripts en `tools/telemetry` (ver su `README.md`):
 - [ ] Pantalla completa sin bordes sin tearing ni tirones (Tab, conducir, F1 con la gráfica de fotogramas)
 - [ ] Claude Code abre el repositorio y lee `CLAUDE.md`
 - [ ] Proyecto de claude.ai accesible con los documentos al día
+
+## 10. Fuzzing (lote 11)
+
+- Configurar y compilar solo con `--target`, nunca la compilación completa (arrastraría `rally.exe`, raylib y SDL con ASan): `cmake --preset windows-fuzz` y `cmake --build --preset windows-fuzz --target fuzz_net_messages fuzz_rrec`. Salida en `build/windows-fuzz/tests/net/Release/` y `build/windows-fuzz/tests/io/Release/`.
+- MSVC solo trae ASan dinámico: el exe necesita `clang_rt.asan_dynamic-x86_64.dll`; CMake lo copia junto al exe (de la carpeta del compilador). Sin él, el exe falla al arrancar con 0xC0000135. Solo afecta a estos exes.
+- Lanzar un solo proceso por objetivo (sin `-jobs`, `-workers` ni `-fork`), con las carpetas de trabajo fuera del repositorio: `mkdir build/windows-fuzz/fuzz-work/rrec build/windows-fuzz/fuzz-art` y, desde la carpeta del exe, `fuzz_rrec.exe ../../../fuzz-work/rrec <repo>/tests/io/fuzz/corpus -max_total_time=900 -timeout=30 -artifact_prefix=../../../fuzz-art/`. Igual para `fuzz_net_messages.exe` con `fuzz-work/net`, `tests/net/fuzz/corpus` y `-timeout=10`.
+- Corpus: `tests/net/fuzz/corpus/` y `tests/io/fuzz/corpus/` (`valid_*` y, si hay caídas arregladas, `crash_*`; marcados `binary` en `.gitattributes`). Al guardado solo entran reproductores de caídas, minimizados con `-minimize_crash=1`. Las semillas de red se regeneran con `RALLY_WRITE_FUZZ_NET_CORPUS=<carpeta>` y `rally_tests_net -tc="fuzz_seeds_net: write*"`.
+- `ctest --preset windows-fuzz` (filtro `^fuzz_`) pasa el corpus por los objetivos con ASan y `-runs=0`; en `windows-release` y `windows-debug`, `fuzz_corpus.net` y `fuzz_corpus.rrec` lo pasan por un pasador simple.
