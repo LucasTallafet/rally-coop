@@ -177,6 +177,16 @@ struct CursorNote {
     double s = 0.0;
 };
 
+// Lo que dibuja el botón de borrar: el texto y si va resaltado (solo al vaciar). Función pura de la
+// vista: el dibujo no decide nada por su cuenta, y un test fija las dos formas.
+struct EraseButtonText {
+    const char* text = "borrar";
+    bool highlight = false;
+};
+inline EraseButtonText erase_button_text(const DialsView& view) {
+    return {erase_button_label(view.erase_cleared), view.erase_cleared};
+}
+
 class CopilotDials {
 public:
     // Una vez por fotograma. `anchor_s`/`anchor_valid`: dónde está el cursor (el ancla de la nota

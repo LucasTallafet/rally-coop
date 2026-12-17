@@ -379,3 +379,33 @@ TEST_CASE("notas-tablet N1: the registry keeps one vaciar,ok and no borrar befor
     std::error_code ignored;
     std::filesystem::remove_all(dir, ignored);
 }
+
+TEST_CASE("notas-tablet N1: the erase button text follows the view, never the first press") {
+    DialsView view;
+    for (const double progress : {0.1, 0.5, 0.9}) {
+        view.erase_progress = progress;
+        view.erase_cleared = false;
+        CHECK(std::string(erase_button_text(view).text) == "borrar");
+        CHECK_FALSE(erase_button_text(view).highlight);
+    }
+    view.erase_progress = 1.0;
+    view.erase_cleared = true;
+    CHECK(std::string(erase_button_text(view).text) == "vaciado");
+    CHECK(erase_button_text(view).highlight);
+    view.erase_progress = 0.0;
+    view.erase_cleared = false;
+    CHECK(std::string(erase_button_text(view).text) == "borrar");
+}
+
+TEST_CASE("notas-tablet N1: the drawing takes the erase text from erase_button_text") {
+    // dials_draw usa raylib y no corre sin ventana: se guarda lo que importa del texto fuente. Si
+    // vuelve a decidir el texto por su cuenta («vaciando...» desde el progreso), este test falla.
+    std::ifstream file(RALLY_SOURCE_DIR "/src/platform/dials_draw.cpp", std::ios::binary);
+    REQUIRE(file.good());
+    std::ostringstream text;
+    text << file.rdbuf();
+    const std::string src = text.str();
+    CHECK(src.find("erase_button_text(view)") != std::string::npos);
+    CHECK(src.find("vaciando") == std::string::npos);
+    CHECK(src.find("\"borrar\"") == std::string::npos);
+}

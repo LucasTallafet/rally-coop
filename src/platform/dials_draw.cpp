@@ -26,7 +26,7 @@ constexpr Color kButton{44, 49, 58, 255};
 // nombres completos).
 constexpr const char* kMainLabels[7] = {"6", "5", "4", "3", "2", "1", "H"};
 constexpr const char* kSecondaryLabels[kSecondaryCount] = {"cierra", "abre", "larga"};
-constexpr Color kInk{20, 16, 8, 255}; // la «!» del cuidado, sobre el cuerpo del icono
+constexpr Color kInk{20, 16, 8, 255}; // la Â«!Â» del cuidado, sobre el cuerpo del icono
 // El icono de un peligro en la rueda ocupa esta parte del radio (a 1280x720, unos 23 px).
 constexpr float kIconRadius = 0.40f;
 
@@ -51,7 +51,7 @@ void button(Overlay& overlay, Layer layer, const UiRect& r, const std::string& t
 }
 
 // Un icono de platform/note_icons con su centro en (cx, cy) y lado `size` px. DrawTriangle pide el
-// sentido que da un producto vectorial negativo en píxeles (y hacia abajo): se ordena aquí, no se
+// sentido que da un producto vectorial negativo en pÃ­xeles (y hacia abajo): se ordena aquÃ­, no se
 // supone.
 void icon(const game::NoteMark mark, int cx, int cy, float size, Color body) {
     const auto px = [&](const std::array<float, 2>& v) {
@@ -81,7 +81,7 @@ void wheel(Overlay& overlay, Layer layer, const DialCircle& c, const WheelSpec& 
         const bool chosen = open && i == selected;
         const DialPoint p = dial_item_point(c, spec, i, side, chosen ? 0.78f : 0.74f);
         if (i == flash_index) {
-            // El destello de lo que se acaba de confirmar, detrás de la etiqueta para que se lea.
+            // El destello de lo que se acaba de confirmar, detrÃ¡s de la etiqueta para que se lea.
             DrawCircle(p.x, p.y, 0.22f * static_cast<float>(c.r), Fade(kSelected, flash_alpha));
         }
         if (chosen) {
@@ -117,7 +117,7 @@ void DialsDraw::draw(Overlay& overlay, const DialsGeometry& g, const DialsView& 
              g.side_label.y + g.side_label.h / 2,
              main_open ? (left ? "IZQUIERDA" : "DERECHA") : "curvas", main_open ? kSelected : kDim,
              true);
-    // Las dos medias ruedas: la del lado elegido, con su elección; la otra, en reposo.
+    // Las dos medias ruedas: la del lado elegido, con su elecciÃ³n; la otra, en reposo.
     DrawCircle(g.main.cx, g.main.cy, static_cast<float>(g.main.r), kWheelBackground);
     DrawCircleLines(g.main.cx, g.main.cy, static_cast<float>(g.main.r), kWheelRing);
     DrawLine(g.main.cx, g.main.cy - g.main.r, g.main.cx, g.main.cy + g.main.r, kWheelRing);
@@ -140,28 +140,29 @@ void DialsDraw::draw(Overlay& overlay, const DialsGeometry& g, const DialsView& 
                      chosen ? kSelected : (main_open && !this_side ? kDim : kText), chosen);
         }
     }
-    // El botón de borrar: se llena en proporción al tiempo mantenido (hasta el vaciado).
+    // El botÃ³n de borrar: se llena en proporciÃ³n al tiempo mantenido (hasta el vaciado).
     DrawRectangle(g.erase.x, g.erase.y, g.erase.w, g.erase.h, kButton);
     if (view.erase_progress > 0.0) {
         DrawRectangle(g.erase.x, g.erase.y, static_cast<int>(g.erase.w * view.erase_progress),
                       g.erase.h, Fade(kSelected, 0.55f));
     }
+    const EraseButtonText erase_text = erase_button_text(view);
     centered(overlay, Layer::DialsLeft, g.erase.x + g.erase.w / 2, g.erase.y + g.erase.h / 2,
-             erase_button_label(view.erase_cleared), view.erase_cleared ? kSelected : kText, true);
+             erase_text.text, erase_text.highlight ? kSelected : kText, true);
     if (cursor_note >= 0 && cursor_note < notes.count) {
         overlay.text_fit(Layer::DialsLeft, g.cursor_note_line.x, g.cursor_note_line.y,
                          "cursor: " +
                              game::note_text(notes.notes[static_cast<std::size_t>(cursor_note)]),
                          kSelected);
     }
-    // Lo que el host aplicó: la última nota y las que quedan por delante.
-    std::string last = "última: -";
+    // Lo que el host aplicÃ³: la Ãºltima nota y las que quedan por delante.
+    std::string last = "Ãºltima: -";
     Color last_color = kDim;
     if (notes.last_result != game::NoteResult::Applied) {
         last = notes.last_result == game::NoteResult::NoNote ? "sin esa nota" : "ya pasada";
         last_color = kError;
     } else if (notes.has_last) {
-        last = "última: " + game::note_text(notes.last);
+        last = "Ãºltima: " + game::note_text(notes.last);
         last_color = kText;
     }
     if (arrival > 0.0f) {
