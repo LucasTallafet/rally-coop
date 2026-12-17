@@ -148,6 +148,10 @@ struct RecordingTag {
     bool modified = false;
 };
 
+// Un campo de CSV: entre comillas (con las comillas duplicadas) si lleva comas, comillas o saltos
+// de línea.
+std::string csv_field(const std::string& value);
+
 // perfiles.csv: cabecera y una fila por grabación escrita (campos con comas o comillas, entre
 // comillas).
 std::string profile_csv_header();

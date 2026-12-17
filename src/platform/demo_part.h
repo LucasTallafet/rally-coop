@@ -128,6 +128,9 @@ struct DemoContext {
     int shift_up_presses = 0;
     int shift_down_presses = 0;
     int reset_presses = 0;
+    // Marcas del conductor hechas (lote 11): el contador del pitido (audio_snapshot). No vuelve a 0
+    // al reconstruir el mundo: el audio toma el valor como base al cambiar de generación.
+    std::uint32_t mark_beeps = 0;
 
     // Qué mundo y reconstrucción pedida (cualquier parte).
     WorldMode mode;

@@ -46,6 +46,12 @@ void RecordingSession::start(const sim::WorldDesc& desc, const sim::SimWorld& wo
     recorder_.begin(make_recording_header(desc, world, car_text, settings, actions_text),
                     io::steps_for_minutes(kReservedMinutes));
     io::set_crash_recording(&recorder_, path_);
+    marks_.start(sibling_path("-marcas.csv"));
+}
+
+std::string RecordingSession::sibling_path(std::string_view suffix) const {
+    return std::string(GetApplicationDirectory()) + "grabaciones/" +
+           recording_sibling_name(name_, suffix);
 }
 
 void RecordingSession::finish(const sim::SimWorld& world, std::uint64_t actions_hash) {

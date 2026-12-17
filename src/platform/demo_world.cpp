@@ -9,6 +9,8 @@
 #include "platform/fixed_step_clock.h"
 #include "platform/key_effects.h"
 #include "platform/keys_raylib.h"
+#include "platform/marks.h"
+#include "platform/pad_controls.h"
 #include "platform/scene_draw.h"
 #include "platform/stage_draw.h"
 #include "platform/stage_hud.h"
@@ -254,14 +256,9 @@ void DemoWorld::reset(DemoContext& ctx) {
     // Las notas del copiloto empiezan con el mundo; su registro (junto a las grabaciones, con el
     // nombre de la de la partida) se abre con la primera orden.
     if (ctx.world->stage() != nullptr) {
-        std::string stem = recording_.name();
-        if (stem.size() > 5 && stem.compare(stem.size() - 5, 5, ".rrec") == 0) {
-            stem.resize(stem.size() - 5);
-        }
         notes_.start_stage(ctx.world->stage()->axis().length(),
                            game::direction_changes(ctx.world->stage()->axis()), ctx.stage.name,
-                           std::string(GetApplicationDirectory()) + "grabaciones/" +
-                               (stem.empty() ? std::string("partida") : stem) + "-notas.csv");
+                           recording_.sibling_path("-notas.csv"));
         // El copiloto bot: uno por mundo de tramo (el plan se calcula aquí, una vez); siempre
         // corre y solo su salida se condiciona (docs/02 §10). Sin bot con --golden.
         if (ctx.golden == nullptr) {
@@ -417,9 +414,49 @@ void DemoWorld::handle_keys(DemoContext& ctx, FramePacer& /*pacer*/, PerfCounter
                                                      : "F: copiloto bot apagado",
                                 kText, kShortMessageNs);
     }
+    if (action_pressed(action(WorldAction::Mark), context) ||
+        pad_pressed(action(WorldAction::Mark), context, ctx.pad_pressed)) {
+        mark_moment(ctx);
+    }
     // Guardado diferido de los ajustes: no en cada repetición de una tecla mantenida.
     if (ctx.settings_saver.due(now_ns())) {
         save_settings(ctx);
+    }
+}
+
+void DemoWorld::mark_moment(DemoContext& ctx) {
+    if (ctx.golden != nullptr || !ctx.world) {
+        return; // sin grabación no hay marca
+    }
+    // Todo del último paso simulado, nunca de la pose interpolada del dibujo.
+    const sim::CarTelemetry& telemetry = ctx.world->telemetry();
+    MarkInput input;
+    input.step = static_cast<std::uint64_t>(telemetry.step);
+    input.speed_mps = static_cast<double>(telemetry.speed);
+    input.profile = recording_.profile_name();
+    if (const sim::StageRunState* run = ctx.world->stage_run(); run != nullptr) {
+        input.in_stage = true;
+        input.s = run->s;
+        input.t = run->t;
+    }
+    int number = 0;
+    std::string error;
+    switch (recording_.mark(input, number, error)) {
+    case MarkOutcome::Written:
+        ctx.overlay.set_message(Overlay::Message::Mark, "marca " + std::to_string(number), kText,
+                                kMarkMessageNs);
+        ++ctx.mark_beeps;
+        break;
+    case MarkOutcome::NoSteps:
+        ctx.overlay.set_message(Overlay::Message::Mark, "marca: aún no hay pasos simulados", kError,
+                                kMarkMessageNs);
+        break;
+    case MarkOutcome::NoFile:
+        break;
+    case MarkOutcome::Error:
+        ctx.overlay.set_message(Overlay::Message::Mark, "marca: ERROR: " + error, kError,
+                                kShortMessageNs);
+        break;
     }
 }
 

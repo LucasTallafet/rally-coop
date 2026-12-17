@@ -88,6 +88,9 @@ private:
     void save_settings(DemoContext& ctx);
     void read_poses(DemoContext& ctx);
     void handle_aid_keys(DemoContext& ctx, std::uint8_t context);
+    // La tecla o el botón de marca (lote 11): una fila en <grabación>-marcas.csv, el aviso de 1 s y
+    // el pitido.
+    void mark_moment(DemoContext& ctx);
     void handle_profile_keys(DemoContext& ctx, std::uint8_t context);
     // Aplica el perfil `index` (todo o nada) y pide una sola reconstrucción; false con el error
     // en pantalla.

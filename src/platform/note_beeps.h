@@ -13,7 +13,8 @@ namespace rally::platform {
 // borrada. Sintético y sin archivos, por el mismo camino que el sonido del coche: la instantánea
 // lleva contadores de sucesos (platform/audio_snapshot) y suena una voz por cada incremento. Lo
 // llama el callback de audio (otro hilo): sin reservas, sin cerrojos, estado de tamaño fijo. No
-// depende del modo a ciegas (los pitidos no delatan la superficie); en pausa callan.
+// depende del modo a ciegas (los pitidos no delatan la superficie); en pausa callan, salvo el de la
+// marca del conductor (lote 11).
 //
 // Todos los valores son de partida (criterio de Lucas §1): se afinan jugando.
 inline constexpr float kBeepNoteHz = 880.0f;
@@ -57,7 +58,11 @@ private:
     std::uint32_t right_ = 0;
     std::uint32_t hazard_ = 0;
     std::uint32_t erase_ = 0;
+    std::uint32_t mark_ = 0;
     std::array<Voice, 2> voices_{}; // izquierda y derecha
+    // La marca del conductor (lote 11): voz propia con el tono del peligro por los dos canales.
+    // Suena también en pausa (los pitidos de las notas callan), y un pitido de nota no la corta.
+    Voice mark_voice_;
 };
 
 } // namespace rally::platform

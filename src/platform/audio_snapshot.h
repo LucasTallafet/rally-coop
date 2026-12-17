@@ -51,6 +51,8 @@ struct AudioSnapshot {
     std::uint32_t note_beeps_right = 0;
     std::uint32_t note_hazard_beeps = 0;
     std::uint32_t note_erase_beeps = 0;
+    // La marca del conductor (lote 11): suena también en pausa; lo publica DemoDriverFeel.
+    std::uint32_t mark_beeps = 0;
     // Para el test del triple búfer: el bucle no lo usa.
     std::uint64_t sequence = 0;
 };

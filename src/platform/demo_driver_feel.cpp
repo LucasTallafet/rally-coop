@@ -92,6 +92,7 @@ void DemoDriverFeel::after_steps(DemoContext& ctx, Gamepads& pads, float frame_i
         snapshot.note_beeps_right = panel_.sounds().beeps_right;
         snapshot.note_hazard_beeps = panel_.sounds().hazard_beeps;
         snapshot.note_erase_beeps = panel_.sounds().erase_beeps;
+        snapshot.mark_beeps = ctx.mark_beeps;
         snapshot.generation = audio_generation_;
         snapshot.paused = ctx.paused;
         snapshot.blind = ctx.mode.blind;

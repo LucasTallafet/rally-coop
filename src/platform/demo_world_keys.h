@@ -21,6 +21,7 @@ enum class WorldAction : std::uint8_t {
     NextCar,
     ResetWorld,
     BotCopilot, // enciende o apaga el copiloto bot de las notas (solo en el modo tramo)
+    Mark,       // marca el momento en <grabación>-marcas.csv (lote 11)
     Count,
 };
 
