@@ -1992,6 +1992,11 @@ TEST_CASE("drivetrain: traction control low and high do not slow the way out to 
                 for (const TractionStart& t : r) {
                     CHECK(t.window_steps == kWindowSteps);
                 }
+                // 4.3 solo se exige donde el control corta en algún nivel: si no corta en ningún
+                // paso de la ventana ni en «bajo» ni en «alto», no hay nada que limitar y el
+                // deslizamiento es el de «no» por construcción. En mid_awd_turbo solo afecta al
+                // trompo en asfalto en 3ª desde −70 km/h (0,39 m/s en los tres niveles). Aprobado
+                // por el consultor el 2026-12-17; no relaja ningún umbral.
                 if (lucas && main_surface && !idle) {
                     CHECK(r[1].mean_slip < r[0].mean_slip); // 3
                     CHECK(r[2].mean_slip < r[0].mean_slip);
