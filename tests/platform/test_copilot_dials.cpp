@@ -1204,7 +1204,9 @@ TEST_CASE("dials layout: everything fits in its column, nothing overlaps, the te
         CHECK(text_width("pendientes: 888", font) <= g.pending_line.w);
         CHECK(g.cursor_note_line.h >= font);
         CHECK(text_width("cantar", font) <= g.counter.sing.w);
-        CHECK(text_width("vaciando...", font) <= g.erase.w);
+        for (const bool cleared : {false, true}) {
+            CHECK(text_width(erase_button_label(cleared), font) <= g.erase.w);
+        }
         CHECK(text_width("peligros", font) <= g.hazard_title.w);
         CHECK(text_width("990 m", layout.m.big_font) <= g.counter.display.w);
         for (const char* label : {"cierra", "abre", "larga"}) {

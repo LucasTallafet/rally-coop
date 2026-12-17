@@ -132,6 +132,7 @@ DialsView CopilotDials::view() const {
     v.selected = selected_;
     v.counter_m = counter_.metres();
     v.erase_progress = erase_.progress();
+    v.erase_cleared = erase_.cleared();
     if (flash_left_s_ > 0.0) {
         v.flash = flash_kind_;
         v.flash_side = flash_side_;

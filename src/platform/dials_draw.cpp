@@ -146,9 +146,9 @@ void DialsDraw::draw(Overlay& overlay, const DialsGeometry& g, const DialsView& 
         DrawRectangle(g.erase.x, g.erase.y, static_cast<int>(g.erase.w * view.erase_progress),
                       g.erase.h, Fade(kSelected, 0.55f));
     }
+    const EraseButtonText erase_text = erase_button_text(view);
     centered(overlay, Layer::DialsLeft, g.erase.x + g.erase.w / 2, g.erase.y + g.erase.h / 2,
-             view.erase_progress > 0.0 ? "vaciando..." : "borrar",
-             view.erase_progress > 0.0 ? kSelected : kText, true);
+             erase_text.text, erase_text.highlight ? kSelected : kText, true);
     if (cursor_note >= 0 && cursor_note < notes.count) {
         overlay.text_fit(Layer::DialsLeft, g.cursor_note_line.x, g.cursor_note_line.y,
                          "cursor: " +
