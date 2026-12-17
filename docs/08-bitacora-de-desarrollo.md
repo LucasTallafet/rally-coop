@@ -183,6 +183,8 @@ Evolución de los tests: 14 → 28 → 39 → 42 → 63 → 82 → 92.
 
 **Lote 10, `manejo-1`: las barras de Jolt.** Las barras estabilizadoras llevaban desde la 2.4 una rigidez 7–11 veces mayor que la del archivo, porque Jolt aplica el impulso de la barra como sesgo de la velocidad del muelle. El coche apenas balanceaba (0,54 °/g) y, en lazadas lisa, vibraba hasta despegar ruedas. Con la corrección, 2,42 °/g; `mid_awd_turbo_alabeo_antes.car` guarda el alabeo de antes para el A/B.
 
+**Lote 11, `manejo-2`: medir con un robot caótico.** En la horquilla de R 17 el robot (StageDriver con gas a fondo desde el vértice en 1ª) trompea o no según décimas de km/h de entrada, y con la ayuda frente a sin ella un caso suelto va de 0,65 × a 1,48 ×. Una mediana de la rejilla daba «pasa» con entradas que fallaban por un 55 %; el criterio se exige en cada entrada, la ganancia 4 no lo cumple y la ayuda se queda como estaba. Y el control de tracción: perdía tiempo al salir hacia atrás no por cuánto deja deslizar, sino porque mira la rueda que más desliza y corta el motor entero; con el par sobre todo detrás y la carga pasando delante, la delantera se queda sin usar.
+
 ---
 
 ## 5. Problemas esperados y soluciones propuestas
