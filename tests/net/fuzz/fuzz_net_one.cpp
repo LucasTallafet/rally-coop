@@ -8,6 +8,10 @@
 
 namespace rally::net::fuzz {
 
+namespace {
+int g_last_result = -1; // lo que devolvió la última fuzz_net_one; -1 si no se llamó
+} // namespace
+
 bool decode_as(std::string_view decoder, std::span<const std::uint8_t> bytes) {
     if (decoder == "car_state") {
         CarState out;
@@ -54,7 +58,12 @@ int fuzz_net_one(const std::uint8_t* data, std::size_t size) {
     for (const std::string_view decoder : kDecoders) {
         accepted += decode_as(decoder, bytes) ? 1 : 0;
     }
+    g_last_result = accepted;
     return accepted;
 }
+
+int last_result() { return g_last_result; }
+
+void clear_last_result() { g_last_result = -1; }
 
 } // namespace rally::net::fuzz

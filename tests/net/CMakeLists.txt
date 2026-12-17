@@ -6,7 +6,7 @@ rally_add_test_executable(rally_tests_net test_car_state.cpp test_state_buffer.c
     test_link.cpp test_host_world.cpp test_reset_bit.cpp test_reset_counter.cpp test_stage_state.cpp
     test_notes_wire.cpp test_notes_link.cpp test_tablet_link.cpp test_address.cpp
     test_link_quality.cpp test_bandwidth.cpp test_copilot_buffer.cpp
-    test_fuzz_seeds.cpp fuzz/fuzz_net_one.cpp)
+    test_fuzz_seeds.cpp fuzz/fuzz_net_one.cpp fuzz/fuzz_net_messages.cpp)
 target_link_libraries(rally_tests_net PRIVATE rally_net enet)
 target_compile_definitions(rally_tests_net PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_include_directories(rally_tests_net PRIVATE ${PROJECT_SOURCE_DIR}/tests/sim/common
@@ -20,7 +20,8 @@ target_include_directories(rally_tests_net PRIVATE ${PROJECT_SOURCE_DIR}/tests/s
 # choca con la intercepción de ASan.
 set(RALLY_NET_FUZZ_CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 target_compile_definitions(rally_tests_net PRIVATE
-    RALLY_NET_FUZZ_CORPUS_DIR="${RALLY_NET_FUZZ_CORPUS}")
+    RALLY_NET_FUZZ_CORPUS_DIR="${RALLY_NET_FUZZ_CORPUS}"
+    RALLY_IO_FUZZ_CORPUS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../io/fuzz/corpus")
 if(RALLY_FUZZ)
     add_executable(fuzz_net_messages fuzz/fuzz_net_messages.cpp fuzz/fuzz_net_one.cpp)
     target_link_libraries(fuzz_net_messages PRIVATE rally_net rally_warnings)

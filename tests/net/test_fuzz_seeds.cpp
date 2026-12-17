@@ -3,6 +3,7 @@
 // crash_<decodificador>_* (reproductor de una caída arreglada) se rechaza. El generador solo
 // escribe con RALLY_WRITE_FUZZ_NET_CORPUS=<carpeta>.
 
+#include "car_worlds.h"
 #include "fuzz_net_one.h"
 #include "game/notes.h"
 #include "io/atomic_file.h"
@@ -21,6 +22,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size);
 
 namespace {
 
@@ -114,6 +117,19 @@ TEST_CASE("fuzz_seeds_net: write the seeds when RALLY_WRITE_FUZZ_NET_CORPUS is s
         full.world_bytes = std::string(64, '\x05');
         full.car_text = "name = test\nmass = 1100\n";
         write_seed(dir, "valid_world_full_texts.bin", encode_world(full));
+        // El mundo de verdad de lazadas (la descripción de la cabecera del .rrec del tramo): el
+        // mensaje más grande de la red, de más de 8 KiB (el límite de -max_len por defecto de
+        // libFuzzer es 4096).
+        const rally::io::ParseResult stage = rally::io::parse(
+            read_all(fs::path(RALLY_IO_FUZZ_CORPUS_DIR) / "valid_stage_lazadas.rrec"));
+        REQUIRE(stage.ok);
+        WorldInfo lazadas;
+        lazadas.generation = 2;
+        lazadas.zone_hash = 0x1122334455667788ull;
+        lazadas.stage_ground_hash = stage.recording.header.stage_ground_hash;
+        lazadas.world_bytes = stage.recording.header.world;
+        lazadas.car_text = rally::tests::reference_car_text();
+        write_seed(dir, "valid_world_lazadas.bin", encode_world(lazadas));
     }
     {
         const NoteOrder orders[] = {corner_order(123.4, NoteGrade::G4, NoteSide::Left),
@@ -191,8 +207,12 @@ TEST_CASE("fuzz_seeds_net: every valid seed decodes and every crash seed is reje
             ++crashes;
         }
         // Cada mensaje lleva su byte de tipo: solo lo acepta su decodificador.
-        const int accepted =
-            fuzz::fuzz_net_one(reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size());
+        // Entra por el mismo punto de entrada que libFuzzer (fuzz_net_messages.cpp): si estuviera
+        // vacío, last_result() se quedaría en -1.
+        fuzz::clear_last_result();
+        CHECK(LLVMFuzzerTestOneInput(reinterpret_cast<const std::uint8_t*>(bytes.data()),
+                                     bytes.size()) == 0);
+        const int accepted = fuzz::last_result();
         if (name.starts_with("valid_")) {
             CHECK(accepted == 1);
         } else if (name.starts_with("crash_")) {
@@ -200,6 +220,9 @@ TEST_CASE("fuzz_seeds_net: every valid seed decodes and every crash seed is reje
         }
         if (name == "valid_notes_state_256_notes.bin") {
             CHECK(bytes.size() == 26 + 8 * static_cast<std::size_t>(kMaxNotes));
+        }
+        if (name == "valid_world_lazadas.bin") {
+            CHECK(bytes.size() > 8192);
         }
         if (name == "valid_car_state_driving.bin") {
             CHECK(bytes.size() == kCarStateBytes);
