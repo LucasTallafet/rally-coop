@@ -1,4 +1,8 @@
 add_subdirectory(sim)
+# Generador y validador de tramos (fase 4, lote 12). Sin raylib ni SDL; lo enlazan los tests.
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/gen/CMakeLists.txt)
+    add_subdirectory(gen)
+endif()
 # Lógica del juego (tarea 2.9): acciones; más adelante, sesión. Sin raylib ni SDL; la enlazan
 # rally_io (repetición de las acciones), el juego y los tests.
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/game/CMakeLists.txt)
