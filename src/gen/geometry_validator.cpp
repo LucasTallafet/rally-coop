@@ -277,8 +277,8 @@ void check_pairs(const Samples& sm, const GeometryLimits& limits, GeometryReport
     };
     for (std::size_t k = 0; k < bad.size(); ++k) {
         const BadPair& p = bad[k];
-        // Vecinos anteriores en la lista ordenada: (i − 2..i − 1, j − 2..j + 2) y (i, j − 2..j −
-        // 1).
+        // Los vecinos que van antes en la lista ordenada: las filas i − 2 e i − 1 (de j − 2 a
+        // j + 2) y, en la fila i, j − 2 y j − 1.
         for (std::int64_t di = -kAdjacent; di <= 0; ++di) {
             for (std::int64_t dj = -kAdjacent; dj <= (di < 0 ? kAdjacent : -1); ++dj) {
                 const std::int64_t ni = static_cast<std::int64_t>(p.i) + di;
