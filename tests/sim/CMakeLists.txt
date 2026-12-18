@@ -5,6 +5,7 @@ rally_add_test_executable(rally_tests_sim
     test_aids.cpp
     test_car.cpp
     test_drivetrain.cpp
+    test_geometry_validator.cpp
     test_handling.cpp
     test_input_smoothing.cpp
     test_jolt.cpp
@@ -33,6 +34,18 @@ target_include_directories(rally_tests_sim PRIVATE common)
 # El criterio 2 de tramo-largo (lote 8) mide sierra.stage con los cambios de dirección del juego
 # (src/game/direction_changes.h): rally_game solo enlaza rally_sim, sin raylib.
 target_link_libraries(rally_tests_sim PRIVATE rally_game)
+# La capa 1 del validador (validador-geometria, lote 12): los tests de src/gen van aquí.
+target_link_libraries(rally_tests_sim PRIVATE rally_gen)
+
+# Coste de la capa 1 del validador (validador-geometria, lote 12, criterio 4) en el tramo sintético
+# de 30 km, y sus informes de lazadas, sierra y 30 km. No va en ctest (un tiempo en ctest no es
+# fiable): se lanza a mano en Release (build/windows-release/tests/sim/Release/rally_gen_measure.exe).
+add_executable(rally_gen_measure gen_measure.cpp)
+target_include_directories(rally_gen_measure PRIVATE common)
+target_link_libraries(rally_gen_measure PRIVATE rally_gen rally_sim rally_io rally_warnings)
+target_compile_definitions(rally_gen_measure PRIVATE
+    RALLY_TEST_DATA_DIR="${RALLY_TEST_DATA}"
+    RALLY_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 
 # Medida de la parte A de tramo-fisica (lote 4): el suelo del tramo de §2.6 frente a la rejilla
 # sola, en lazadas.stage y en un tramo sintético de 30 km. No va en ctest: se lanza a mano en
