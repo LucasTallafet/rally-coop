@@ -1,0 +1,6 @@
+# Los tres productos y las entradas que los reproducen se comparan por bytes.
+montana.pace text eol=lf
+informe.md text eol=lf
+bank.json text eol=lf
+survey.json text eol=lf
+bank/*.json text eol=lf
