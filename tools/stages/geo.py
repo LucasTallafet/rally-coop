@@ -144,7 +144,7 @@ def _catmull_rom(p0, p1, p2, p3, u):
     return lerp(b1, b2, t1, t2)
 
 
-def resample(xy, ele, step):
+def resample(xy, ele, step, *, node_s=None):
     """Remuestrea a paso fijo de longitud de arco (m). La curva pasa por los puntos con
     Catmull-Rom centrípeta; la altura se interpola linealmente por longitud de arco.
 
@@ -169,6 +169,8 @@ def resample(xy, ele, step):
     dense.append(xy[-1])
     dense_src.append(float(n - 1))
     ds = cumulative(dense)
+    if node_s is not None:
+        node_s.extend(d for d, j in zip(ds, dense_src) if j.is_integer())
     total = ds[-1]
     count = int(total // step) + 1
     out_xy, out_e, out_s = [], [], []

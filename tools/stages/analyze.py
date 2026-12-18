@@ -233,16 +233,144 @@ def analyze(xy, ele, params, name="tramo"):
         "share_straight": round(sum(straights) / length, 3) if length > 0 else None,
         "changes": entries,
     }
+    res["pairs"], res["triples"] = sequences(entries)
     if rele is not None:
         res["height"] = slope_stats(s, rele, p["step"], p)
     return res
 
 
-def analyze_file(path, params, name=None):
+def sequences(changes):
+    """Rectas interiores y transiciones, en el orden de la marcha, sin cruzar metas."""
+    pairs = []
+    for a, b in zip(changes, changes[1:]):
+        gap = b["s_start"] - a["s_end"]
+        if gap < 0:
+            raise ValueError("cambios solapados")
+        pairs.append(dict(same=a["direction"] == b["direction"], gap_m=round(gap, 3)))
+    triples = [dict(first_same=a["same"], second_same=b["same"],
+                    first_m=a["gap_m"], second_m=b["gap_m"])
+               for a, b in zip(pairs, pairs[1:])]
+    return pairs, triples
+
+
+def node_spacing(node_s, changes):
+    """Distancia en s de los nodos originales. Asigna cada cuerda por su punto medio."""
+    steps = []
+    i = 0
+    for a, b in zip(node_s, node_s[1:]):
+        mid = (a+b)/2
+        while i < len(changes) and changes[i]["s_end"] < mid:
+            i += 1
+        if i < len(changes) and changes[i]["s_start"] <= mid:
+            steps.append(b-a)
+    return distribution(steps)
+
+
+def plan_separation(xy, s):
+    """Mínimo continuo en dos cuerdas de la polilínea, con |Δs| > 50 m.
+
+    La desigualdad abierta puede tener ínfimo sin mínimo. Reservamos 1 mm en s.
+    Un árbol de cajas descarta intervalos por longitud de arco o cota de distancia.
+    """
+    apart = 50.001
+    if len(xy) != len(s) or len(s) < 2 or s[-1]-s[0] < apart:
+        raise ValueError("eje insuficiente para medir la separación")
+
+    def tree(lo, hi):
+        if hi-lo == 1:
+            (x0, y0), (x1, y1) = xy[lo], xy[hi]
+            return lo, hi, min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1), ()
+        mid = (lo+hi)//2
+        a, b = tree(lo, mid), tree(mid, hi)
+        return (lo, hi, min(a[2], b[2]), min(a[3], b[3]),
+                max(a[4], b[4]), max(a[5], b[5]), (a, b))
+
+    def search(a, b):
+        nonlocal best
+        if s[b[1]]-s[a[0]] < apart:
+            return
+        dx = max(0, a[2]-b[4], b[2]-a[4])
+        dy = max(0, a[3]-b[5], b[3]-a[5])
+        if dx*dx+dy*dy >= best[0]:
+            return
+        if a[6] or b[6]:
+            if a[1]-a[0] >= b[1]-b[0]:
+                for child in a[6]:
+                    search(child, b)
+            else:
+                for child in reversed(b[6]):
+                    search(a, child)
+            return
+        i, j = a[0], b[0]
+        u0, u1, v0, v1 = s[i], s[i+1], s[j], s[j+1]
+        ax, ay = xy[i]
+        bx, by = xy[j]
+        ux, uy = (xy[i+1][0]-ax)/(u1-u0), (xy[i+1][1]-ay)/(u1-u0)
+        vx, vy = (xy[j+1][0]-bx)/(v1-v0), (xy[j+1][1]-by)/(v1-v0)
+        rx, ry = ax-bx, ay-by
+
+        # Función convexa ||P(u)-Q(v)||² sobre un rectángulo recortado por v-u >= apart.
+        # Solo puede tener mínimo en un cruce interior o en una de las cinco fronteras.
+        det = ux*vy-uy*vx
+        if abs(det) > 1e-14:
+            u = u0+(ry*vx-rx*vy)/det
+            v = v0+(ry*ux-rx*uy)/det
+            if u0 <= u <= u1 and v0 <= v <= v1 and v-u >= apart:
+                best = (0., u, v)
+                return
+
+        def boundary(u, v, du, dv, length):
+            nonlocal best
+            if length < 0:
+                return
+            x = rx+(u-u0)*ux-(v-v0)*vx
+            y = ry+(u-u0)*uy-(v-v0)*vy
+            dx, dy = du*ux-dv*vx, du*uy-dv*vy
+            d2 = dx*dx+dy*dy
+            t = min(length, max(0., -(x*dx+y*dy)/d2)) if d2 else 0.
+            dist = (x+t*dx)**2 + (y+t*dy)**2
+            if dist < best[0]:
+                best = (dist, u+t*du, v+t*dv)
+
+        for u in (u0, u1):
+            v = max(v0, u+apart)
+            boundary(u, v, 0, 1, v1-v)
+        for v in (v0, v1):
+            boundary(u0, v, 1, 0, min(u1, v-apart)-u0)
+        u = max(u0, v0-apart)
+        boundary(u, u+apart, 1, 1, min(u1, v1-apart)-u)
+
+    best = math.inf, None, None
+    root = tree(0, len(xy)-1)
+    search(root, root)
+    return dict(distance_m=round(math.sqrt(best[0]), 5),
+                s1_m=round(best[1], 5), s2_m=round(best[2], 5))
+
+
+def vertical_analysis(z, source):
+    """Perfil con cotas cada media celda. La admisión en el .pace depende del ensayo A1."""
+    from elevation import RESOLUTION
+    from vertical import VPARAMS, detect
+
+    slopes, curves = detect(z, source)
+    return dict(height_source=source, resolution_m=RESOLUTION[source],
+                height_step_m=RESOLUTION[source]/2, sigma_m=VPARAMS[source],
+                grade_ppm=[round(g*1e6) for g in slopes],
+                convex=[[c["s_m"], c["radius_m"]] for c in curves if c["kind"] == "convex"],
+                concave=[[c["s_m"], c["radius_m"]] for c in curves if c["kind"] == "concave"])
+
+
+def analyze_file(path, params, name=None, height_source=None):
     pts = geo.read_track(path)
     xy, ele = geo.project(pts)
     base = name or os.path.splitext(os.path.basename(path))[0]
     res = analyze(xy, ele, params, base)
+    if height_source:
+        from elevation import RESOLUTION
+        step = RESOLUTION[height_source]/2
+        if not ele or any(abs(math.dist(a, b)-step) > .05*step+.02 for a, b in zip(xy, xy[1:])):
+            raise ValueError("se requieren cotas a media celda de la fuente, como las de download.py")
+        res["vertical"] = vertical_analysis(ele, height_source)
     res["source_file"] = os.path.basename(path)
     return res
 
@@ -295,10 +423,17 @@ def report_markdown(results, notes=""):
     lines.append(
         "Los trazados descargados con `download.py` vienen de OpenStreetMap "
         "(© colaboradores de OpenStreetMap, licencia ODbL, https://www.openstreetmap.org/copyright). "
-        "Las alturas, si las hay, de Open-Meteo (modelo Copernicus DEM GLO-90). Los trazados "
-        "propios o sintéticos no llevan atribución."
+        "El JSON registra la fuente de las cotas declaradas con --height-source. Las cotas sin "
+        "declarar requieren comprobar la procedencia del fichero original."
     )
     lines.append("")
+    sources = {r["vertical"]["height_source"] for r in results if "vertical" in r}
+    if "mdt05" in sources:
+        lines.append("Obra derivada de MDT05, servicio WCS del IGN/CNIG. CC BY 4.0 scne.es.")
+    if "eudem25m" in sources:
+        lines.append("EU-DEM modificado, Copernicus / EEA, vía OpenTopoData.")
+    if "openmeteo" in sources:
+        lines.append("Open-Meteo, Copernicus DEM GLO-90. CC BY 4.0.")
     return "\n".join(lines)
 
 
@@ -323,6 +458,8 @@ def main(argv=None):
     ap.add_argument("tracks", nargs="+", help="trazados .gpx o .geojson")
     ap.add_argument("--out", required=True, help="carpeta de salida")
     ap.add_argument("--profile", choices=sorted(PARAMS), default="map")
+    ap.add_argument("--height-source", choices=("mdt05", "eudem25m", "openmeteo"),
+                    help="fuente de cotas ya muestreadas cada media celda")
     ap.add_argument("--step", type=float)
     ap.add_argument("--sigma", type=float)
     args = ap.parse_args(argv)
@@ -332,7 +469,7 @@ def main(argv=None):
     if args.sigma is not None:
         params["sigma"] = args.sigma
         params["k_sigma"] = args.sigma
-    results = [analyze_file(t, params) for t in args.tracks]
+    results = [analyze_file(t, params, height_source=args.height_source) for t in args.tracks]
     write_outputs(results, args.out)
     for r in results:
         print(f"{r['name']}: {r['length_m'] / 1000:.2f} km, {r['direction_changes']} cambios "

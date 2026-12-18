@@ -101,6 +101,47 @@ def pvi_heights(pvis, s_values):
     return out
 
 
+def parse_stage_profile(text):
+    """PIV (s, altura, longitud de acuerdo). Conserva la API de parse_stage_plan."""
+    profile = False
+    pivots = []
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if line.startswith("["):
+            profile = line == "[profile]"
+        elif profile and line.split()[:1] == ["pvi"]:
+            _, s, z, length = line.split()
+            pivots.append((float(s), float(z), float(length)))
+    if len(pivots) < 2 or any(a[0] >= b[0] for a, b in zip(pivots, pivots[1:])):
+        raise ValueError("perfil sin dos PIV ordenados")
+    return pivots
+
+
+def vertical_curves(pivots):
+    """Acuerdos parabólicos. El signo de la segunda derivada distingue cresta y badén."""
+    for before, pivot, after in zip(pivots, pivots[1:], pivots[2:]):
+        s, z, length = pivot
+        g0 = (z-before[1])/(s-before[0])
+        g1 = (after[1]-z)/(after[0]-s)
+        if length > 0 and not math.isclose(g0, g1, abs_tol=1e-12):
+            yield s, z, length, g0, g1
+
+
+def profile_heights(pivots, s_values):
+    """Cota en la tangente o en el acuerdo parabólico, para posiciones s ordenadas."""
+    result = pvi_heights([p[:2] for p in pivots], s_values)
+    i = 0
+    for s, z, length, g0, g1 in vertical_curves(pivots):
+        start = s-length/2
+        while i < len(s_values) and s_values[i] < start:
+            i += 1
+        while i < len(s_values) and s_values[i] <= s+length/2:
+            d = s_values[i]-start
+            result[i] = z-length/2*g0 + g0*d + (g1-g0)*d*d/(2*length)
+            i += 1
+    return result
+
+
 def subsample(xy, rng, step_min=10.0, step_max=20.0, noise=0.0):
     """Un punto cada step_min-step_max m, con ruido uniforme de ±`noise` m en cada eje.
 
