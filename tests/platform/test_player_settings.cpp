@@ -206,18 +206,36 @@ TEST_CASE("atomic_file: the previous file stays whole if the temporary cannot be
     CHECK(std::filesystem::is_directory(dir / "ajustes.txt.tmp")); // no borra lo que no creó
 }
 
-TEST_CASE("player_settings: steering keys default to assist on, keyboard and 400 px") {
+TEST_CASE("player_settings: steering keys default to assist off, keyboard and 400 px") {
     const PlayerSettings defaults;
-    CHECK(defaults.steer_assist);
+    CHECK_FALSE(defaults.steer_assist);
     CHECK(defaults.steer_device == rally::platform::SteerDevice::Keyboard);
     CHECK(defaults.mouse_full_lock_px == 400);
+}
+
+TEST_CASE("player_settings: ajustes.txt without the steering assist key leaves it off") {
     // Un archivo de la 2.4b (solo el asiento) da los valores por defecto sin avisos.
+    const auto path = scratch("steer_assist_missing") / "ajustes.txt";
+    write_all(path, "asiento_alto_cm = 3\n");
     std::vector<SettingsWarning> warnings;
-    const PlayerSettings old = parse_settings("asiento_alto_cm = 3\n", warnings);
+    const PlayerSettings old = parse_settings(read_all(path), warnings);
     CHECK(warnings.empty());
     CHECK(old.seat.up == 3);
-    CHECK(old.steer_assist);
+    CHECK_FALSE(old.steer_assist);
     CHECK(old.steer_device == rally::platform::SteerDevice::Keyboard);
+}
+
+TEST_CASE("player_settings: ajustes.txt keeps steering assist enabled when requested") {
+    const auto path = scratch("steer_assist_enabled") / "ajustes.txt";
+    write_all(path, "ayuda_direccion = 1\n");
+    std::vector<SettingsWarning> warnings;
+    const PlayerSettings loaded = parse_settings(read_all(path), warnings);
+    CHECK(loaded.steer_assist);
+    CHECK(rally::platform::driver_aids(loaded).steer_assist);
+    const std::string saved = format_settings(loaded);
+    CHECK(saved.find("ayuda_direccion = 1\n") != std::string::npos);
+    CHECK(parse_settings(saved, warnings) == loaded);
+    CHECK(warnings.empty());
 }
 
 TEST_CASE("player_settings: steering keys round-trip and read their words") {
@@ -373,28 +391,28 @@ TEST_CASE("player_settings: keys 2 and 3 cycle and the settings become the world
     CHECK(rally::platform::next_suspension(SuspensionSetting::Hard) == SuspensionSetting::Soft);
     // Los cinco campos de DriverAids.
     const rally::sim::DriverAids defaults = rally::platform::driver_aids(PlayerSettings{});
-    CHECK(defaults.steer_assist);
+    CHECK_FALSE(defaults.steer_assist);
     CHECK(defaults.gearbox == GearboxMode::Automatic);
     CHECK_FALSE(defaults.abs);
     CHECK(defaults.traction == TractionControl::Off);
     CHECK(defaults.suspension == SuspensionSetting::Medium);
     PlayerSettings custom;
-    custom.steer_assist = false;
+    custom.steer_assist = true;
     custom.sequential = true;
     custom.abs = false;
     custom.traction = TractionControl::High;
     custom.suspension = SuspensionSetting::Hard;
     const rally::sim::DriverAids aids = rally::platform::driver_aids(custom);
-    CHECK_FALSE(aids.steer_assist);
+    CHECK(aids.steer_assist);
     CHECK(aids.gearbox == GearboxMode::Sequential);
     CHECK_FALSE(aids.abs);
     CHECK(aids.traction == TractionControl::High);
     CHECK(aids.suspension == SuspensionSetting::Hard);
     // La línea de F3.
     CHECK(rally::platform::aids_summary(PlayerSettings{}) ==
-          "ayudas: dirección sí, ABS no, control no, suspensión media");
+          "ayudas: dirección no, ABS no, control no, suspensión media");
     CHECK(rally::platform::aids_summary(custom) ==
-          "ayudas: dirección no, ABS no, control alto, suspensión dura");
+          "ayudas: dirección sí, ABS no, control alto, suspensión dura");
 }
 
 TEST_CASE("player_settings: ABS is off by default and both values survive a round trip") {
