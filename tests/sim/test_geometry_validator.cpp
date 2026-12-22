@@ -329,11 +329,11 @@ double facing_straight(double gap, double radius, double small, double q) {
 
 } // namespace
 
-TEST_CASE("geometry_validator: a hairpin of R 14.4 with closed arms loads (band fix c)") {
+TEST_CASE("geometry_validator: a hairpin of R 14.4 with closed arms loads (weld retry)") {
     // R − núcleo = 10,4 m: el centro de la horquilla queda más allá de kStageBandMeet (10 m) y los
-    // brazos se cierran, así que la banda del interior es «enfrentada» y llega al centro. Antes del
-    // arreglo c) de stage_ground.cpp (respuesta 2 del consultor, §1c), cada sección ponía allí su
-    // propio vértice y build() decía «no cabe el talud entre pasadas» con cualquier hueco.
+    // brazos se cierran, así que la banda del interior es «enfrentada» y llega al centro. Al primer
+    // intento cada sección pone allí su propio vértice y sale un triángulo sin área; el segundo
+    // intento de la banda, que suelda esos finales (respuesta 3 del consultor, §2), la carga.
     const double straight = facing_straight(3.15, 14.4, 6.0, 3.5);
     REQUIRE(straight > 0.0);
     const FacingArcs f = facing_arcs(3.15, false, 6.0, 3.5, straight);
@@ -349,10 +349,10 @@ TEST_CASE("geometry_validator: a hairpin of R 14.4 with closed arms loads (band 
 
 TEST_CASE("geometry_validator: no facing-arcs hairpin passes layer 1 and fails to load (sweep)") {
     // Respuesta 2 del consultor, §2.6: horquillas de arcos enfrentados con hueco verdadero de 3,05
-    // a 3,20 m, R de 9 a 26 m (¼ en 14–14,8 m, la franja del arreglo c), r de 6 a 12 m y q de 2 a
-    // 6 m, y el nudo de peralte en las impares. Ninguna puede pasar la capa 1 y no cargar, y con
-    // 3,10 m o más build() las carga todas. Al revés (la capa 1 rechaza lo que carga, entre 3,085 y
-    // 3,11 m) se cuenta y se informa. En Debug, 30.
+    // a 3,20 m, R de 9 a 26 m (¼ en 14–14,8 m, la franja que carga el segundo intento de la banda,
+    // respuesta 3, §2), r de 6 a 12 m y q de 2 a 6 m, y el nudo de peralte en las impares. Ninguna
+    // puede pasar la capa 1 y no cargar, y con 3,10 m o más build() las carga todas. Al revés (la
+    // capa 1 rechaza lo que carga, entre 3,085 y 3,11 m) se cuenta y se informa. En Debug, 30.
 #ifdef NDEBUG
     constexpr int kCases = 300;
 #else
