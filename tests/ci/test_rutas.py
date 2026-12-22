@@ -51,9 +51,16 @@ def git(*args, cwd):
 
 def montar_repos(base):
     """Copia principal con dos copias de trabajo en .claude/worktrees/ y una copia ajena."""
+    # git -C no anula GIT_DIR. También los hijos del hook deben heredar
+    # el entorno limpio antes de cualquier init, commit o worktree add.
+    for clave in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY"):
+        os.environ.pop(clave, None)
+    os.environ["GIT_CEILING_DIRECTORIES"] = os.path.abspath(base)
     principal = os.path.join(base, "Principal")
     os.makedirs(principal)
     git("init", "-q", "-b", "integracion", cwd=principal)
+    if not os.path.isfile(os.path.join(principal, ".git", "config")):
+        raise RuntimeError("git init no creó el repositorio de prueba")
     git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "base", cwd=principal)
     copias = {}
     for nombre in ("w1", "w2"):
@@ -293,13 +300,18 @@ def tests_hook():
         esperar("sin ruta", 2, lanzar([], {"tool_name": "Write", "tool_input": {}, "cwd": w1}, env))
         esperar("sin cwd", 2, lanzar([], {"tool_name": "Write", "tool_input": {"file_path": "a"}}, env))
         esperar("herramienta inesperada", 2, lanzar([], entrada(w1, "mensajes/a.md", None, "Bash"), env))
+        # Git aplica el techo al subir a un antecesor, no al empezar en el
+        # propio techo. La carpeta sin .git debe ser una hija de base.
+        vacia = os.path.join(base, "SinRepo")
+        os.mkdir(vacia)
         esperar("cwd que no es un repositorio", 2,
-                lanzar([], entrada(base, "src/sim/a.cpp", "carril-sim"), env), "error")
+                lanzar([], entrada(vacia, "src/sim/a.cpp", "carril-sim"), env), "error")
         esperar("cwd que no existe", 2,
                 lanzar([], entrada(os.path.join(base, "no_existe"), "src/sim/a.cpp", "carril-sim"), env))
         esperar("argumento desconocido", 2, lanzar(["--otro"], b""))
     finally:
-        subprocess.run(["git", "worktree", "prune"], cwd=base, capture_output=True)
+        # Principal y sus registros se eliminan juntos. En base no hay
+        # repositorio y lanzar allí un prune podría alcanzar un antecesor.
         shutil.rmtree(base, ignore_errors=True)
 
 

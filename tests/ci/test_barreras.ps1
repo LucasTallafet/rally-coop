@@ -59,8 +59,14 @@ function Commit([string]$repo, [string]$archivo, [string]$texto) {
 function Montar([string]$base) {
     $remoto = Join-Path $base 'remoto.git'
     $repo = Join-Path $base 'repo'
-    G init -q --bare -b master $remoto | Out-Null
-    G init -q -b master $repo | Out-Null
+    $r = G init -q --bare -b master $remoto
+    if ($r.Codigo -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $remoto 'config'))) {
+        throw "init del remoto temporal: $($r.Salida)"
+    }
+    $r = G init -q -b master $repo
+    if ($r.Codigo -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $repo '.git\config'))) {
+        throw "init de la copia temporal: $($r.Salida)"
+    }
     Commit $repo 'README.md' 'base'
     G -C $repo remote add origin $remoto | Out-Null
     $r = G -C $repo push -q origin master
@@ -77,10 +83,18 @@ function ConPromover([scriptblock]$bloque) {
     try { & $bloque } finally { Remove-Item Env:RALLY_PROMOVER -ErrorAction SilentlyContinue }
 }
 
-$base = Join-Path ([IO.Path]::GetTempPath()) ("rally-barreras-{0}-{1}" -f $Modo, $PID)
+# Un alias de Git puede exportar estas rutas aunque después se use git -C.
+# Limpieza solo en el proceso del test, antes de los dos init y de sus hijos.
+foreach ($clave in @('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY')) {
+    Remove-Item -LiteralPath "Env:$clave" -ErrorAction SilentlyContinue
+}
+$padre = (Resolve-Path -LiteralPath ([IO.Path]::GetTempPath())).Path.TrimEnd('\')
+$nombreBase = "rcb-$Modo-" + [Guid]::NewGuid().ToString('N').Substring(0, 12)
+$base = Join-Path $padre $nombreBase
+$env:GIT_CEILING_DIRECTORIES = $base
+New-Item -ItemType Directory -Path $base | Out-Null
 Remove-Item Env:RALLY_PROMOVER -ErrorAction SilentlyContinue
 try {
-    New-Item -ItemType Directory -Force -Path $base | Out-Null
     $remoto, $repo = Montar $base
     $masterRemoto = Ref $remoto 'refs/heads/master'
 
@@ -231,7 +245,12 @@ try {
 } finally {
     Remove-Item Env:RALLY_PROMOVER -ErrorAction SilentlyContinue
     Set-Location $PSScriptRoot
-    Remove-Item -Recurse -Force -LiteralPath $base -ErrorAction SilentlyContinue
+    $dir = (Resolve-Path -LiteralPath $base).Path
+    if ($dir -ne (Join-Path $padre $nombreBase) -or
+        ((Get-Item -LiteralPath $dir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'temporal inesperado'
+    }
+    Remove-Item -Recurse -Force -LiteralPath $dir
 }
 
 Write-Host "$script:casos casos, $script:fallos fallos"
