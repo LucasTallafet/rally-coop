@@ -35,9 +35,9 @@ inline constexpr int kNetworkBufferMaxMs = 150;
 
 struct PlayerSettings {
     SeatOffsetCm seat;
-    // Ayuda de dirección (D1: activada por defecto). Cambia la simulación: va en la descripción
-    // del mundo y cambiarla lo reconstruye.
-    bool steer_assist = true;
+    // Ayuda de dirección desactivada por defecto hasta la 2.10. Va en la descripción del
+    // mundo y cambiarla lo reconstruye.
+    bool steer_assist = false;
     SteerDevice steer_device = SteerDevice::Keyboard;
     // Caja secuencial (tarea 2.6; automática por defecto). Cambia la simulación: va en la
     // descripción del mundo (DriverAids::gearbox) y cambiarla lo reconstruye.
