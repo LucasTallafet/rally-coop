@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <tuple>
 #include <utility>
 
 namespace rally::gen {
@@ -23,25 +24,27 @@ constexpr double kGradeJump = 1.0e-9;
 // Dos intervalos que se tocan (m): para unir los fallos de la pendiente.
 constexpr double kTouch = 1.0e-9;
 // Rachas de pares: vecinos en la rejilla de índices hasta esta distancia.
-constexpr std::int64_t kAdjacent = 2;
+constexpr std::size_t kAdjacent = 2;
 
-// Las muestras de [−kStageEntryLength, L + kStageRunoffLength], en orden de s.
-struct Samples {
-    std::vector<double> s, x, z, heading, curvature, core_left, core_right, y, bank;
+// Se guardan también las normales a la derecha (cos rumbo, sin rumbo) para medir el
+// hueco con los lados enfrentados. Un punto proyectado usa exactamente los mismos datos.
+struct Sample {
+    explicit Sample(const sim::StagePose& p)
+        : s(p.s), x(p.x), z(p.z), nx(rmath::cos(p.heading)), nz(rmath::sin(p.heading)),
+          curvature(p.curvature), core_left(p.half_width_left + sim::kStageShoulderWidth),
+          core_right(p.half_width_right + sim::kStageShoulderWidth), y(p.y), bank(p.bank) {}
 
-    void add(const sim::StagePose& p) {
-        s.push_back(p.s);
-        x.push_back(p.x);
-        z.push_back(p.z);
-        heading.push_back(p.heading);
-        curvature.push_back(p.curvature);
-        core_left.push_back(p.half_width_left + sim::kStageShoulderWidth);
-        core_right.push_back(p.half_width_right + sim::kStageShoulderWidth);
-        y.push_back(p.y);
-        bank.push_back(p.bank);
+    double s, x, z, nx, nz, curvature, core_left, core_right, y, bank;
+
+    double core(int side) const { return side > 0 ? core_right : core_left; }
+    double rim(int side) const {
+        return y + bank * static_cast<double>(side) * (core(side) + sim::kStageDitchWidth);
     }
-    std::size_t size() const { return s.size(); }
+    // Componente hacia delante de la cuerda hasta p. Se anula al pie de la perpendicular.
+    double along(const Sample& p) const { return (p.x - x) * nz - (p.z - z) * nx; }
 };
+
+using Samples = std::vector<Sample>;
 
 // Pose del esqueleto con las prolongaciones rectas de StageTrack::pose: el rumbo, la pendiente y
 // el resto de valores del extremo.
@@ -68,7 +71,7 @@ void sample_span(const sim::StageAxis& axis, double a, double b, Samples& out) {
     const auto count =
         static_cast<std::size_t>(rmath::max(1.0, rmath::ceil(span / kSampleSpacing)));
     for (std::size_t k = 0; k < count; ++k) {
-        out.add(
+        out.emplace_back(
             extended_pose(axis, a + span * static_cast<double>(k) / static_cast<double>(count)));
     }
 }
@@ -76,21 +79,16 @@ void sample_span(const sim::StageAxis& axis, double a, double b, Samples& out) {
 Samples sample_plan(const sim::StageAxis& axis, const std::vector<double>& breaks) {
     Samples out;
     const double length = axis.length();
+    // Redondear el número de pasos hacia arriba añade como mucho uno por intervalo.
+    const double span = sim::kStageEntryLength + length + sim::kStageRunoffLength;
+    out.reserve(static_cast<std::size_t>(rmath::ceil(span / kSampleSpacing)) + breaks.size() + 2);
     sample_span(axis, -sim::kStageEntryLength, 0.0, out);
     for (std::size_t k = 0; k + 1 < breaks.size(); ++k) {
         sample_span(axis, breaks[k], breaks[k + 1], out);
     }
     sample_span(axis, length, length + sim::kStageRunoffLength, out);
-    out.add(extended_pose(axis, length + sim::kStageRunoffLength));
+    out.emplace_back(extended_pose(axis, length + sim::kStageRunoffLength));
     return out;
-}
-
-// Altura de la cabeza de la cuneta a un lado del núcleo (side −1 izquierda, +1 derecha): el plano
-// del núcleo, con su peralte, prolongado kStageDitchWidth (como BandSection::rim en
-// sim/stage_ground.cpp).
-double rim_height(const Samples& sm, std::size_t g, int side) {
-    const double core = side > 0 ? sm.core_right[g] : sm.core_left[g];
-    return sm.y[g] + sm.bank[g] * static_cast<double>(side) * (core + sim::kStageDitchWidth);
 }
 
 std::int64_t cell_key(std::int32_t ix, std::int32_t iz) {
@@ -103,15 +101,7 @@ std::int32_t cell_coord(double v, double size) {
     return static_cast<std::int32_t>(rmath::floor(v / size));
 }
 
-// Un par de muestras (i < j por s) que no cumple la separación.
-struct BadPair {
-    std::uint32_t i = 0;
-    std::uint32_t j = 0;
-    double gap = 0.0;
-    double required = 0.0;
-};
-
-// Unión–búsqueda sobre los índices de la lista de pares.
+// Unión–búsqueda sobre las rachas que siguen abiertas.
 std::uint32_t find_root(std::vector<std::uint32_t>& parent, std::uint32_t a) {
     while (parent[a] != a) {
         parent[a] = parent[parent[a]];
@@ -133,23 +123,178 @@ void unite(std::vector<std::uint32_t>& parent, std::uint32_t a, std::uint32_t b)
     parent[b] = a;
 }
 
+// Al unir rachas prevalece un solape sobre cualquier falta de separación. En empate
+// se elige el primer par de estaciones, independientemente del orden de las celdas.
+void combine(GeometryFailure& a, const GeometryFailure& b) {
+    const double da = a.value < 0.0 ? -a.value : a.limit - a.value;
+    const double db = b.value < 0.0 ? -b.value : b.limit - b.value;
+    const bool earlier =
+        std::tie(b.s, b.other_s, b.value, b.limit) < std::tie(a.s, a.other_s, a.value, a.limit);
+    const bool better =
+        (b.value < 0.0) != (a.value < 0.0) ? b.value < 0.0 : db > da || (db == da && earlier);
+    if (better) {
+        a.kind = b.kind;
+        a.s = b.s;
+        a.other_s = b.other_s;
+        a.value = b.value;
+        a.limit = b.limit;
+    }
+    a.s_begin = rmath::min(a.s_begin, b.s_begin);
+    a.s_end = rmath::max(a.s_end, b.s_end);
+    a.other_begin = rmath::min(a.other_begin, b.other_begin);
+    a.other_end = rmath::max(a.other_end, b.other_end);
+}
+
+// Barrido de las componentes de (i,j). Una fila solo puede unirse a las dos anteriores.
+// Dentro de la fila basta un intervalo de j por racha. Si dos fallos distan dos columnas,
+// el hueco de una columna no afecta a las uniones con las otras filas.
+class PairRuns {
+public:
+    explicit PairRuns(GeometryReport& report) : report_(report) {}
+
+    void add(std::size_t j, double s, double other_s, double gap, double required) {
+        GeometryFailure f;
+        f.kind =
+            gap < 0.0 ? GeometryFailureKind::SelfIntersection : GeometryFailureKind::Separation;
+        f.paired = true;
+        f.s_begin = f.s_end = f.s = s;
+        f.other_begin = f.other_end = f.other_s = other_s;
+        f.value = gap;
+        f.limit = gap < 0.0 ? 0.0 : required;
+
+        // En cada celda espacial los índices j ya vienen en orden. Acumular sus rachas
+        // al llegar evita guardar y ordenar miles de pares por fila en un lazo cerrado.
+        if (fragments_.empty() || j < fragments_.back().last ||
+            j > fragments_.back().last + kAdjacent) {
+            fragments_.push_back({j, j, f});
+        } else {
+            fragments_.back().last = j;
+            combine(fragments_.back().failure, f);
+        }
+    }
+
+    void finish_row() {
+        if (fragments_.empty() && groups_.empty()) {
+            return;
+        }
+        // Una racha puede cruzar una frontera de celda. Recomponerla en orden de j.
+        std::sort(fragments_.begin(), fragments_.end(),
+                  [](const Fragment& a, const Fragment& b) { return a.first < b.first; });
+        for (const Fragment& p : fragments_) {
+            if (row_.empty() || p.first > row_.back().last + kAdjacent) {
+                row_.push_back({p.first, p.last, static_cast<std::uint32_t>(groups_.size())});
+                groups_.push_back(p.failure);
+            } else {
+                row_.back().last = rmath::max(row_.back().last, p.last);
+                combine(groups_.back(), p.failure);
+            }
+        }
+        fragments_.clear();
+        parent_.resize(groups_.size());
+        for (std::size_t k = 0; k < parent_.size(); ++k) {
+            parent_[k] = static_cast<std::uint32_t>(k);
+        }
+        connect(older_);
+        connect(previous_);
+        for (std::size_t k = 0; k < parent_.size(); ++k) {
+            const auto root = find_root(parent_, static_cast<std::uint32_t>(k));
+            if (root != k) {
+                combine(groups_[root], groups_[k]);
+            }
+        }
+
+        // Compactar al terminar cada fila. Ni siquiera una racha que cruce todo el tramo
+        // conserva los pares individuales ni los nodos de unión de las filas ya cerradas.
+        index_.assign(groups_.size(), UINT32_MAX);
+        keep(previous_);
+        keep(row_);
+        std::size_t overlap = SIZE_MAX;
+        std::size_t separation = SIZE_MAX;
+        for (std::size_t k = 0; k < groups_.size(); ++k) {
+            if (parent_[k] != k || index_[k] != UINT32_MAX) {
+                continue;
+            }
+            const GeometryFailure& f = groups_[k];
+            // También se acota la salida. Si hay más componentes que muestras, en adelante
+            // se juntan las del mismo tipo que se cierren en esta fila, conservando el peor par.
+            auto& slot = f.kind == GeometryFailureKind::SelfIntersection ? overlap : separation;
+            if (slot != SIZE_MAX) {
+                combine(report_.failures[slot], f);
+                ++report_.stats.coalesced_pair_runs;
+            } else {
+                if (report_.failures.size() >= report_.stats.samples) {
+                    slot = report_.failures.size();
+                }
+                report_.failures.push_back(f);
+            }
+        }
+        groups_.swap(live_);
+        live_.clear();
+        older_.swap(previous_);
+        previous_.swap(row_);
+        row_.clear();
+    }
+
+private:
+    struct Fragment {
+        std::size_t first, last;
+        GeometryFailure failure;
+    };
+    struct Run {
+        std::size_t first, last;
+        std::uint32_t id;
+    };
+
+    void connect(const std::vector<Run>& previous) {
+        std::size_t start = 0;
+        for (const Run& r : row_) {
+            while (start < previous.size() && previous[start].last + kAdjacent < r.first) {
+                ++start;
+            }
+            for (std::size_t k = start;
+                 k < previous.size() && previous[k].first <= r.last + kAdjacent; ++k) {
+                unite(parent_, r.id, previous[k].id);
+            }
+        }
+    }
+
+    void keep(std::vector<Run>& row) {
+        for (Run& r : row) {
+            const auto root = find_root(parent_, r.id);
+            if (index_[root] == UINT32_MAX) {
+                index_[root] = static_cast<std::uint32_t>(live_.size());
+                live_.push_back(groups_[root]);
+            }
+            r.id = index_[root];
+        }
+    }
+
+    GeometryReport& report_;
+    std::vector<Fragment> fragments_;
+    std::vector<Run> row_, previous_, older_;
+    std::vector<std::uint32_t> parent_, index_;
+    std::vector<GeometryFailure> groups_, live_;
+};
+
 // Autointersección y separación entre partes con |Δs| > pass_gap.
-void check_pairs(const Samples& sm, const GeometryLimits& limits, GeometryReport& report) {
+void check_pairs(const sim::StageAxis& axis, const Samples& sm, const GeometryLimits& limits,
+                 GeometryReport& report) {
     const std::size_t n = sm.size();
     double core_max = 0.0;
-    for (std::size_t g = 0; g < n; ++g) {
-        core_max = rmath::max(core_max, rmath::max(sm.core_left[g], sm.core_right[g]));
+    for (const Sample& p : sm) {
+        core_max = rmath::max(core_max, rmath::max(p.core_left, p.core_right));
     }
-    // El alcance: hasta donde la banda hace muro (y min_gap si fuera mayor).
     const double reach = 2.0 * core_max + rmath::max(kWallGap, limits.min_gap);
-    const double size = rmath::max(10.0, reach + 1.0);
+    // El pie puede acercarse hasta un paso de muestra respecto al extremo de la cuerda.
+    const double search = reach + kSampleSpacing;
+    const double size = rmath::max(10.0, search + 1.0);
 
     // Cubos ordenados (el patrón de la validación 2 de stage_track.cpp), con un directorio de
     // celdas: la búsqueda de la celda es sobre las claves (pocas) y, dentro de ella, por índice.
     std::vector<std::pair<std::int64_t, std::uint32_t>> buckets;
     buckets.reserve(n);
     for (std::size_t g = 0; g < n; ++g) {
-        buckets.emplace_back(cell_key(cell_coord(sm.x[g], size), cell_coord(sm.z[g], size)),
+        buckets.emplace_back(cell_key(cell_coord(sm[g].x, size), cell_coord(sm[g].z, size)),
                              static_cast<std::uint32_t>(g));
     }
     std::sort(buckets.begin(), buckets.end());
@@ -164,28 +309,94 @@ void check_pairs(const Samples& sm, const GeometryLimits& limits, GeometryReport
         items[k] = buckets[k].second;
     }
     cell_first.push_back(static_cast<std::uint32_t>(n));
-    // La normal a la derecha de cada muestra: (cos rumbo, sin rumbo).
-    std::vector<double> normal_x(n);
-    std::vector<double> normal_z(n);
-    for (std::size_t g = 0; g < n; ++g) {
-        normal_x[g] = rmath::cos(sm.heading[g]);
-        normal_z[g] = rmath::sin(sm.heading[g]);
-    }
 
     GeometryStats& st = report.stats;
-    std::vector<BadPair> bad;
+    PairRuns runs(report);
+    const auto measure = [&](const Sample& a, const Sample& b, std::size_t j) {
+        if (!(b.s - a.s > limits.pass_gap)) {
+            return;
+        }
+        const double dx = b.x - a.x;
+        const double dz = b.z - a.z;
+        const double d2 = dx * dx + dz * dz;
+        if (d2 >= reach * reach) {
+            return;
+        }
+        const double distance = rmath::sqrt(d2);
+        // El lado de cada núcleo que mira al otro (validación 2 de stage_track.cpp).
+        const int sa = dx * a.nx + dz * a.nz >= 0.0 ? 1 : -1;
+        const int sb = -dx * b.nx - dz * b.nz >= 0.0 ? 1 : -1;
+        const double gap = distance - a.core(sa) - b.core(sb);
+        if (distance < st.min_axis_distance) {
+            st.min_axis_distance = distance;
+            st.min_axis_s = a.s;
+            st.min_axis_other_s = b.s;
+        }
+        if (gap < st.min_gap) {
+            st.min_gap = gap;
+            st.min_gap_s = a.s;
+            st.min_gap_other_s = b.s;
+            st.min_gap_axis_distance = distance;
+        }
+        // El muro de 80° se exige donde la banda llega al eje medio.
+        const double rise = rmath::abs(a.rim(sa) - b.rim(sb));
+        double required = limits.min_gap;
+        if (gap <= kWallGap) {
+            required =
+                rmath::max(required, 2.0 * sim::kStageDitchWidth + rise / sim::kStageWallMaxSlope);
+        }
+        if (gap - required < st.min_slack) {
+            st.min_slack = gap - required;
+            st.min_slack_s = a.s;
+            st.min_slack_other_s = b.s;
+            st.min_slack_gap = gap;
+            st.min_slack_required = required;
+            st.min_slack_rise = rise;
+        }
+        if (gap < required) {
+            runs.add(j, a.s, b.s, gap, required);
+        }
+    };
+
+    // Dos brazos paralelos pueden quedar muestreados con distinto desfase longitudinal.
+    // Para medir el hueco se busca además el pie de cada muestra sobre
+    // el otro brazo. La secante da la estación exacta en recta y una aproximación en curva.
+    // Siempre se vuelve al eje para medir: ni la cuerda ni la interpolación de alturas
+    // sustituyen la planta, el ancho, el alzado o el peralte en la estación candidata.
+    const auto project = [&](const Sample& point, const Sample& left, const Sample& right,
+                             bool on_first, std::size_t j) {
+        const double u = left.along(point);
+        if (u <= 0.0) {
+            return;
+        }
+        const double v = right.along(point);
+        if (v >= 0.0) {
+            return;
+        }
+        const double s = left.s + (right.s - left.s) * (u / (u - v));
+        if (!(s > left.s && s < right.s)) {
+            return;
+        }
+        const Sample foot(extended_pose(axis, s));
+        if (on_first) {
+            measure(foot, point, j);
+        } else {
+            measure(point, foot, j);
+        }
+    };
+
     std::size_t first_far = 0;
-    for (std::size_t i = 0; i < n; ++i) {
-        while (first_far < n && !(sm.s[first_far] - sm.s[i] > limits.pass_gap)) {
+    for (std::size_t i = 0; i + 1 < n; ++i) {
+        const Sample& a = sm[i];
+        first_far = rmath::max(first_far, i + 1);
+        while (first_far < n && !(sm[first_far].s - a.s > limits.pass_gap)) {
             ++first_far;
         }
         if (first_far == n) {
             break;
         }
-        const std::int32_t ix = cell_coord(sm.x[i], size);
-        const std::int32_t iz = cell_coord(sm.z[i], size);
-        const double nix = normal_x[i];
-        const double niz = normal_z[i];
+        const std::int32_t ix = cell_coord(a.x, size);
+        const std::int32_t iz = cell_coord(a.z, size);
         for (std::int32_t dz = -1; dz <= 1; ++dz) {
             for (std::int32_t dx = -1; dx <= 1; ++dx) {
                 const std::int64_t key = cell_key(ix + dx, iz + dz);
@@ -199,148 +410,25 @@ void check_pairs(const Samples& sm, const GeometryLimits& limits, GeometryReport
                                            static_cast<std::uint32_t>(first_far));
                 for (; it != end; ++it) {
                     const std::size_t j = *it;
-                    const double ddx = sm.x[j] - sm.x[i];
-                    const double ddz = sm.z[j] - sm.z[i];
-                    const double d2 = ddx * ddx + ddz * ddz;
-                    if (d2 >= reach * reach) {
+                    const Sample& b = sm[j];
+                    const double ddx = b.x - a.x;
+                    const double ddz = b.z - a.z;
+                    if (ddx * ddx + ddz * ddz >= search * search) {
                         continue;
                     }
-                    const double distance = rmath::sqrt(d2);
-                    // El lado de cada núcleo que mira al otro (validación 2 de stage_track.cpp).
-                    const int side_i = ddx * nix + ddz * niz >= 0.0 ? 1 : -1;
-                    const double nj_x = normal_x[j];
-                    const double nj_z = normal_z[j];
-                    const int side_j = -ddx * nj_x - ddz * nj_z >= 0.0 ? 1 : -1;
-                    const double ci = side_i > 0 ? sm.core_right[i] : sm.core_left[i];
-                    const double cj = side_j > 0 ? sm.core_right[j] : sm.core_left[j];
-                    const double gap = distance - ci - cj;
-                    if (distance < st.min_axis_distance) {
-                        st.min_axis_distance = distance;
-                        st.min_axis_s = sm.s[i];
-                        st.min_axis_other_s = sm.s[j];
-                    }
-                    if (gap < st.min_gap) {
-                        st.min_gap = gap;
-                        st.min_gap_s = sm.s[i];
-                        st.min_gap_other_s = sm.s[j];
-                        st.min_gap_axis_distance = distance;
-                    }
-                    // El muro de la banda, como mucho de 80°: cada tira sube la mitad del
-                    // desnivel entre las cabezas en la mitad del hueco menos su cuneta. Solo
-                    // donde la banda llega al eje medio (hueco ≤ kWallGap).
-                    const double rise =
-                        rmath::abs(rim_height(sm, i, side_i) - rim_height(sm, j, side_j));
-                    double required = limits.min_gap;
-                    if (gap <= kWallGap) {
-                        required = rmath::max(required, 2.0 * sim::kStageDitchWidth +
-                                                            rise / sim::kStageWallMaxSlope);
-                    }
-                    if (gap - required < st.min_slack) {
-                        st.min_slack = gap - required;
-                        st.min_slack_s = sm.s[i];
-                        st.min_slack_other_s = sm.s[j];
-                        st.min_slack_gap = gap;
-                        st.min_slack_required = required;
-                        st.min_slack_rise = rise;
-                    }
-                    if (gap < required) {
-                        bad.push_back(BadPair{static_cast<std::uint32_t>(i),
-                                              static_cast<std::uint32_t>(j), gap, required});
-                    }
+                    measure(a, b, j);
+                    // (i,j) es la esquina de mayor Δs de la celda. La condición estricta
+                    // se comprueba de nuevo en el pie, también para las prolongaciones.
+                    project(b, a, sm[i + 1], true, j);
+                    project(a, sm[j - 1], b, false, j);
                 }
             }
         }
+        runs.finish_row();
     }
-    if (bad.empty()) {
-        return;
-    }
-
-    // Rachas: componentes conexas en la rejilla de índices, con |Δi| ≤ 2 y |Δj| ≤ 2 (dos piezas
-    // partidas en trozos de largo distinto: j puede avanzar 2 por cada i).
-    std::sort(bad.begin(), bad.end(), [](const BadPair& a, const BadPair& b) {
-        return a.i != b.i ? a.i < b.i : a.j < b.j;
-    });
-    std::vector<std::uint32_t> parent(bad.size());
-    for (std::size_t k = 0; k < bad.size(); ++k) {
-        parent[k] = static_cast<std::uint32_t>(k);
-    }
-    const auto index_of = [&](std::uint32_t i, std::uint32_t j) -> std::ptrdiff_t {
-        const auto it =
-            std::lower_bound(bad.begin(), bad.end(), std::make_pair(i, j),
-                             [](const BadPair& a, std::pair<std::uint32_t, std::uint32_t> k) {
-                                 return a.i != k.first ? a.i < k.first : a.j < k.second;
-                             });
-        if (it != bad.end() && it->i == i && it->j == j) {
-            return it - bad.begin();
-        }
-        return -1;
-    };
-    for (std::size_t k = 0; k < bad.size(); ++k) {
-        const BadPair& p = bad[k];
-        // Los vecinos que van antes en la lista ordenada: las filas i − 2 e i − 1 (de j − 2 a
-        // j + 2) y, en la fila i, j − 2 y j − 1.
-        for (std::int64_t di = -kAdjacent; di <= 0; ++di) {
-            for (std::int64_t dj = -kAdjacent; dj <= (di < 0 ? kAdjacent : -1); ++dj) {
-                const std::int64_t ni = static_cast<std::int64_t>(p.i) + di;
-                const std::int64_t nj = static_cast<std::int64_t>(p.j) + dj;
-                if (ni < 0 || nj < 0) {
-                    continue;
-                }
-                const std::ptrdiff_t q =
-                    index_of(static_cast<std::uint32_t>(ni), static_cast<std::uint32_t>(nj));
-                if (q >= 0) {
-                    unite(parent, static_cast<std::uint32_t>(k), static_cast<std::uint32_t>(q));
-                }
-            }
-        }
-    }
-    // Un fallo por componente, en el orden de su primer par.
-    std::vector<std::uint32_t> slot(bad.size(), UINT32_MAX);
-    std::vector<GeometryFailure> found;
-    std::vector<double> worst_deficit;
-    for (std::size_t k = 0; k < bad.size(); ++k) {
-        const BadPair& p = bad[k];
-        const std::uint32_t root = find_root(parent, static_cast<std::uint32_t>(k));
-        const double si = sm.s[p.i];
-        const double sj = sm.s[p.j];
-        if (slot[root] == UINT32_MAX) {
-            slot[root] = static_cast<std::uint32_t>(found.size());
-            GeometryFailure f;
-            f.kind = GeometryFailureKind::Separation;
-            f.paired = true;
-            f.s_begin = f.s_end = f.s = si;
-            f.other_begin = f.other_end = f.other_s = sj;
-            f.value = p.gap;
-            f.limit = p.required;
-            found.push_back(f);
-            worst_deficit.push_back(p.required - p.gap);
-            continue;
-        }
-        GeometryFailure& f = found[slot[root]];
-        f.s_begin = rmath::min(f.s_begin, si);
-        f.s_end = rmath::max(f.s_end, si);
-        f.other_begin = rmath::min(f.other_begin, sj);
-        f.other_end = rmath::max(f.other_end, sj);
-        double& deficit = worst_deficit[slot[root]];
-        // El peor par: el más solapado si hay solape; si no, el que más hueco le falta.
-        const bool overlap = p.gap < 0.0;
-        const bool better = overlap ? p.gap < f.value || f.value >= 0.0
-                                    : f.value >= 0.0 && p.required - p.gap > deficit;
-        if (better) {
-            f.s = si;
-            f.other_s = sj;
-            f.value = p.gap;
-            f.limit = p.required;
-            deficit = p.required - p.gap;
-        }
-    }
-    for (GeometryFailure& f : found) {
-        if (f.value < 0.0) {
-            f.kind = GeometryFailureKind::SelfIntersection;
-            f.limit = 0.0;
-        }
-        report.failures.push_back(f);
-    }
+    // Las dos filas vacías cierran las últimas componentes pendientes.
+    runs.finish_row();
+    runs.finish_row();
 }
 
 // Lazo: una racha de primitivas con curvatura del mismo signo (una recta la corta; una clotoide
@@ -419,13 +507,6 @@ void check_folds(const sim::StageAxis& axis, const Samples& sm, const GeometryLi
     const auto prim_end = [&](std::size_t k) {
         return k + 1 < prims.size() ? prims[k + 1].s0 : length;
     };
-    // La cabeza de la cuneta del lado `side` en s, desde la pose del esqueleto.
-    const auto rim_at = [&](double s, int side) {
-        const sim::StagePose p = extended_pose(axis, s);
-        const double core =
-            (side > 0 ? p.half_width_right : p.half_width_left) + sim::kStageShoulderWidth;
-        return p.y + p.bank * static_cast<double>(side) * (core + sim::kStageDitchWidth);
-    };
     GeometryStats& st = report.stats;
     bool open = false;
     double worst = 0.0;
@@ -440,58 +521,65 @@ void check_folds(const sim::StageAxis& axis, const Samples& sm, const GeometryLi
         }
         open = false;
     };
-    std::size_t prim = 0;
-    const std::size_t n = sm.size();
-    for (std::size_t g = 0; g < n; ++g) {
-        const double k = sm.curvature[g];
-        if (k == 0.0) {
-            flush();
-            continue;
-        }
-        const int side = k > 0.0 ? 1 : -1;
-        const double radius = 1.0 / rmath::abs(k);
-        const double focal = radius - (side > 0 ? sm.core_right[g] : sm.core_left[g]);
-        // La pendiente de la línea de las cabezas, centrada en g.
-        const std::size_t ga = g > 0 ? g - 1 : g;
-        const std::size_t gb = g + 1 < n ? g + 1 : g;
-        const double rim_slope =
-            (rim_height(sm, gb, side) - rim_height(sm, ga, side)) / (sm.s[gb] - sm.s[ga]);
-        // El abanico: g en un arco cuyo centro queda a ≤ kStageBandMeet del borde.
-        while (prim + 1 < prims.size() && prims[prim + 1].s0 <= sm.s[g]) {
-            ++prim;
-        }
-        double fan_rise = 0.0;
+    // Un mismo punto de junta pertenece a las dos primitivas. pose(s) elige la que empieza,
+    // pero también hay que probar la curvatura de llegada, con su lado y su propio abanico.
+    std::size_t first = 0;
+    while (first < sm.size() && sm[first].s < 0.0) {
+        ++first;
+    }
+    for (std::size_t prim = 0; prim < prims.size(); ++prim) {
         const sim::StagePrimitive& here = prims[prim];
-        if (here.curvature0 == here.curvature1 && here.curvature0 == k &&
-            focal <= sim::kStageBandMeet) {
-            const double apex = 0.5 * (rim_at(here.s0, side) + rim_at(prim_end(prim), side));
-            fan_rise = rim_height(sm, g, side) - apex;
+        const double end = prim_end(prim);
+        std::size_t last = first;
+        while (last + 1 < sm.size() && sm[last].s < end) {
+            ++last;
         }
-        const double along = rim_slope * radius;
-        const double wall = rmath::sqrt(along * along + fan_rise * fan_rise);
-        const double required =
-            rmath::max(limits.fold_margin, sim::kStageDitchWidth + wall / sim::kStageWallMaxSlope);
-        if (focal - required < st.min_fold_slack) {
-            st.min_fold_slack = focal - required;
-            st.min_fold_slack_s = sm.s[g];
-            st.min_fold_slack_required = required;
+        const bool arc = here.curvature0 == here.curvature1 && here.curvature0 != 0.0;
+        const int inner = here.curvature0 > 0.0 ? 1 : -1;
+        const double apex = arc ? 0.5 * (sm[first].rim(inner) + sm[last].rim(inner)) : 0.0;
+        for (std::size_t g = first; g <= last; ++g) {
+            const double k = g == last ? here.curvature1 : sm[g].curvature;
+            if (k == 0.0) {
+                flush();
+                continue;
+            }
+            const int side = k > 0.0 ? 1 : -1;
+            const double radius = 1.0 / rmath::abs(k);
+            const double focal = radius - sm[g].core(side);
+            // Pendiente centrada dentro de la pieza y unilateral en sus extremos.
+            const std::size_t ga = g > first ? g - 1 : g;
+            const std::size_t gb = g < last ? g + 1 : g;
+            const double ds = sm[gb].s - sm[ga].s;
+            const double rim_slope = ds > 0.0 ? (sm[gb].rim(side) - sm[ga].rim(side)) / ds : 0.0;
+            const double fan_rise =
+                arc && focal <= sim::kStageBandMeet ? sm[g].rim(side) - apex : 0.0;
+            const double along = rim_slope * radius;
+            const double wall = rmath::sqrt(along * along + fan_rise * fan_rise);
+            const double required = rmath::max(
+                limits.fold_margin, sim::kStageDitchWidth + wall / sim::kStageWallMaxSlope);
+            if (focal - required < st.min_fold_slack) {
+                st.min_fold_slack = focal - required;
+                st.min_fold_slack_s = sm[g].s;
+                st.min_fold_slack_required = required;
+            }
+            if (!(focal < required)) {
+                flush();
+                continue;
+            }
+            if (!open) {
+                open = true;
+                worst = 0.0;
+                f.s_begin = sm[g].s;
+            }
+            f.s_end = sm[g].s;
+            if (required - focal > worst) {
+                worst = required - focal;
+                f.s = sm[g].s;
+                f.value = focal;
+                f.limit = required;
+            }
         }
-        if (!(focal < required)) {
-            flush();
-            continue;
-        }
-        if (!open) {
-            open = true;
-            worst = 0.0;
-            f.s_begin = sm.s[g];
-        }
-        f.s_end = sm.s[g];
-        if (required - focal > worst) {
-            worst = required - focal;
-            f.s = sm.s[g];
-            f.value = focal;
-            f.limit = required;
-        }
+        first = last;
     }
     flush();
 }
@@ -682,19 +770,16 @@ GeometryReport validate_geometry(const sim::StageAxis& axis, const GeometryLimit
     const std::vector<double> breaks = axis.breaks();
     const Samples sm = sample_plan(axis, breaks);
     report.stats.samples = sm.size();
-    check_pairs(sm, limits, report);
+    check_pairs(axis, sm, limits, report);
     check_loops(axis, report);
     check_folds(axis, sm, limits, report);
     check_profile(axis, breaks, limits, report);
     std::sort(report.failures.begin(), report.failures.end(),
               [](const GeometryFailure& a, const GeometryFailure& b) {
-                  if (a.s_begin != b.s_begin) {
-                      return a.s_begin < b.s_begin;
-                  }
-                  if (a.other_begin != b.other_begin) {
-                      return a.other_begin < b.other_begin;
-                  }
-                  return a.kind < b.kind;
+                  return std::tie(a.s_begin, a.other_begin, a.kind, a.s_end, a.other_end, a.s,
+                                  a.other_s, a.value, a.limit, a.paired) <
+                         std::tie(b.s_begin, b.other_begin, b.kind, b.s_end, b.other_end, b.s,
+                                  b.other_s, b.value, b.limit, b.paired);
               });
     return report;
 }

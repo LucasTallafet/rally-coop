@@ -21,6 +21,13 @@ namespace rally::gen {
 // No ve dos partes con |Δs| ≤ pass_gap que se acercan (la banda las mira desde |Δs| > 1 m), salvo
 // con el pliegue y el lazo.
 
+// Margen de muestreo del hueco entre partes (m). La capa 1 mide el hueco en muestras de ≤ 0,5 m y
+// en el pie de cada una sobre la otra parte; entre dos arcos enfrentados el mínimo verdadero puede
+// caer entre muestras de los dos, y entonces el hueco medido sale de más: como mucho 6,8 mm en 1760
+// horquillas con arcos enfrentados de R 6 a 12 m (respuesta 2 del consultor al lote 12, §1a). Con
+// 1 cm, lo que la capa 1 acepta lo carga StageTrack::build. No hace falta refinar el mínimo.
+inline constexpr double kSampleMargin = 0.01;
+
 // Límites de la capa 1. Los de pendiente y radios verticales son provisionales: el lote 13 los
 // sustituye por el percentil 99 del banco de tramos reales.
 struct GeometryLimits {
@@ -29,10 +36,11 @@ struct GeometryLimits {
     double pass_gap = 50.0;
     // Hueco mínimo entre los arcenes de dos partes (m): la cuneta y un talud mínimo a cada lado
     // del eje medio, lo que pide la banda de StageTrack::build (3,1 m; «Dos núcleos necesitan ≥
-    // 3,1 m», 02 §6.6). Provisional hasta medir los tramos reales (lote 13). Con un desnivel entre
-    // las cabezas de las cunetas, el muro de la banda (≤ 80°) pide además
-    // 2·kStageDitchWidth + desnivel/kStageWallMaxSlope en los pares con hueco ≤ kWallGap.
-    double min_gap = 2.0 * (sim::kStageDitchWidth + sim::kStageBandMinTalud);
+    // 3,1 m», 02 §6.6), más kSampleMargin: 3,11 m. Provisional hasta medir los tramos reales
+    // (lote 13). Con un desnivel entre las cabezas de las cunetas, el muro de la banda (≤ 80°)
+    // pide además 2·kStageDitchWidth + desnivel/kStageWallMaxSlope en los pares con hueco ≤
+    // kWallGap.
+    double min_gap = 2.0 * (sim::kStageDitchWidth + sim::kStageBandMinTalud) + kSampleMargin;
     // Pliegue: del borde interior del núcleo al centro de curvatura, R − núcleo ≥ fold_margin (m).
     // La cuneta y el talud mínimo tienen que caber antes del centro (la banda de
     // StageTrack::build): 1,55 m, más que los 0,5 m de la validación 1 de stage_track.cpp. Con
@@ -122,6 +130,10 @@ struct GeometryStats {
     double max_bank_rate_change_s = 0.0;
     double max_turn = 0.0; // el mayor giro de una racha de curvatura del mismo signo (rad)
     double max_turn_s = 0.0;
+    // Rachas adicionales agrupadas para acotar la memoria del informe. Tras las primeras
+    // `samples` componentes de pares, las que se cierran en la misma fila y son del mismo
+    // tipo comparten intervalos y peor par. Cero si cada componente tiene su propio fallo.
+    std::size_t coalesced_pair_runs = 0;
 };
 
 // Hueco hasta el que la banda hace muro con la otra parte (m): el eje medio a ≤ kStageBandMeet de
@@ -129,7 +141,7 @@ struct GeometryStats {
 inline constexpr double kWallGap = 2.0 * sim::kStageBandMeet;
 
 struct GeometryReport {
-    // Ordenados por (s_begin, other_begin, kind): no dependen de cómo se recorre el tramo.
+    // Ordenados por (s_begin, other_begin, kind). Los demás campos deshacen los empates.
     std::vector<GeometryFailure> failures;
     GeometryStats stats;
     bool ok() const { return failures.empty(); }

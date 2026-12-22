@@ -222,7 +222,7 @@ TEST_CASE("geometry_validator: a closing hairpin fails the separation along its 
     const GeometryFailure& f = r.failures[0];
     CHECK(f.kind == GeometryFailureKind::Separation);
     CHECK(f.value == doctest::Approx(3.0).epsilon(0.02 / 3.0));
-    CHECK(f.limit == doctest::Approx(3.1));
+    CHECK(f.limit == doctest::Approx(3.11)); // 3,1 m de la banda y 1 cm de margen de muestreo
     // El primer brazo, desde la entrada hasta enfrente del inicio de la recta paralela (más los
     // metros del final de la S, donde aún falta hueco).
     CHECK(f.s_begin == doctest::Approx(-20.0));
@@ -231,8 +231,8 @@ TEST_CASE("geometry_validator: a closing hairpin fails the separation along its 
     // La otra parte: la recta paralela y la frenada hasta enfrente de la entrada.
     CHECK(f.other_begin <= h.straight_begin);
     CHECK(f.other_begin >= h.straight_begin - 5.0);
-    // Hasta enfrente del inicio de la entrada (s = −20) y 1,5 m más: desde ese extremo, el hueco
-    // en diagonal sigue por debajo de 3,1 m hasta √(11,1² − 11²) = 1,49 m más allá.
+    // Hasta enfrente del inicio de la entrada (s = −20) y 1,6 m más: desde ese extremo, el hueco
+    // en diagonal sigue por debajo de 3,11 m hasta √(11,11² − 11²) = 1,56 m más allá.
     CHECK(f.other_end >= h.straight_begin + h.parallel_z + 20.0);
     CHECK(f.other_end <= h.straight_begin + h.parallel_z + 20.0 + 1.6);
 }
@@ -258,6 +258,100 @@ TEST_CASE("geometry_validator: a gap just under min_gap is one failure, not frag
     REQUIRE(r.failures.size() == 1);
     CHECK(r.failures[0].kind == GeometryFailureKind::Separation);
     CHECK(r.failures[0].value == doctest::Approx(3.09).epsilon(0.02 / 3.09));
+}
+
+namespace {
+
+// Horquilla de arcos enfrentados (nota de Codex al consultor, respuesta 2 del consultor al lote 12,
+// §2.4): recta de 100 m al norte, arco a izquierdas de largo q y radio r, recta de largo
+// `straight`, la horquilla a derechas de R que gira π + 2α (α = q/(2r)), la misma recta, el mismo
+// arco y recta de 100 m. Los dos arcos de r se miran por fuera: el hueco mínimo cae entre sus
+// puntos medios, y entre muestras de los dos. Con `knot`, un nudo de peralte 0 en la mitad del
+// primero alinea una muestra con ese mínimo sin mover la carretera.
+struct FacingArcs {
+    std::string text;
+    double radius = 0.0;    // R de la horquilla
+    double hairpin = 0.0;   // largo de la horquilla
+    double mid_first = 0.0; // s de la mitad de cada arco de r
+    double mid_second = 0.0;
+    double small = 0.0; // r
+};
+
+FacingArcs facing_arcs(double gap, bool knot, double small = 6.0, double q = 3.5,
+                       double straight = 40.0) {
+    // El brazo se acerca x al otro en el arco de r y la recta; la cuerda de la horquilla es
+    // 2·R·cos α (respuesta 2 del consultor, §2.4).
+    const double alpha = q / (2.0 * small);
+    const double x = small * (1.0 - rmath::cos(alpha)) + straight * rmath::sin(alpha);
+    FacingArcs f;
+    f.small = small;
+    f.radius = (gap + 8.0 + 2.0 * x) / (2.0 * rmath::cos(alpha));
+    f.hairpin = f.radius * (kPi + 2.0 * alpha);
+    f.mid_first = 100.0 + 0.5 * q;
+    f.mid_second = 100.0 + 1.5 * q + 2.0 * straight + f.hairpin;
+    const double length = 200.0 + 2.0 * q + 2.0 * straight + f.hairpin;
+    const std::string small_arc = "arc " + stage_number(q) + " " + stage_number(-small) + "\n";
+    const std::string run = "straight " + stage_number(straight) + "\n";
+    const std::string plan = "straight 100\n" + small_arc + run + "arc " + stage_number(f.hairpin) +
+                             " " + stage_number(f.radius) + "\n" + run + small_arc +
+                             "straight 100\n";
+    const std::string bank =
+        knot ? "bank 0 0\nbank " + stage_number(f.mid_first) + " 0\n" : "bank 0 0\n";
+    f.text = stage_text(plan, length, {}, bank);
+    return f;
+}
+
+// El hueco verdadero entre los arcenes de los dos arcos de r: la distancia entre sus centros (en la
+// pose de la mitad de cada uno, a la izquierda) menos los dos radios y los dos núcleos de 4 m.
+double facing_gap(const StageAxis& axis, const FacingArcs& f) {
+    const auto centre = [&](double s, double& x, double& z) {
+        const rally::sim::StagePose p = axis.pose(s);
+        x = p.x - f.small * rmath::cos(p.heading);
+        z = p.z - f.small * rmath::sin(p.heading);
+    };
+    double x1 = 0.0;
+    double z1 = 0.0;
+    double x2 = 0.0;
+    double z2 = 0.0;
+    centre(f.mid_first, x1, z1);
+    centre(f.mid_second, x2, z2);
+    return rmath::sqrt((x2 - x1) * (x2 - x1) + (z2 - z1) * (z2 - z1)) - 2.0 * f.small - 8.0;
+}
+
+} // namespace
+
+TEST_CASE("geometry_validator: facing arcs 1 mm under the band fail with and without a knot") {
+    // Hueco verdadero de 3,099 m (1 mm bajo los 3,1 m de la banda): sin el nudo, C15 lo mide
+    // 3,106 m; con el margen de muestreo (min_gap 3,11 m) la capa 1 lo rechaza igual con y sin él.
+    const FacingArcs under = facing_arcs(3.099, false);
+    CHECK(under.radius == doctest::Approx(18.0679).epsilon(1.0e-4 / 18.0));
+    CHECK(under.hairpin == doctest::Approx(67.3017).epsilon(1.0e-4 / 67.0));
+    for (const bool knot : {false, true}) {
+        const FacingArcs f = facing_arcs(3.099, knot);
+        const StageAxis axis = parse_axis(f.text);
+        CHECK(facing_gap(axis, f) == doctest::Approx(3.099).epsilon(1.0e-6));
+        const GeometryReport r = validate_geometry(axis);
+        std::string error;
+        const bool loads = track_loads(f.text, error);
+        MESSAGE("3,099 m, nudo " << knot << ": capa 1 mide " << r.stats.min_gap << " m en s "
+                                 << r.stats.min_gap_s << " / " << r.stats.min_gap_other_s
+                                 << "; build: " << (loads ? "carga" : error));
+        CHECK_FALSE(loads);
+        CHECK(error.find("talud") != std::string::npos);
+        CHECK(count_kind(r, GeometryFailureKind::Separation) == 1);
+        CHECK(r.failures.size() == 1);
+    }
+    // Con 3,13 m cargan y pasan los dos.
+    for (const bool knot : {false, true}) {
+        const FacingArcs f = facing_arcs(3.13, knot);
+        const StageAxis axis = parse_axis(f.text);
+        CHECK(facing_gap(axis, f) == doctest::Approx(3.13).epsilon(1.0e-6));
+        const GeometryReport r = validate_geometry(axis);
+        print_failures(r);
+        std::string error;
+        CHECK_MESSAGE(track_loads(f.text, error), error);
+        CHECK(r.ok());
+    }
 }
 
 TEST_CASE("geometry_validator: the wall slope raises the gap with the rise (premise B)") {
