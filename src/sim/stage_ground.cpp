@@ -760,6 +760,9 @@ double surface_hessian(const StagePose& p, double curvature_rate, double bank_ra
 
 // Un final a menos de esto del centro de un arco con abanico es ese centro (m).
 constexpr double kFanSnap = 0.02;
+// Dos finales seguidos a menos de esto son el mismo punto (los que caen en el centro de un arco
+// coinciden salvo el redondeo). Solo cuenta en el segundo intento de solve_band.
+constexpr double kWeldSnap = 1.0e-6;
 // Una raíz del eje medio a menos de esto del centro de curvatura propio es el centro: a ~1 mm
 // de él, los extremos del arco ya pasan por pies perpendiculares de «otra parte» (m).
 constexpr double kFocalRoot = 0.01;
@@ -886,8 +889,8 @@ BandPoint ditch_point(const BandSection& sec, int lane, int k, int n) {
 // Las raíces del eje medio y el refinado: lo que cuesta de la banda (StageBandCache).
 class BandSolver {
 public:
-    BandSolver(const StageTrack& track, const StageMeshDensity& density)
-        : track_(track), density_(density), prims_(track.axis().primitives()) {}
+    BandSolver(const StageTrack& track, const StageMeshDensity& density, bool weld = false)
+        : track_(track), density_(density), prims_(track.axis().primitives()), weld_(weld) {}
 
     StageBandCache solve() {
         for (const double s : section_positions(track_, density_, kStageBandFree)) {
@@ -1535,6 +1538,74 @@ private:
         // Tras la última pasada, lo que aún pediría sección queda en refine_pending_.
     }
 
+    // Solo en el segundo intento (solve_band): dos secciones seguidas cuyo final de un lado cae en
+    // el mismo punto dan un triángulo sin área, que la validación rechaza siempre. Comparten
+    // vértice, como en un abanico. No mira de qué primitiva es cada una: un arco partido en dos es
+    // el mismo.
+    void weld_coincident_ends() {
+        const std::size_t count = secs_.size();
+        const auto same = [](const SideEnd& a, const SideEnd& b) {
+            const double dx = a.end.x - b.end.x;
+            const double dz = a.end.z - b.end.z;
+            return dx * dx + dz * dz <= kWeldSnap * kWeldSnap;
+        };
+        for (std::size_t lane = 0; lane < 2; ++lane) {
+            for (std::size_t i = 0; i < count;) {
+                std::size_t last = i;
+                while (last + 1 < count &&
+                       same(ends_[last * 2 + lane], ends_[(last + 1) * 2 + lane])) {
+                    ++last;
+                }
+                if (last > i) {
+                    int apex = -1;
+                    for (std::size_t k = i; k <= last && apex < 0; ++k) {
+                        apex = ends_[k * 2 + lane].apex;
+                    }
+                    if (apex < 0) {
+                        Apex a = {};
+                        a.at = ends_[i * 2 + lane].end;
+                        a.at.y = 0.5 * (a.at.y + ends_[last * 2 + lane].end.y);
+                        a.side = ends_[i * 2 + lane].band.side;
+                        apex = static_cast<int>(apexes_.size());
+                        apexes_.push_back(a);
+                    }
+                    // Las secciones de las juntas que acaban a menos de kFanSnap del punto,
+                    // seguidas.
+                    const BandPoint at = apexes_[static_cast<std::size_t>(apex)].at;
+                    const auto near = [&](const SideEnd& e) {
+                        const double dx = e.end.x - at.x;
+                        const double dz = e.end.z - at.z;
+                        return e.apex < 0 && e.band.kind != StageBandKind::Free &&
+                               dx * dx + dz * dz <= kFanSnap * kFanSnap;
+                    };
+                    std::size_t first = i;
+                    while (first > 0 && near(ends_[(first - 1) * 2 + lane])) {
+                        --first;
+                    }
+                    while (last + 1 < count && near(ends_[(last + 1) * 2 + lane])) {
+                        ++last;
+                    }
+                    for (std::size_t k = first; k <= last; ++k) {
+                        SideEnd& e = ends_[k * 2 + lane];
+                        const BandPoint& edge = secs_[k].e(static_cast<int>(lane));
+                        const double u = rmath::sqrt((at.x - edge.x) * (at.x - edge.x) +
+                                                     (at.z - edge.z) * (at.z - edge.z));
+                        // El plano del arcén prolongado, el de la sección: un lado que ya movió al
+                        // centro el ajuste del eje medio de finish() conserva el end_u y el
+                        // plane_gap de antes, y de ellos no sale la pendiente.
+                        const double grade = secs_[k].grade[lane];
+                        e.band.end_u = u;
+                        e.band.plane_gap = at.y - (edge.y + grade * u);
+                        e.apex = apex;
+                        e.band.kind = StageBandKind::Fan;
+                        e.end = at;
+                    }
+                }
+                i = last + 1;
+            }
+        }
+    }
+
     StageBandCache finish() {
         const std::size_t count = secs_.size();
         // Lados cuyo eje medio cae a menos de kFanSnap del centro de un abanico de su lado (las
@@ -1553,6 +1624,9 @@ private:
                     e.end = apexes_[a].at;
                 }
             }
+        }
+        if (weld_) {
+            weld_coincident_ends();
         }
         StageBandCache cache;
         cache.density = density_;
@@ -1604,6 +1678,7 @@ private:
     std::size_t refine_pending_ = 0;
     std::vector<RampRun> ramp_runs_[2];
     std::size_t runs_[2] = {0, 0};
+    bool weld_ = false;
     std::size_t ramps_cut_ = 0;
     double max_ramp_length_ = 0.0;
 };
@@ -1733,11 +1808,23 @@ BandMesh assemble_band(const StageTrack& track, const StageBandCache& cache) {
 // La banda resuelta para `density` y el error que da (el del eje medio o el de los triángulos).
 std::shared_ptr<StageBandCache> solve_band(const StageTrack& track,
                                            const StageMeshDensity& density) {
-    BandSolver solver(track, density);
-    auto cache = std::make_shared<StageBandCache>(solver.solve());
-    const BandMesh mesh = assemble_band(track, *cache);
-    cache->bad_triangles = mesh.bad_triangles;
-    cache->error_s = rmath::min(cache->error_s, mesh.bad_s);
+    const auto attempt = [&](bool weld) {
+        BandSolver solver(track, density, weld);
+        auto result = std::make_shared<StageBandCache>(solver.solve());
+        const BandMesh mesh = assemble_band(track, *result);
+        result->bad_triangles = mesh.bad_triangles;
+        result->error_s = rmath::min(result->error_s, mesh.bad_s);
+        return result;
+    };
+    // El segundo intento solo se hace si el primero no cabe: un tramo que ya cargaba da la misma
+    // banda, bit a bit. Si tampoco cabe, el error es el del primero.
+    std::shared_ptr<StageBandCache> cache = attempt(false);
+    if (cache->error_s < std::numeric_limits<double>::infinity()) {
+        if (auto welded = attempt(true);
+            !(welded->error_s < std::numeric_limits<double>::infinity())) {
+            cache = std::move(welded);
+        }
+    }
     if (cache->error_s < std::numeric_limits<double>::infinity()) {
         cache->error = "s = " + fixed2(cache->error_s) + ": no cabe el talud entre pasadas";
     }
