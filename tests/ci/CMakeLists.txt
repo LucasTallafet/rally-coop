@@ -31,3 +31,15 @@ foreach(_mode push promover propiedad)
         FAIL_REGULAR_EXPRESSION "FALLO"
         TIMEOUT 300)
 endforeach()
+
+# Ningún test de esta carpeta toca el git que lo lanza, aunque herede GIT_DIR (incidencia del
+# 2026-12-18): repite hook_rutas.cases y ci_barreras.* con el entorno contaminado (~70 s).
+if(Python3_Interpreter_FOUND)
+    add_test(NAME ci_barreras.aislamiento
+        COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_aislamiento.py)
+else()
+    add_test(NAME ci_barreras.aislamiento COMMAND ${CMAKE_COMMAND} -E false)
+endif()
+set_tests_properties(ci_barreras.aislamiento PROPERTIES
+    FAIL_REGULAR_EXPRESSION "FALLO"
+    TIMEOUT 600)
