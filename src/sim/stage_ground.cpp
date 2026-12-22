@@ -915,6 +915,7 @@ private:
         BandPoint end;
         BandPoint medial;
         int apex = -1;
+        int arc = -1; // el arco de cuyo centro está cerca el rayo (at_focal), o −1
         bool bad = false;
         // Lado abierto (enfrentado, rampa o libre según w): su eje medio, su centro y la altura
         // del eje medio; l, la longitud del final en planta desde la primera sección.
@@ -1133,6 +1134,7 @@ private:
         // En un arco, el centro; fuera de un arco, solo si no hay eje medio (recortado).
         const bool at_focal = near_focal && (arc >= 0 || !found);
         out_side.at_focal = at_focal;
+        out_side.arc = at_focal ? arc : -1;
         if (at_focal && focal < kStageDitchWidth + kStageBandMinTalud) {
             // La cuneta y un talud mínimo tienen que caber antes del centro de curvatura.
             out_side.bad = true;
@@ -1537,6 +1539,24 @@ private:
 
     StageBandCache finish() {
         const std::size_t count = secs_.size();
+        // Lados abiertos cuyo final llega al centro de su arco (R − núcleo entre kStageBandMeet y
+        // kStageBandSearch con los brazos cerrados: enfrentado, o una rampa recortada por el
+        // centro): acaban en el centro, como un abanico. Si no, cada sección pondría allí su propio
+        // vértice y entre dos de ellas saldría un triángulo de unos 1e-13 m², que la validación da
+        // por malo (respuesta 2 del consultor a validador-geometria, lote 12, §1c). Antes del
+        // ajuste de abajo, para que las secciones de la junta con la recta encajen en este centro.
+        for (std::size_t slot = 0; slot < count * 2; ++slot) {
+            SideEnd& e = ends_[slot];
+            if (e.apex >= 0 || !e.open || !e.at_focal || e.arc < 0 || e.band.end_u < e.focal) {
+                continue;
+            }
+            const std::size_t a = apex_of(e.arc, e.band.side);
+            e.apex = static_cast<int>(a);
+            e.band.kind = StageBandKind::Fan;
+            // El mismo end_u (el centro): solo cambia la altura del final, en una rampa.
+            e.band.plane_gap += apexes_[a].at.y - e.end.y;
+            e.end = apexes_[a].at;
+        }
         // Lados cuyo eje medio cae a menos de kFanSnap del centro de un abanico de su lado (las
         // secciones de la junta de un arco con una recta): acaban en el centro.
         for (std::size_t slot = 0; slot < count * 2; ++slot) {
