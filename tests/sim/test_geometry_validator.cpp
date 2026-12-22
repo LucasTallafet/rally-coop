@@ -1,4 +1,5 @@
 #include "gen/geometry_validator.h"
+#include "sim/pcg32.h"
 #include "sim/rmath.h"
 #include "sim/stage_axis.h"
 #include "sim/stage_track.h"
@@ -318,7 +319,102 @@ double facing_gap(const StageAxis& axis, const FacingArcs& f) {
     return rmath::sqrt((x2 - x1) * (x2 - x1) + (z2 - z1) * (z2 - z1)) - 2.0 * f.small - 8.0;
 }
 
+// La recta de facing_arcs que da una horquilla de R `radius` (la fórmula de R, despejada); < 0 si
+// no cabe.
+double facing_straight(double gap, double radius, double small, double q) {
+    const double alpha = q / (2.0 * small);
+    const double x = 0.5 * (2.0 * radius * rmath::cos(alpha) - gap - 8.0);
+    return (x - small * (1.0 - rmath::cos(alpha))) / rmath::sin(alpha);
+}
+
 } // namespace
+
+TEST_CASE("geometry_validator: a hairpin of R 14.4 with closed arms loads (band fix c)") {
+    // R − núcleo = 10,4 m: el centro de la horquilla queda más allá de kStageBandMeet (10 m) y los
+    // brazos se cierran, así que la banda del interior es «enfrentada» y llega al centro. Antes del
+    // arreglo c) de stage_ground.cpp (respuesta 2 del consultor, §1c), cada sección ponía allí su
+    // propio vértice y build() decía «no cabe el talud entre pasadas» con cualquier hueco.
+    const double straight = facing_straight(3.15, 14.4, 6.0, 3.5);
+    REQUIRE(straight > 0.0);
+    const FacingArcs f = facing_arcs(3.15, false, 6.0, 3.5, straight);
+    CHECK(f.radius == doctest::Approx(14.4));
+    const StageAxis axis = parse_axis(f.text);
+    CHECK(facing_gap(axis, f) == doctest::Approx(3.15).epsilon(1.0e-6));
+    std::string error;
+    CHECK_MESSAGE(track_loads(f.text, error), error);
+    const GeometryReport r = validate_geometry(axis);
+    print_failures(r);
+    CHECK(r.ok());
+}
+
+TEST_CASE("geometry_validator: no facing-arcs hairpin passes layer 1 and fails to load (sweep)") {
+    // Respuesta 2 del consultor, §2.6: horquillas de arcos enfrentados con hueco verdadero de 3,05
+    // a 3,20 m, R de 9 a 26 m (¼ en 14–14,8 m, la franja del arreglo c), r de 6 a 12 m y q de 2 a
+    // 6 m, y el nudo de peralte en las impares. Ninguna puede pasar la capa 1 y no cargar, y con
+    // 3,10 m o más build() las carga todas. Al revés (la capa 1 rechaza lo que carga, entre 3,085 y
+    // 3,11 m) se cuenta y se informa. En Debug, 30.
+#ifdef NDEBUG
+    constexpr int kCases = 300;
+#else
+    constexpr int kCases = 30;
+#endif
+    rally::sim::Pcg32 rng(0x5eed'2026'1222ull, 12);
+    const auto uniform = [&rng](double lo, double hi) {
+        return lo + (hi - lo) * (static_cast<double>(rng.next_u32()) / 4294967296.0);
+    };
+    int in_band = 0;
+    int false_accepts = 0;
+    int rejected_wide = 0;
+    int false_rejects = 0;
+    int both_reject = 0;
+    double worst_over = 0.0; // lo que más mide la capa 1 de más (m)
+    for (int k = 0; k < kCases;) {
+        const bool band = k % 4 == 0;
+        const bool knot = k % 2 == 1;
+        const double gap = uniform(3.05, 3.20);
+        const double radius = band ? uniform(14.0, 14.8) : uniform(9.0, 26.0);
+        const double small = uniform(6.0, 12.0);
+        const double q = uniform(2.0, 6.0);
+        const double straight = facing_straight(gap, radius, small, q);
+        const double alpha = q / (2.0 * small);
+        // Los dos arcos de r, a más de 55 m de s: la capa 1 no mira |Δs| ≤ 50 (límite conocido).
+        if (straight < 0.0 || q + 2.0 * straight + radius * (kPi + 2.0 * alpha) < 55.0) {
+            continue;
+        }
+        ++k;
+        in_band += radius >= 14.0 && radius <= 14.8 ? 1 : 0;
+        const FacingArcs f = facing_arcs(gap, knot, small, q, straight);
+        const StageAxis axis = parse_axis(f.text);
+        const double real = facing_gap(axis, f);
+        const GeometryReport r = validate_geometry(axis);
+        std::string error;
+        const bool loads = track_loads(f.text, error);
+        worst_over = rmath::max(worst_over, r.stats.min_gap - real);
+        if (r.ok() && !loads) {
+            ++false_accepts;
+            MESSAGE("la capa 1 acepta y build() no carga: R "
+                    << radius << ", r " << small << ", q " << q << ", hueco " << real << ", nudo "
+                    << knot << ": " << error);
+        }
+        if (!loads && real >= 3.10) {
+            ++rejected_wide;
+            MESSAGE("build() no carga " << real << " m: R " << radius << ": " << error);
+        }
+        false_rejects += !r.ok() && loads ? 1 : 0;
+        both_reject += !r.ok() && !loads ? 1 : 0;
+    }
+    MESSAGE(kCases << " horquillas (" << in_band << " de R 14–14,8): " << false_accepts
+                   << " aceptadas por la capa 1 que no cargan, " << false_rejects
+                   << " rechazadas por la capa 1 que cargan, " << both_reject
+                   << " rechazadas por las dos; la capa 1 mide como mucho " << worst_over * 1000.0
+                   << " mm de más");
+    CHECK(false_accepts == 0);
+    CHECK(rejected_wide == 0);
+    CHECK(worst_over < rally::gen::kSampleMargin);
+    if constexpr (kCases >= 300) {
+        CHECK(in_band >= 50);
+    }
+}
 
 TEST_CASE("geometry_validator: facing arcs 1 mm under the band fail with and without a knot") {
     // Hueco verdadero de 3,099 m (1 mm bajo los 3,1 m de la banda): sin el nudo, C15 lo mide
