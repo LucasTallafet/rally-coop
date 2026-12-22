@@ -247,7 +247,7 @@ endif()
 # o posterior (solo biblioteca estándar), sin red ni archivos de fuera del repositorio. Los
 # límites del caso sintético son lo medido con tools/stages/measure.py.
 if(Python3_Interpreter_FOUND AND Python3_VERSION VERSION_GREATER_EQUAL 3.12)
-    foreach(_group synthetic lazadas profile readers threshold report download)
+    foreach(_group synthetic lazadas profile readers threshold report download vertical bank pace)
         add_test(NAME stages_py.${_group}
             COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tools/stages/test_stages.py
                     ${_group})

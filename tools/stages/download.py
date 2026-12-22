@@ -1,11 +1,11 @@
 """Descarga opcional de un tramo: baja las carreteras de la zona de OpenStreetMap (Overpass),
-sigue la carretera más corta entre la salida y la meta y escribe un GPX; con --elevation añade
-alturas de Open-Meteo (modelo Copernicus DEM GLO-90, celdas de unos 90 m).
+sigue la carretera más corta por los controles y escribe un GPX. Las cotas opcionales se
+toman a paso fijo. Cada respuesta se conserva en datos/cache/.
 
     python download.py --name medina_azahara --start 37.89028,-4.86194 --end 37.90139,-4.87056 \
-        --out datos/medina_azahara.gpx [--elevation]
+        --out datos/medina_azahara.gpx [--elevation mdt05]
 
-Necesita red. El resto de las herramientas funcionan sin ella. Solo biblioteca estándar.
+Necesita red salvo con --offline y caché completa. Solo biblioteca estándar.
 Los datos son de OpenStreetMap (© colaboradores de OpenStreetMap, ODbL): el informe del
 analizador lleva la atribución. Un GPX de más de 200 KB o de licencia dudosa no va a git:
 se guarda el JSON de resultados y esta orden.
@@ -22,13 +22,11 @@ import json
 import math
 import sys
 import urllib.error
-import urllib.parse
-import urllib.request
+from pathlib import Path
 
-OVERPASS_URL = "https://overpass-api.de/api/interpreter"
-# Open-Meteo: Copernicus DEM GLO-90, celdas de unos 90 m (resolución baja para pendientes).
-ELEVATION_URL = "https://api.open-meteo.com/v1/elevation"
-USER_AGENT = "rally-stage-tools/1.0"
+import elevation
+import sources
+
 # Vías por las que no corre un coche.
 EXCLUDED = "footway|path|steps|cycleway|pedestrian|bridleway|corridor|construction|proposed"
 
@@ -40,33 +38,48 @@ def haversine(a, b):
     return 2 * r * math.asin(math.sqrt(h))
 
 
-def bbox_query(start, end, pad_deg, ref=None):
-    s = min(start[0], end[0]) - pad_deg
-    n = max(start[0], end[0]) + pad_deg
-    w = min(start[1], end[1]) - pad_deg
-    e = max(start[1], end[1]) + pad_deg
-    ref_filter = f'["ref"="{ref}"]' if ref else ""
-    return (
-        f'[out:json][timeout:90];way["highway"]["highway"!~"^({EXCLUDED})$"]{ref_filter}'
-        f"({s:.5f},{w:.5f},{n:.5f},{e:.5f});(._;>;);out body;"
-    )
+def bbox_query(start, end, pad_deg, ref=None, via=()):
+    points = [start, *via, end]
+    s = min(p[0] for p in points) - pad_deg
+    n = max(p[0] for p in points) + pad_deg
+    w = min(p[1] for p in points) - pad_deg
+    e = max(p[1] for p in points) + pad_deg
+    refs = [ref] if isinstance(ref, str) else (ref or [None])
+    queries = []
+    for value in dict.fromkeys(refs):
+        tag = '["ref"=' + json.dumps(value, ensure_ascii=False) + ']' if value else ""
+        queries.append(f'way["highway"]["highway"!~"^({EXCLUDED})$"]'
+                       f'["access"!~"^(private|no)$"]{tag}({s:.5f},{w:.5f},{n:.5f},{e:.5f});')
+    return "[out:json][timeout:90];(" + "".join(queries) + ");(._;>;);out body;"
 
 
-def build_graph(data):
-    """Grafo no dirigido de un JSON de Overpass: (nodes {id: (lat, lon)}, adj {id: [(id, m)]})."""
-    nodes = {}
-    for el in data.get("elements", []):
-        if el.get("type") == "node":
-            nodes[el["id"]] = (el["lat"], el["lon"])
+def structure(tags):
+    return any(tags.get(k, "no") not in ("no", "0", "false") for k in ("bridge", "tunnel"))
+
+
+def build_graph(data, segments=None):
+    """Grafo no dirigido. segments guarda la vía y las etiquetas de cada arista."""
+    nodes = {el["id"]: (el["lat"], el["lon"])
+             for el in data.get("elements", []) if el.get("type") == "node"}
     adj = {}
+    seen = set()
     for el in data.get("elements", []):
-        if el.get("type") != "way":
+        tags = el.get("tags", {})
+        if el.get("type") != "way" or any(tags.get(k) in ("private", "no")
+                                           for k in ("access", "vehicle", "motor_vehicle", "motorcar")):
             continue
-        ids = [i for i in el.get("nodes", []) if i in nodes]
+        ids = el.get("nodes", [])
         for a, b in zip(ids, ids[1:]):
+            # Una referencia que falta corta la continuidad. No saltar hasta el nodo siguiente.
+            key = min(a, b), max(a, b)
+            if a not in nodes or b not in nodes or key in seen or a == b:
+                continue
+            seen.add(key)
             d = haversine(nodes[a], nodes[b])
             adj.setdefault(a, []).append((b, d))
             adj.setdefault(b, []).append((a, d))
+            if segments is not None:
+                segments[key] = {"way": el["id"], "tags": tags}
     return nodes, adj
 
 
@@ -108,16 +121,31 @@ def shortest_path(adj, src, dst):
     return path[::-1]
 
 
-def route_between(data, start, end):
-    """Puntos (lat, lon) de la carretera entre salida y meta, y la distancia al nodo elegido
-    en cada extremo."""
-    nodes, adj = build_graph(data)
-    a, da = nearest_node(nodes, adj, start)
-    b, db = nearest_node(nodes, adj, end)
-    path = shortest_path(adj, a, b)
-    if path is None:
-        raise ValueError("no hay carretera continua entre la salida y la meta en la zona")
-    return [nodes[i] for i in path], da, db
+def route_details(data, start, end, via=()):
+    """Concatena caminos mínimos entre controles, sin duplicar la junta."""
+    segments = {}
+    nodes, adj = build_graph(data, segments)
+    controls = [nearest_node(nodes, adj, p) for p in (start, *via, end)]
+    path = [controls[0][0]]
+    for dst, _ in controls[1:]:
+        leg = shortest_path(adj, path[-1], dst)
+        if leg is None:
+            raise ValueError("no hay carretera continua entre controles")
+        path.extend(leg[1:])
+    if len(path) < 2:
+        raise ValueError("la ruta se reduce a un punto")
+    keys = [(min(a, b), max(a, b)) for a, b in zip(path, path[1:])]
+    repeated = len(keys) != len(set(keys))
+    if repeated:
+        print("Aviso: la ruta repite una arista. Comprueba los puntos de paso.", file=sys.stderr)
+    return dict(points=[nodes[i] for i in path], nodes=path, repeated=repeated,
+                offsets_m=[d for _, d in controls], segments=[segments[k] for k in keys])
+
+
+def route_between(data, start, end, via=()):
+    """Puntos del eje y distancia desde la salida y la meta al nodo más próximo."""
+    route = route_details(data, start, end, via)
+    return route["points"], route["offsets_m"][0], route["offsets_m"][-1]
 
 
 def gpx_text(name, points):
@@ -131,36 +159,27 @@ def gpx_text(name, points):
         if ele is None:
             lines.append(f'<trkpt lat="{p[0]:.7f}" lon="{p[1]:.7f}"/>')
         else:
-            lines.append(f'<trkpt lat="{p[0]:.7f}" lon="{p[1]:.7f}"><ele>{ele:.1f}</ele></trkpt>')
+            lines.append(f'<trkpt lat="{p[0]:.7f}" lon="{p[1]:.7f}"><ele>{ele:.3f}</ele></trkpt>')
     lines.append("</trkseg></trk></gpx>")
     return "\n".join(lines) + "\n"
 
 
-def _get(url, data=None):
-    req = urllib.request.Request(url, data=data, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=120) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+def fetch_overpass(start, end, pad_deg=0.01, ref=None, via=(), offline=False):
+    return sources.overpass(bbox_query(start, end, pad_deg, ref, via), offline)
 
 
-def fetch_overpass(start, end, pad_deg=0.01, ref=None):
-    q = bbox_query(start, end, pad_deg, ref)
-    return _get(OVERPASS_URL, urllib.parse.urlencode({"data": q}).encode("ascii"))
-
-
-def fetch_elevations(points):
-    """Alturas (m) de Open-Meteo para [(lat, lon)], en lotes de 100."""
-    out = []
-    for i in range(0, len(points), 100):
-        chunk = points[i:i + 100]
-        lat = ",".join(f"{p[0]:.6f}" for p in chunk)
-        lon = ",".join(f"{p[1]:.6f}" for p in chunk)
-        res = _get(f"{ELEVATION_URL}?latitude={lat}&longitude={lon}")
-        out.extend(res["elevation"])
-    return out
+def elevated_route(route, source, offline=False):
+    pts, s, node_s = elevation.sample_route(route["points"], source)
+    runs = elevation.exclusions(node_s, [structure(seg["tags"]) for seg in route["segments"]])
+    z = elevation.route_heights(pts, s, route["points"][-1], node_s[-1], runs, source, offline)
+    route.update(height_source=source, resolution_m=elevation.RESOLUTION[source], excluded_m=runs)
+    return [(p[0], p[1], h) for p, h in zip(pts, z, strict=True)]
 
 
 def parse_latlon(text):
     lat, lon = (float(x) for x in text.split(","))
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise ValueError("coordenadas fuera de rango")
     return lat, lon
 
 
@@ -170,18 +189,28 @@ def main(argv=None):
     ap.add_argument("--start", required=True, type=parse_latlon, help="lat,lon de la salida")
     ap.add_argument("--end", required=True, type=parse_latlon, help="lat,lon de la meta")
     ap.add_argument("--out", required=True, help="GPX de salida")
-    ap.add_argument("--ref", help="solo vías con este ref de OSM (p. ej. CO-3314)")
+    ap.add_argument("--ref", action="append", help="ref de OSM permitida, repetible")
+    ap.add_argument("--via", action="append", type=parse_latlon, default=[], help="lat,lon de paso")
+    ap.add_argument("--via-source", action="append", default=[], help="fuente de cada punto de paso")
+    ap.add_argument("--details", type=Path, help="JSON de controles, etiquetas y exclusiones")
     ap.add_argument("--pad", type=float, default=0.01, help="margen del recuadro, grados")
-    ap.add_argument("--elevation", action="store_true", help="añade alturas de Open-Meteo")
+    ap.add_argument("--offline", action="store_true")
+    ap.add_argument("--elevation", nargs="?", const="eudem25m", choices=elevation.RESOLUTION)
     args = ap.parse_args(argv)
+    if args.via_source and len(args.via_source) != len(args.via):
+        ap.error("indica una fuente por cada --via")
     try:
-        data = fetch_overpass(args.start, args.end, args.pad, args.ref)
-        pts, da, db = route_between(data, args.start, args.end)
-        out = [(p[0], p[1], None) for p in pts]
-        if args.elevation:
-            ele = fetch_elevations(pts)
-            out = [(p[0], p[1], e) for p, e in zip(pts, ele)]
-    except (urllib.error.URLError, OSError, ValueError, KeyError) as e:
+        data = fetch_overpass(args.start, args.end, args.pad, args.ref, args.via, args.offline)
+        route = route_details(data, args.start, args.end, args.via)
+        route.update(via=args.via, via_sources=args.via_source, refs=args.ref,
+                     start=args.start, end=args.end, source=sources.OVERPASS,
+                     date=data.get("osm3s", {}).get("timestamp_osm_base"))
+        pts = route["points"]
+        da, db = route["offsets_m"][0], route["offsets_m"][-1]
+        out = elevated_route(route, args.elevation, args.offline) if args.elevation else pts
+        if args.details:
+            args.details.write_text(json.dumps(route, ensure_ascii=False), encoding="utf-8")
+    except (urllib.error.URLError, OSError, ValueError, KeyError, RuntimeError) as e:
         print(f"descarga fallida: {e}", file=sys.stderr)
         return 1
     with open(args.out, "w", encoding="utf-8") as f:
