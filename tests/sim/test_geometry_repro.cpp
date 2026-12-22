@@ -107,6 +107,9 @@ TEST_CASE("geometry_validator: B2 parallel arms need the same clearance for both
         REQUIRE(built.error.find("talud") != std::string::npos);
         CHECK_MESSAGE(has_failure(report, GeometryFailureKind::Separation),
                       "La separación real de 3.099 m deja solo 0.0495 m para cada talud.");
+        // Con la proyección del pie, el hueco medido es el verdadero con las dos alineaciones
+        // (sin ella, 3,101656 m en una; verificación 2, punto 1).
+        CHECK(report.stats.min_gap == doctest::Approx(3.099).epsilon(1.0e-5));
     }
 }
 
