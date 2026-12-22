@@ -52,6 +52,15 @@ function Terminar([int]$codigo, [string]$texto) {
     exit $codigo
 }
 
+# Lanzado desde un alias o un hook de git, este proceso hereda GIT_DIR y compañía. git -C no las
+# anula: un init, un config o un commit de los tests o de cmake caería en el repositorio real
+# (2026-12-18). Falla cerrado, antes de tocar nada.
+$heredadas = @('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY' |
+    Where-Object { Test-Path -LiteralPath "Env:$_" })
+if ($heredadas.Count -gt 0) {
+    Terminar 1 ("entorno: heredadas de git $($heredadas -join ', '); lanza comprobar.ps1 desde PowerShell, no desde un alias o un hook de git")
+}
+
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
