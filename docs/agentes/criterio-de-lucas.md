@@ -48,5 +48,5 @@ Escrito por el consultor el 2026-11-12, con la entrevista de ese día (`mensajes
 - Lo que más le importa de la 1.0 es el generador de tramos: rico, creíble y ligeramente denso. No se adelanta: la fase 3 se valida antes jugando a dos.
 - La puntuación importará cuando el juego sea divertido y jugable.
 - Rendimiento: ajustes gráficos, y 60 fps en bajo en su PC como mínimo.
-- Estilo visual, para la fase 6: low-poly facetado con relieve, rocas, árboles y montañas de fondo.
+- Estilo visual: poligonal, estilizado, rico y bello, no minimalista ni fotorrealista. Quiere poder parar en mitad de un tramo a disfrutar del paisaje, y que cada región tenga personalidad (2026-12-20). Referencias y criterios, en `docs/agentes/direccion-artistica.md`.
 - Su compañero empieza a probar cuando exista el primer tramo de verdad.

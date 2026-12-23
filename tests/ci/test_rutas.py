@@ -119,6 +119,7 @@ def tests_hook():
             esperar(f"{agente} mayúsculas en la ruta", 0, lanzar([], entrada(w1, propia.upper(), agente), env))
             esperar(f"{agente} fragmento de progreso", 0, lanzar([], entrada(w1, "docs/progreso/2.8.md", agente), env))
             esperar(f"{agente} README de progreso", 2, lanzar([], entrada(w1, "docs/progreso/README.md", agente), env))
+            esperar(f"{agente} cola del consultor", 2, lanzar([], entrada(w1, "docs/plan/cola.md", agente), env))
             esperar(f"{agente} mensajes de su copia", 0, lanzar([], entrada(w1, "mensajes/2.8-plan.md", agente), env))
             esperar(f"{agente} .. que vuelve a lo suyo", 0, lanzar([], entrada(w1, "docs/../" + propia, agente), env))
             esperar(f"{agente} .. que sale de la copia", 2,
@@ -159,6 +160,10 @@ def tests_hook():
             ("carril-sim", "tests/net/test_protocol.cpp", 2),
             ("carril-sim", "data/stages/prueba.stage", 0),
             ("carril-plataforma", "data/stages/prueba.stage", 2),
+            # Fichas de región del generador: la forma del mundo es de sim; el aspecto, de plataforma.
+            ("carril-sim", "data/regions/corsica.region", 0),
+            ("carril-plataforma", "data/regions/corsica.region", 2),
+            ("carril-plataforma", "data/looks/corsica.look", 0),
             ("carril-plataforma", "data/fonts/x.ttf", 0),  # el resto de data/ sigue siendo de plataforma
         ]:
             esperar(f"{agente} {ruta}", codigo, lanzar([], entrada(w1, ruta, agente), env))
@@ -177,6 +182,7 @@ def tests_hook():
         for ruta, codigo in [
             ("cmake/Dependencies.cmake", 0), ("docs/progreso.md", 0), ("docs/05-decisiones.md", 0),
             ("CLAUDE.md", 0), ("docs/prompts/fase-2/comun.md", 0), ("mensajes/lote-1/prueba.md", 0),
+            ("docs/plan/cola.md", 0), ("docs/plan/e1-diseno.md", 0),
             ("docs/manejo/protocolo.md", 0), ("README.md", 0),
             (".claude/hooks/rutas.py", 2), (".claude/settings.json", 2), (".claude/agents/integrador.md", 2),
             ("tools/ci/promover.ps1", 2), ("tests/ci/test_rutas.py", 2), ("src/sim/car.cpp", 2),
@@ -272,6 +278,7 @@ def tests_hook():
         esperar("director en mensajes, desde una copia", 0,
                 lanzar([], entrada(w1, os.path.join(principal, "mensajes", "a.md")), env))
         esperar("director en el código", 2, lanzar([], entrada(principal, "src/sim/car.cpp"), env), "director")
+        esperar("director en la cola del consultor", 2, lanzar([], entrada(principal, "docs/plan/cola.md"), env), "director")
         esperar("director en mensajes de una copia", 2, lanzar([], entrada(w1, "mensajes/a.md"), env))
         esperar("director con mensajes/.. ", 2, lanzar([], entrada(principal, "mensajes/../CLAUDE.md"), env))
         con_rol = lambda rol: {**env, "RALLY_SESION": rol}
@@ -352,6 +359,8 @@ def tests_duenos(repo):
             lanzar(["--duenos"], b"docs/progreso/2.8-sim.md\n"))
     esperar("el README de docs/progreso sigue siendo del consultor y vale", 0,
             lanzar(["--duenos"], b"docs/progreso/README.md\n"))
+    esperar("la cola tiene dueño", 0, lanzar(["--duenos"], b"docs/plan/cola.md\n"))
+    esperar("los diseños de épica tienen dueño", 0, lanzar(["--duenos"], b"docs/plan/e1-diseno.md\n"))
     esperar("una ruta de docs fuera de progreso sigue sin dueño", 1,
             lanzar(["--duenos"], b"docs/otra/x.md\n"))
 

@@ -23,6 +23,14 @@ set_tests_properties(hook_rutas.cases hook_rutas.branch_mode propiedad.owners PR
     FAIL_REGULAR_EXPRESSION "FALLO")
 
 find_program(RALLY_POWERSHELL NAMES powershell REQUIRED)
+
+# Congelación de una prueba jugable con datos y ejecutable ficticios.
+add_test(NAME ci_barreras.congelar
+    COMMAND ${RALLY_POWERSHELL} -NoProfile -ExecutionPolicy Bypass
+            -File ${CMAKE_CURRENT_SOURCE_DIR}/test_congelar.ps1)
+set_tests_properties(ci_barreras.congelar PROPERTIES
+    FAIL_REGULAR_EXPRESSION "FALLO" TIMEOUT 600)
+
 foreach(_mode push promover propiedad)
     add_test(NAME ci_barreras.${_mode}
         COMMAND ${RALLY_POWERSHELL} -NoProfile -ExecutionPolicy Bypass

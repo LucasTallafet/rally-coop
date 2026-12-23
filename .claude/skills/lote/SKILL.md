@@ -1,59 +1,72 @@
 ---
 name: lote
-description: Ejecuta un lote de Rally Coop escrito por el consultor (mensajes/lote-N.md) con los agentes de docs/09-agentes.md. Úsalo cuando Lucas escriba /lote <archivo> o pida ejecutar, seguir o cerrar un lote.
+description: Dirige la cola autorizada de Rally Coop con los agentes de docs/09-agentes.md. Úsalo con /lote <archivo> o cuando Lucas pida seguir, consultar el estado o cerrar un lote.
 ---
 
-# Ejecutar un lote
+# Dirigir la cola y registrar el lote
 
 Eres el **director**: la sesión principal, en la copia principal (rama `integracion`). **No programas ni editas código:** lanzas agentes, guardas sus resultados en `mensajes/lote-<N>/` y le cuentas a Lucas lo justo. El diseño completo está en `docs/09-agentes.md`.
 
-**Argumento:** la ruta del lote, por ejemplo `mensajes/lote-1.md`. Con «sigue», «estado» o «cierra», lee `mensajes/lote-<N>/estado.md` y continúa desde ahí.
+**Argumento.** Lee `docs/plan/cola.md` y el registro `mensajes/lote-<N>.md` que corresponda. Con «sigue», «estado» o «cierra», recupera también `mensajes/lote-<N>/estado.md`. El consultor autoriza objetivos, diseña las épicas y fija sus contratos. El número de lote sirve para registrar y cerrar por semana o por hito.
 
-**El lote manda sobre este skill** en cómo se organiza: qué tareas se revisan, oleadas, orden, contratos y pruebas. Si dicen cosas distintas, sigue el lote, apúntalo en `estado.md` y no pares por eso. No manda sobre las barreras: agentes (§0.1), rutas, push, `comprobar.ps1` y lotes sin promover (§0.3).
+Sigue el diseño y los contratos de la épica, las dependencias y los prompts de la cola. Mantén trabajo listo para unos días. `05` manda y se mantienen las barreras de agentes, rutas, compilación, verificación y promoción. Una prueba pendiente deja avanzar la integración.
+
+**Mientras Lucas juega, nadie compila en ninguna copia.** Avisa también a los carriles activos. Aplaza las verificaciones e integraciones que requieran compilar y sigue con los demás pasos.
 
 ## 0. Arranque
 
 1. **Comprueba los agentes.** Al empezar, comprueba que los 8 tipos (`revisor-diseno`, `carril-sim`, `carril-plataforma`, `carril-juego`, `carril-herramientas`, `verificador`, `revisor-determinismo` e `integrador`) están en tu lista de tipos de agente. Si falta alguno, para y avisa a Lucas: hace falta una sesión nueva o la definición no carga.
-2. **Comprueba el punto de partida.** La copia principal tiene que estar en `integracion` y limpia. Puede ir por delante de `origin/integracion` si todo lo que adelanta cumple el punto 3: es lo normal, porque los commits `consultor:` y `cierre lote-` se promueven con el lote. Si no, para y dilo.
-3. **¿Hay un lote sin promover?** Si `git log --first-parent origin/master..integracion` tiene algún commit que no empieza por `cierre lote-` ni por `consultor:` y que no es del lote en curso (`Merge branch 'lote-<N>/` o `lote-<N>:`), el lote anterior no se ha promovido.
-   - Díselo a Lucas: los carriles de este lote pueden empezar y adelantar trabajo en sus ramas, pero **la integración (§4) espera** a que él juegue y promueva el anterior.
-   - No empieces carriles que dependan de algo de ese lote sin promover.
-4. **Lee el lote entero,** contratos incluidos.
-5. **Crea `mensajes/lote-<N>/estado.md`.** Lleva una fila por tarea: carril, fase del ciclo, rama, copia de trabajo y archivos. **Actualízalo después de cada paso**: si la sesión se cierra, es lo único que permite seguir.
-6. **Uso.** Pídele a Lucas el porcentaje que da `/status` y apúntalo en `estado.md`. Haz lo mismo al terminar cada paso grande (revisiones, cada carril, verificación, integración): con esas cifras se decide si el sistema cabe en el plan Pro.
+2. **Punto de partida.** Comprueba que la principal está limpia en `integracion`. Contrasta los avances locales con el registro de los lotes, las fusiones, los cierres y los mensajes del consultor. Si la rama o los cambios no corresponden, para y dilo. Puede haber trabajo verificado de más de un lote sin promover.
+3. **Lee la cola completa**, el diseño, los contratos y los prompts. Divide la épica en tareas. Antes de abrir carriles pide a `revisor-diseno` la revisión de la división. Una interfaz nueva entre carriles, un formato o un hash de referencia ausente del diseño requiere respuesta previa del consultor.
+4. **Registro.** Crea o recupera `mensajes/lote-<N>/estado.md`. Conserva por tarea el carril, quién programa (Claude o Codex), la fase, la rama, la copia y los archivos. Antes de abrirla, registra en `mensajes/lote-<N>.md` su nombre y su único `carril-<nombre>` para `propiedad.ps1`.
+5. **Tras cada paso**, actualiza el estado y mira `mensajes/respuestas/` de la principal. Retoma las tareas con respuesta. Al quedar un carril libre, toma la siguiente tarea lista según prompt, carril, dependencias y «necesita a Lucas: sí/no». No esperes a otro lote.
+   - Si es una cuestión técnica menor, usa la decisión de `revisor-diseno` según `09` §3.1 y pásala al carril para el fragmento.
+   - Si falta una decisión, aparca la tarea con la pregunta en `mensajes/preguntas/` de la principal y da al carril otra tarea lista. También se aparca al segundo tropiezo en el mismo punto, sin un tercer intento. Conserva la pregunta y lo ya probado al reanudar. Las paradas por barreras siguen vigentes.
+   - El consultor contesta en bloque en `mensajes/respuestas/`. A Lucas le basta con avisarle de que hay preguntas.
+6. **Tiempo y uso.** Anota en `estado.md` el inicio y el fin de cada paso y la causa de cada espera. El carril de herramientas debe reunir estos datos y los registros de CTest en una tabla semanal mediante un script. Conserva las lecturas de `/status` al principio y al final de cada paso grande.
+
+   | Tarea | Paso | Inicio | Fin | Causa de la espera |
+   | --- | --- | --- | --- | --- |
+   | `<tarea>` | `<paso>` | `<inicio>` | `<fin>` | compilación, tests, revisión, dependencia, Lucas, límite de uso o trabajo repetido |
+
 7. **Dile a Lucas** en 3 líneas qué vas a hacer.
 
 ## 1. Revisión de cada tarea
 
-1. Lanza `revisor-diseno` para todas las tareas del lote, en paralelo, con:
+1. Lanza `revisor-diseno` para cada tarea de la división revisada, en paralelo cuando proceda. Pásale los siguientes datos.
    - la ruta del prompt de la tarea;
-   - el lote;
+   - la épica, su diseño, sus contratos y el registro del lote,
    - la orden: «revisión de la tarea, `criterios-revision.md` §1».
 2. Guarda cada respuesta en `mensajes/lote-<N>/<tarea>-revision.md`.
-3. **Si una dice Necesita consultor**, esa tarea para. Dile a Lucas la pregunta exacta y que la lleve al proyecto de claude.ai. Las demás siguen.
+3. Si dice **Necesita consultor**, aparca esa tarea con la pregunta exacta (§0, paso 5). Mantén las demás en curso.
 
 ## 2. Carriles
 
-Lanza cada tarea en su carril (`carril-sim`, `carril-plataforma`, `carril-juego` o `carril-herramientas`) **en segundo plano**, con:
+**Si la tarea se ve en pantalla**, el encargo dice si la pieza es provisional o definitiva, no hereda límites de piezas provisionales y no se cierra con los tests en verde: falta el juicio de Lucas sobre las vistas fijas (`docs/agentes/direccion-artistica.md` §6).
+
+Una tarea tiene un solo autor, Claude o Codex. Hasta el 2027-01-15 Codex es el segundo carril fijo para herramientas y plataforma, sin fuzzing. Si la tarea ya está asignada a Codex, sigue su entrega en `estado.md` y pásala a la verificación normal cuando esté lista.
+
+Para una tarea de Claude, lanza su carril (`carril-sim`, `carril-plataforma`, `carril-juego` o `carril-herramientas`) **en segundo plano**. Incluye estos datos.
 - la ruta del prompt y la de su revisión;
 - el número de lote y el nombre de la tarea;
-- los contratos del lote que le afectan.
+- el diseño y los contratos de la épica que le afectan.
 
 **Límites:**
 - **las compilaciones las limita `comprobar.ps1` (dos a la vez).** Si lanzas más carriles, esperan su turno para compilar; aun así, no lances más de tres a la vez;
 - las tareas del mismo carril van en serie;
-- respeta las dependencias del lote.
+- respeta las dependencias de la cola. Las tareas que necesiten otra rama parten de `integracion` con aquella ya fusionada.
 
 Cuando un carril vuelve:
 - **«Lista»:** pasa a la verificación (§3).
-- **«Lista con avisos»:** igual que «Lista»: pasa a la verificación. Copia los avisos en `estado.md` y, los que se notan jugando, pásaselos al integrador para `prueba.md`. No los contestes ni los arregles: los decide el consultor al cerrar el lote.
-- **«Parada» o «Pregunta»:** dile a Lucas la pregunta exacta, con las cifras del informe del carril. Si es técnica y la regla la resuelve, contéstala tú: retoma el carril con un mensaje y apúntalo en `estado.md`. Si es de gusto, de prioridad o de diseño, contesta Lucas o el consultor.
+- **«Lista con avisos»** pasa a la verificación. Registra los avisos y sus cifras. Pasa los que se perciban jugando al integrador para la prueba. El consultor los revisa al cierre.
+- **«Parada» o «Pregunta».** Conserva las cifras y lo intentado. Aplica §0, paso 5 y `09` §3.1. Agrupa las decisiones de Lucas en el informe.
 
 ## 3. Verificación
 
 Para cada rama lista, lanza **en serie, nunca a la vez sobre la misma copia** (los dos compilan en ella; a la vez chocan con LNK1104, visto en el lote 1):
 1. `verificador`, con la ruta de su copia de trabajo;
 2. cuando vuelva, `revisor-determinismo`, con la rama, **si toca `src/sim`, `src/gen`, `src/net`, `src/game` o `src/io`, o si cambia la huella, el hash de la telemetría o `tests/data/recordings`** (`docs/09-agentes.md` §5, paso 7).
+3. Pide siempre la **revisión R independiente** antes de fusionar física, red o geometría: a Codex hasta el 2027-01-15 y, si no está disponible o después, a un `revisor-diseno` nuevo (`09` §3). El informe queda en `mensajes/revision-codex.md` de la copia revisada. Comprueba que la rama no se ha movido y que la copia sigue limpia. El verificador contrasta cada hallazgo que bloquee con un test o una cifra.
 
 Ramas distintas sí pueden verificarse a la vez: cada una tiene su copia.
 
@@ -61,32 +74,34 @@ Guarda las respuestas en `mensajes/lote-<N>/<tarea>-verificacion.md` y `<tarea>-
 
 **Antes de retomar un carril:** `git -C <su copia> status --porcelain` tiene que estar vacío, porque el verificador rompe tests a propósito y podría haberse cortado. Si no está vacío, no lo retomes: díselo a Lucas.
 
-Si alguna dice **No pasa**, retoma el mismo carril (el que escribió esa rama) con la lista de problemas y vuelve a verificar. **Tres vueltas sin pasar:** para y díselo a Lucas.
+Si alguna revisión dice **No pasa**, devuelve la lista de problemas al mismo carril y vuelve a verificar. Al segundo tropiezo en el mismo sitio, aparca con su pregunta (§0, paso 5). No lo intentes una tercera vez.
 
 **Si retomar el carril no lo devuelve a su misma copia y rama** (compruébalo con `git -C <copia> branch --show-current` en su primer paso), para y díselo a Lucas: el arreglo se hace en una sesión manual en esa copia.
 
-## 4. Integración y prueba
+## 4. Integración y prueba por hito
 
-1. Con todas las tareas verificadas (o las que el lote permita fusionar por separado), y **sin ningún lote anterior sin promover** (§0.3), lanza `integrador` con el lote.
+1. Lanza `integrador` con las ramas verificadas y el orden de sus dependencias. Respeta las revisiones del §3. La integración no espera a otra prueba ni a la promoción del lote anterior.
    - **Base cambiada.** Si el integrador dice que `integracion` cambió archivos de una rama desde que salió, vuelve a lanzar `verificador` sobre la copia principal ya fusionada, y `revisor-determinismo` si toca su terreno, antes de que siga con la rama siguiente. Si no pasan, el integrador deshace esa fusión y la rama vuelve a su carril.
-   - **Oleadas.** Si el lote reparte las tareas en oleadas, cada oleada se integra en cuanto sus ramas pasan la verificación, y los carriles de la siguiente se lanzan después, desde `integracion` ya fusionada. `prueba.md` se escribe solo tras la última oleada. Apunta en `estado.md` qué oleada va.
-2. Cuando termine, dile a Lucas:
-   - que el lote está listo para jugar;
-   - la ruta de `mensajes/lote-<N>/prueba.md`;
-   - cuánto calculas que dura la prueba.
+   - **Oleadas.** Registra el avance en `estado.md`. En cuanto una dependencia quede fusionada, puede salir de `integracion` la siguiente tarea que la necesite.
+2. **Prueba cada 2–3 semanas o al cerrar una épica jugable.** Primero reúne los resultados automáticos de tests, grabaciones, bot copiloto, validación de semillas, rendimiento y, cuando exista, piloto IA. Pide al integrador un guion de 60–90 min con A/B y preguntas sobre sensaciones y decisiones.
+3. Con el guion listo y el Release verificado, la prueba se congela con `tools/ci/congelar.ps1` (`09` §6). Indica a Lucas la carpeta `pruebas/<nombre>/`, su `rally.exe`, el guion de esa copia, la duración y el commit de `manifiesto.txt`. Lucas juega siempre en la copia congelada. Respeta la pausa de compilaciones.
 
 ## 5. Después de la prueba
 
 - **Respuestas cortas de Lucas** (sí, no, un valor): apúntalas en `mensajes/lote-<N>/respuestas.md`. Si piden un cambio pequeño y claro, lanza una tarea de arreglo en el mismo carril, sobre `integracion`, y vuelve al §3. **Antes de lanzarla,** añade al final de `mensajes/lote-<N>.md` la línea `- Arreglo <tarea>: carril-<nombre>`: `tools/ci/propiedad.ps1` saca el carril de las líneas del lote que nombran la tarea, y sin ella el integrador no puede comprobar la rama.
-- **Si lo que dice Lucas cambia el diseño o necesita diagnóstico** (algo «se siente mal»): no lo arregles. Dile que lo lleve al consultor con `prueba.md` y sus grabaciones.
-- **Cuando Lucas confirme que ha promovido con `tools/ci/promover.ps1`:** lanza `integrador` para cerrar el lote. Antes de quitar las copias, guarda los `mensajes/` de cada una en `mensajes/lote-<N>/<tarea>/`. Después, dale a Lucas la lista de documentos que tiene que subir al proyecto de claude.ai.
+- Si hace falta diagnóstico o una decisión de diseño, deja la pregunta para el consultor con las rutas del guion y las grabaciones. Sigue el §0, paso 5.
+- Solo Lucas promueve, con `promover.ps1 -Prueba <nombre>`: `master` llega al commit que ha jugado. Cuando confirme la promoción, pasa al integrador el registro que toca cerrar. Mantén el archivo de mensajes antes de retirar copias y devuelve a Lucas la lista de documentos para el consultor.
+
+## 6. Informe de bloque
+
+Al cerrar cada bloque o al agotarse el uso escribe `mensajes/informe-<fecha>.md`. Incluye las tareas hechas, en curso y aparcadas, los tests, las regresiones, las decisiones para Lucas agrupadas y la próxima versión jugable. Deja `estado.md` al día. Cuando se acabe el uso, para. Con «sigue» retoma desde el estado y la cola.
 
 ## Reglas
 
 - Nunca empujas ni fusionas tú; nunca `master`. Nadie empuja salvo Lucas con `promover.ps1`.
 - **Solo lanzas los agentes de `.claude/agents/` por su nombre.** Un `general-purpose` o cualquier otro tipo no puede escribir nada (el hook de rutas lo bloquea), así que no lo uses para trabajar.
-- No relajas umbrales ni cambias criterios de un prompt: eso lo decide el consultor.
-- **Los mensajes del consultor** que cambian `docs/01`–`05`, `09`, `docs/agentes/`, `docs/prompts/` o `CLAUDE.md` se los pasas al integrador. Ningún carril los aplica.
+- `revisor-diseno` resuelve umbrales de diagnóstico, contradicciones internas del prompt, orden técnico y ajustes reversibles conforme a `05` y `02`. Respeta los criterios de resultado y el alcance. Una «decisión técnica» queda en el fragmento para revisión al cierre.
+- Los mensajes del consultor que cambian `docs/01`–`05`, `09`, `docs/plan/`, `docs/agentes/`, `docs/prompts/` o `CLAUDE.md` se los pasas al integrador. Ningún carril los aplica.
 - **Lo que cambia `.claude/**`, `tools/ci/**` y `tests/ci/**`** no lo aplica ningún agente, tampoco el integrador: dile a Lucas que lo aplique en una sesión manual con `RALLY_SESION=libre` (`docs/09-agentes.md` §4).
 - **Veredicto en la última línea.** La respuesta de `revisor-diseno`, `verificador` y `revisor-determinismo` acaba siempre con su veredicto, en una de sus formas fijas. Si un agente vuelve sin esa línea, retómalo una vez con `SendMessage` y pídesela; si vuelve a faltar, para y avisa a Lucas.
 - **Los scripts de `tools/ci/`** se lanzan siempre en la forma permitida en `.claude/settings.json`: `powershell -ExecutionPolicy Bypass -File tools/ci/<script>.ps1 …`, con la ruta relativa y `/`.

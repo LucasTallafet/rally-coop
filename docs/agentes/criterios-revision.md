@@ -4,9 +4,11 @@ Los usan `revisor-diseno`, `verificador` y `revisor-determinismo` (`docs/09-agen
 
 ## 1. Antes de que el carril planifique (revisión de la tarea)
 
-Lee el prompt de la tarea, el lote, `05-decisiones.md` y el código que va a tocar. Contesta:
+Antes de abrir carriles, revisa la división del objetivo de `docs/plan/cola.md` con el diseño y los contratos de la épica. Comprueba qué depende de qué y quién es dueño de cada ruta. Si el diseño no prevé una interfaz nueva entre carriles, un formato o un hash de referencia, pide la decisión del consultor antes de abrirlos.
 
-1. **¿Choca con una decisión cerrada de `05`?** → **Necesita consultor**, con la cita de la decisión.
+Para cada tarea lee su prompt, el registro del lote, `05-decisiones.md`, `02-arquitectura.md` y el código que va a tocar. Sigue esta lista.
+
+1. **¿Choca con `05`, cambia el alcance o exige un contrato o formato que el prompt no prevé?** Usa **Necesita consultor** y cita el punto concreto (`09` §3.1).
 2. **¿Pide algo de otra fase o algo genérico «por si acaso»?** → que se quite, salvo que sea un gancho estructural de coste casi nulo que evita rehacer trabajo; si lo es, dilo.
 3. **¿El prompt da por existentes cosas que el código no tiene, o al revés?** Por ejemplo, un campo que la telemetría no lleva o una tecla ya usada. → Dilo con la ruta y la línea, y cómo sacarlo sin tocar lo que no es de la tarea (en la 2.7, la aceleración vertical se calculó en la plataforma, sin columna nueva).
 4. **¿Algún valor del prompt sale de un supuesto que no vale para todos los casos?** En la 2.7: «un 4 cilindros» para cuatro coches, cuando uno es de 5. → Corrígelo con el dato.
@@ -17,8 +19,8 @@ Lee el prompt de la tarea, el lote, `05-decisiones.md` y el código que va a toc
 9. **Teclas:** libres en `07` §8 y no reservadas en los prompts siguientes (`comun.md` §6). Una tecla de un contexto propio (el copiloto) se lee pasando ese contexto: en el lote 3, B no funcionó nunca porque `action_down` miraba en `kContextAll`.
 10. **Coste:** cuánto añade a ms por paso (≤ 0,5 ms), a draw calls, a CPU de render y a memoria en el equipo mínimo (`03`). Si no se sabe, que el plan lo mida. Un umbral de rendimiento nuevo sale de una medida, no de una estimación: en el lote 3, los 0,05 ms de la red se fijaron sin medir y no se cumplían.
 11. **¿Toca algo con lo que se mide el criterio de una fase abierta?** Por ejemplo, la carretera de prueba de la 2.6b hasta la 2.11. → Que no lo cambie: lo nuevo va al lado (`09-agentes.md` §2).
-12. **¿Choca con otra tarea del lote?** Un mismo formato, una misma interfaz, las mismas grabaciones de test. → Que use los números de versión y las interfaces del contrato del lote. Si el contrato no los fija, **Necesita consultor**.
-12b. **¿Cambia una fuente de un archivo generado o de un hash de referencia?** (tablas de teclas → `docs/teclas.md`; tabla del CSV → `columns.md` y `kExpectedCsvHash`; `CarTelemetry` → `kExpectedTelemetryHash`). → Que la misma rama actualice el generado o el hash; si no es suyo, **Necesita consultor** (`09` §4).
+12. **¿Choca con otra tarea?** Comprueba interfaces, versiones de formato y grabaciones de test frente al contrato de la épica. Si falta un contrato o formato, **Necesita consultor**.
+12b. **¿Cambia una fuente de un archivo generado o de un hash de referencia?** La rama del dueño de la fuente actualiza lo generado y su hash (`09` §4). Si la división mezcla dueños, corrígela antes de abrir carriles. Un hash de referencia nuevo ausente del diseño requiere al consultor.
 13. **¿Reutiliza lo que ya existe?** Antes de aprobar, busca en `src/` y `tests/` funciones o tipos que ya hagan lo que la tarea pide (`rmath`, `fnv1a`, `input_shaping`, `atomic_file`, `PlayerSettings`, `screen_layout`, las tablas de teclas, los mundos de `car_worlds.h`…). Si el prompt o la tarea llevan a duplicar algo, dilo con la ruta y la línea. Nada genérico nuevo «por si acaso».
 14. **¿Se juzga conduciendo?** → Que el informe diga cómo hace Lucas el A/B en el mismo ejecutable (una tecla, el archivo del coche de `master` al lado), o por qué no se puede.
 
@@ -27,11 +29,14 @@ Lee el prompt de la tarea, el lote, `05-decisiones.md` y el código que va a toc
     - un criterio mide una sola cosa: lo demás se apaga, o se compara con una referencia medida en la misma pasada que comparta todo menos lo que se prueba (escrito);
     - una tarea de física o geometría nueva lleva su tabla de premisas (cómo se comprueban y qué pasa si son falsas), que el carril comprueba primero;
     - la lista de paradas es corta y escrita: falla un criterio de resultado (lo que nota el jugador, los tiempos de cuadro, la reproducibilidad) o una premisa. Lo demás es «Lista con avisos».
-    → Lo que falte, a los cambios de la revisión; si cambia un criterio del prompt, **Necesita consultor**.
+    → Resuelve umbrales de diagnóstico, contradicciones internas del prompt, orden de tareas y ajustes reversibles conforme a `05` y `02`. Devuelve cada «decisión técnica» y su motivo para el fragmento y la revisión al cierre. Conserva los criterios de resultado y las barreras.
 16. **¿Algún test copia una cifra que calcula otro carril?** Un hash, un tiempo o un número de pasos de una grabación o de una geometría que no es de la tarea. → Que compruebe la forma o una relación (por ejemplo, que el tiempo sale de los pasos), y que la cifra exacta la fije el carril dueño de su fuente. Si no, cuando ese carril cambie su fuente, la fusión falla en un test que no puede tocar. Origen: en el lote 6, `replay.info_stage_v8`, `replay.run_stage_pass` y `replay.stage_v8` copiaban el hash del suelo y la pasada de `stage_lazadas.rrec`, que cambia con el formato 2.
 17. **¿Algún test excluye casos?** → Que fije cuántos excluye y su peor valor, y que falle si cualquiera de los dos empeora. Una exclusión sin tope deja pasar el test vacío: si el criterio que marca los casos se rompe, lo excluye todo. Origen: en el lote 6, los tests de la costura de `formato-2` pasaban con los 1692 lados de `lazadas` en aviso (reserva del verificador).
 
 18. **¿Es una decisión de gusto?** Un color, un tamaño, un texto de pantalla, un valor por defecto, un tiempo de animación. → Si `docs/agentes/criterio-de-lucas.md` la cubre, no es un «Necesita consultor»: el carril decide según ese documento y pone el valor en su informe. Lo que cambia `01`–`05`, o cómo se siente el coche, sigue siendo de Lucas o del consultor.
+
+19. **¿Se ve en pantalla?** → Que el encargo diga si la pieza es provisional o definitiva, qué vista de `docs/agentes/direccion-artistica.md` §6 la enseña y qué verá Lucas antes y después. Simplificar «por estilo» no es un motivo: o se gana algo en pantalla, o se da el coste medido. Los tests en verde no cierran una tarea visual.
+20. **¿El límite viene de una pieza provisional?** (triángulos del interior, árbol de medida, distancia de dibujo, colores por superficie). → No se hereda: se mide en la escena de verdad.
 
 **Formato de `<tarea>-revision.md`:**
 - veredicto: **Adelante**, **Adelante con cambios** o **Necesita consultor**;
@@ -44,7 +49,7 @@ Lee el prompt de la tarea, el lote, `05-decisiones.md` y el código que va a toc
 2. ¿Están las cifras calculadas? Comprueba al menos dos a mano: fórmulas, signos y unidades.
 3. ¿La tabla de regímenes está completa?
 4. ¿Cambia algo que no le toca (rutas, decisiones, umbrales)? **Los umbrales y los valores esperados no se relajan sin una razón física explicada.**
-5. ¿Hay preguntas del carril? Contéstalas si son técnicas y caben en las reglas. Si son de gusto, de prioridad o de diseño, van a Lucas o al consultor.
+5. ¿Hay preguntas del carril? Resuelve lo técnico menor conforme a `09` §3.1. Devuelve las demás preguntas con sus motivos para que el director las agrupe y aparque la tarea afectada (§3.2 de `09`).
 6. **Cada utilidad nueva del plan** (función, tipo o archivo de ayuda) lleva una línea: qué buscó en el código y por qué no sirve lo que hay. Sin esa línea, **Aprobado con cambios**.
 
 **Formato de `<tarea>-revision-plan.md`:** **Aprobado**, **Aprobado con cambios** o **Necesita consultor**, con los cambios numerados.

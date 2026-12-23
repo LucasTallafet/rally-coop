@@ -1,6 +1,6 @@
 # Rally Coop
 
-Juego de rally cooperativo en 3D para 2 jugadores en 2 PCs: uno conduce en primera persona, con conducción del estilo de DiRT Rally, y el otro canta las curvas desde una tablet. Estilo visual low-poly con colores planos. Motor propio en C++20 con raylib (backend SDL), Jolt Physics y ENet. Solo Windows 10/11 de 64 bits. Proyecto personal de Lucas; la calidad es lo primero.
+Juego de rally cooperativo en 3D para 2 jugadores en 2 PCs: uno conduce en primera persona, con conducción del estilo de DiRT Rally, y el otro canta las curvas desde una tablet. Arte 3D poligonal, estilizado y expresivo, con paisajes de identidad propia (`docs/agentes/direccion-artistica.md`). Motor propio en C++20 con raylib (backend SDL), Jolt Physics y ENet. Solo Windows 10/11 de 64 bits. Proyecto personal de Lucas; la calidad es lo primero.
 
 ## Documentos de referencia
 
@@ -14,20 +14,25 @@ Léelos cuando la tarea toque su tema; no los cargues todos por defecto.
 - `docs/progreso.md`: fase actual, horas y hallazgos.
 - `docs/07-entorno-y-portabilidad.md`: montar el entorno en otro PC y comprobar que da los mismos resultados.
 - `docs/08-bitacora-de-desarrollo.md`: el porqué de las decisiones, problemas encontrados y esperados, ideas de futuro.
-- `docs/09-agentes.md`: desarrollo por lotes con agentes (roles, carriles, rutas y ciclo). `docs/agentes/criterios-revision.md`: lo que comprueban los revisores.
+- `docs/09-agentes.md` explica la cola de trabajo, los roles, los carriles, las rutas y el ciclo. `docs/plan/cola.md` contiene los objetivos autorizados por el consultor, y `docs/plan/` los diseños de cada épica. `docs/agentes/criterios-revision.md` recoge lo que comprueban los revisores.
+- `docs/agentes/direccion-artistica.md`: qué aspecto buscamos, con dos imágenes de referencia. Léelo antes de cualquier tarea que se vea.
 - `docs/agentes/criterio-de-lucas.md`: lo que Lucas quiere del juego y lo que los agentes deciden solos (colores, valores por defecto, textos).
 - `docs/prompts/fase-2/`: un prompt por tarea de la fase 2 y reglas comunes (`comun.md`).
 
 ## Cómo trabajamos
 
-- Se trabaja por lotes (`docs/09-agentes.md`). La sesión principal es el director: está en la copia principal, en la rama `integracion`, y no programa; lanza los agentes de `.claude/agents/` con `/lote`. Cada tarea la programa un carril en su copia de trabajo, solo en sus rutas.
-- Antes de programar una tarea: revisión de la tarea y del plan por `revisor-diseno`. Al terminar: tests en verde en Release y en Debug (`tools/ci/comprobar.ps1`), fragmento en `docs/progreso/<tarea>.md` (las horas las pongo yo) y commit en la rama. **Ningún agente empuja: lo hago yo con `tools/ci/promover.ps1` después de jugar el lote.**
-- Documentos: los carriles solo escriben su fragmento de progreso, y en él proponen las ediciones de `docs/02`, `07` y `08`, que aplica el integrador. `docs/01`, `03`, `04`, `05`, `09`, `docs/agentes/`, `docs/prompts/`, este `CLAUDE.md`, `.claude/` y `tools/ci/` solo cambian con un mensaje del consultor.
-- Si algo choca con una decisión cerrada de `docs/05-decisiones.md`, para y avísame; no la cambies por tu cuenta.
+- El director trabaja en la copia principal, en `integracion`. Con `/lote` toma el siguiente trabajo listo de la cola y divide la épica de acuerdo con el diseño y los contratos del consultor. El lote queda como registro semanal o por hito. El director no programa.
+- `revisor-diseno` revisa la división antes de abrir carriles, cada tarea antes del plan y cada plan antes de programar. Una interfaz nueva entre carriles, un formato o un hash de referencia que falte en el diseño pasa antes por el consultor.
+- Una tarea se programa en un solo sitio, Claude o Codex, en su copia y solo en sus rutas. Hasta el 2027-01-15, Codex es el segundo carril fijo para herramientas y plataforma y hace siempre la revisión R antes de fusionar física, red o geometría. No hace fuzzing.
+- Cada tarea termina con Release y Debug en verde (`tools/ci/comprobar.ps1`), fragmento en `docs/progreso/<tarea>.md` (las horas las pongo yo) y commit en su rama. Se mantienen el verificador independiente y el revisor de determinismo cuando corresponde.
+- Los carriles proponen en el fragmento las ediciones de `docs/02`, `07` y `08` que aplica el integrador. `docs/01`, `03`, `04`, `05`, `09`, `docs/plan/`, `docs/agentes/`, `docs/prompts/` y `CLAUDE.md` solo cambian por mensaje del consultor. Los cambios de `.claude/`, `tools/ci/` y `tests/ci/` siguen las reglas de `09` §4. Solo una sesión manual con `RALLY_SESION=libre` aplica el mensaje de barreras del consultor.
+- `05` manda. El revisor resuelve lo técnico menor conforme a `05` y `02`. El carril lo registra como «decisión técnica» para revisión al cierre. Ante un choque con `05`, una cuestión de alcance o un contrato o formato no previsto, el director aparca la tarea con su pregunta y sigue con otra lista (`09` §3). Dos tropiezos en el mismo sitio implican aparcar sin un tercer intento.
+- El director deja las preguntas en `mensajes/preguntas/` de la principal y comprueba `mensajes/respuestas/` al terminar cada paso. El consultor contesta allí en bloque. Se retoma el trabajo con respuesta.
+- Juego por hitos con A/B en `pruebas/<nombre>/rally.exe`, congelado con `tools/ci/congelar.ps1`. La integración puede avanzar entre tanto. **Solo yo promuevo a `master`, con `tools/ci/promover.ps1 -Prueba <nombre>`. Ningún agente empuja.**
 - Si una prueba cambia una decisión provisional, propón la edición de `docs/05-decisiones.md` con fecha y motivo.
 - Regla de alcance: implementa solo lo que pide la fase actual. Nada genérico "por si acaso". Lo marcado [post-1.0] no se toca hasta su fase.
 - Yo valoro el manejo, el aspecto y la diversión jugando. Tú compruebas todo lo que se pueda comprobar con tests.
-- Los mensajes del consultor y del lote están en `mensajes/` de la copia principal. Los informes de cada carril van a `mensajes/` de su copia de trabajo (`docs/09-agentes.md` §2).
+- El director registra en `mensajes/lote-<N>/estado.md` el inicio y el fin de cada paso y el motivo de cada espera. Al cerrar el bloque o agotar el uso escribe `mensajes/informe-<fecha>.md` (`09` §5). Los informes de cada carril quedan en `mensajes/` de su copia.
 
 ## Idioma y estilo
 
@@ -38,6 +43,8 @@ Léelos cuando la tarea toque su tema; no los cargues todos por defecto.
 - Unidades SI en toda la simulación: metros, segundos, radianes, kilogramos. Velocidades en m/s internamente; km/h solo en la interfaz.
 
 ## Compilar y probar
+
+**Mientras Lucas juega no se compila nada**, ni en la principal ni en las copias de trabajo. La cola continúa con lo que pueda hacerse sin compilar.
 
 Requisitos: Visual Studio 2022 con "Desarrollo para el escritorio con C++" (MSVC ≥ 19.30) y CMake ≥ 3.29 en el PATH (el ctest de Debug usa `--exclude-from-file`). Funciona desde cualquier terminal, sin Developer PowerShell (generador "Visual Studio 17 2022"). El primer configure descarga las dependencias (unos 90 s).
 
@@ -88,6 +95,6 @@ La simulación tiene que dar exactamente el mismo resultado con las mismas entra
 - No usar `<random>` ni el reloj del sistema en la simulación.
 - No dibujar las notas del copiloto en la tablet: solo van en el panel del salpicadero.
 - No hacer que el juego corrija, filtre o una las notas del copiloto.
-- No añadir texturas fotográficas: el estilo es low-poly con colores planos y ruido procedural solo en el suelo.
+- No añadir texturas fotográficas. Y no simplificar nada «por estilo»: el detalle lo deciden lo que aporta en pantalla y el coste medido (`docs/agentes/direccion-artistica.md`). Un límite de una pieza provisional no se hereda.
 - No reabrir el motor de física ni el motor gráfico: son decisiones cerradas.
 - No borrar archivos de la carpeta del exe (capturas, registros, informes) sin listarla antes; borrar solo lo creado en la sesión.

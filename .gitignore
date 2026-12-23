@@ -3,3 +3,4 @@ build/
 mensajes/
 __pycache__/
 .codex-attachments/
+/pruebas/

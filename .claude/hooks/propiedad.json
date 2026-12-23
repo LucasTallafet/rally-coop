@@ -7,6 +7,7 @@
       "data/cars/**",
       "tests/sim/**",
       "data/stages/**",
+      "data/regions/**",
       "tests/data/cars/**",
       "tests/data/recordings/**",
       ".claude/rules/simulacion.md"
@@ -58,6 +59,7 @@
       "docs/06-guia-claude-code.md",
       "docs/09-agentes.md",
       "docs/agentes/**",
+      "docs/plan/**",
       "docs/prompts/**",
       "docs/progreso/README.md",
       "CLAUDE.md",
@@ -68,7 +70,7 @@
     ]
   },
   "excepto": {
-    "plataforma": ["data/cars/**", "data/game/**", "data/stages/**"],
+    "plataforma": ["data/cars/**", "data/game/**", "data/stages/**", "data/regions/**"],
     "herramientas": ["tools/ci/**", "tools/telemetry/columns.md"],
     "consultor": [".claude/rules/simulacion.md"]
   },

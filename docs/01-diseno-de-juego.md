@@ -2,7 +2,7 @@
 
 Versión final de trabajo · 1 de octubre de 2026 · Lucas
 
-Juego de rally cooperativo en 3D para 2 jugadores, cada uno en su PC y en tiempo real: uno conduce y el otro canta las curvas. Se juega en primera persona, con una conducción del estilo de DiRT Rally y un estilo visual low-poly. Está pensado para parejas de amigos que buscan un reto juntos. El manejo es realista, en la línea de DiRT Rally; las ayudas configurables lo hacen accesible con mando. Uso personal y no comercial.
+Juego de rally cooperativo en 3D para 2 jugadores, cada uno en su PC y en tiempo real: uno conduce y el otro canta las curvas. Se juega en primera persona, con una conducción del estilo de DiRT Rally y un arte 3D poligonal, estilizado y expresivo. Está pensado para parejas de amigos que buscan un reto juntos. El manejo es realista, en la línea de DiRT Rally; las ayudas configurables lo hacen accesible con mando. Uso personal y no comercial.
 
 **Objetivo del proyecto:** la calidad es lo primero, desde el primer día. No hay fecha fija: el ritmo se mide con el plan de fases (ver `04-plan-de-fases.md`).
 
@@ -14,7 +14,7 @@ Las piezas marcadas **[post-1.0]** están diseñadas pero se construyen después
 
 ## 1. Concepto
 
-**Estilo visual:** 3D low-poly con colores planos. La calidad se busca en la iluminación, las sombras, la densidad de vegetación, la distancia de dibujado, las partículas (polvo y grava) y el interior del coche, no en texturas fotográficas.
+**Estilo visual:** arte 3D poligonal, estilizado y expresivo. Cada región se reconoce por su relieve, su luz, su vegetación, su roca y las huellas humanas, y tiene que apetecer parar el coche a mirar. La calidad se busca en las siluetas, la iluminación, las sombras, la profundidad del aire, la densidad y variedad de la vegetación, los fondos lejanos, las partículas (polvo y grava) y el interior del coche, no en texturas fotográficas. En marcha, el límite de la calzada, la superficie y las notas se leen de un vistazo.
 
 Cada jugador tiene una mitad de la información y ninguno puede terminar el tramo solo. El conductor controla el coche pero ve poco de lo que viene; el copiloto ve la carretera por delante en su tablet, pero no controla el coche.
 
@@ -196,14 +196,18 @@ El manejo es realista: física de simulación estándar, sin atajos arcade. El p
 
 | Ajuste | Opciones | Efecto |
 | --- | --- | --- |
-| ABS | Desactivado (por defecto) / activado | Evita el bloqueo de ruedas al frenar |
-| Control de tracción | Desactivado / bajo / alto | Limita el patinaje al acelerar |
+| ABS | Desactivado / activado (por defecto, provisional) | Evita el bloqueo de ruedas al frenar |
+| Control de tracción | Desactivado / bajo (por defecto, provisional) / alto | Limita el patinaje al acelerar |
 | Ayuda de dirección | Activada / desactivada | Limita el ángulo de las ruedas delanteras al de máximo agarre (ver "Dirección") |
+| Modo de dirección | Directa (por defecto, hasta probarlos) / autoalineada / por deriva | Directa: el stick manda el ángulo respecto al morro. Autoalineada: al soltar, las ruedas van hacia donde se mueve el coche, como en uno real. Por deriva: además, el stick reparte solo el ángulo que da agarre |
 | Cambio | Automático / secuencial manual | Ver 7.2 |
+| Reparto de frenada | Atrás / medio / delante | Reglaje. Atrás, el coche gira más al frenar y se va antes; delante, frena recto y gira menos |
+| Carácter | Ágil / neutro / estable | Reglaje. Reparte las barras estabilizadoras: ágil gira más al acelerar y derrapa más |
 | Dureza de suspensión | Blanda / media / dura | Blanda absorbe baches y saltos; dura responde mejor en asfalto |
 | Sensibilidad de dirección | Escala continua (50–150 %) | Con stick, cuánto gira el coche cerca del centro; el stick a fondo da siempre el giro a fondo. Con ratón, los píxeles hasta el tope. El teclado no tiene sensibilidad: su ritmo lo fija la decisión «Entrada» |
 
-- Las ayudas usadas se guardan con cada pasada y se muestran en el resumen y en la tabla de tiempos.
+- **Reglajes** (suspensión, frenada y carácter): cambian cómo es el coche, no lo mejoran. Se eligen gratis antes de cada pasada, nunca durante ella, y ninguna posición puede ser la mejor en todo: se comprueba con el banco de maniobras. No hay piezas ni mejoras que se compren.
+- Las ayudas y los reglajes usados se guardan con cada pasada y se muestran en el resumen y en la tabla de tiempos.
 - En el modo difícil [post-1.0], el ABS y el control de tracción quedan bloqueados en desactivado. La ayuda de dirección sigue a elección de cada jugador: compensa la falta de fuerza en el volante del mando, no la habilidad.
 
 **Dirección.** Con mando o teclado no hay fuerza en el volante que avise del límite, así que una ayuda limita el ángulo de las ruedas delanteras respecto a la dirección real de avance del coche. El stick a fondo da el ángulo de máximo agarre y el contravolante está siempre disponible. Cada jugador puede activar o desactivar la ayuda. Por defecto está desactivada, de forma provisional hasta la 2.10. La elección se registra con la pasada como las demás ayudas. Sin ella, la dirección a fondo da el ángulo máximo de las ruedas a cualquier velocidad. El ángulo de máximo agarre depende de la superficie que pisan las ruedas delanteras.

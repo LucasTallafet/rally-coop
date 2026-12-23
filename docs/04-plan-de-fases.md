@@ -7,7 +7,7 @@ La 1.0 son las fases 1 a 6 (la fase 0 se omitió): el juego cooperativo completo
 **Reglas del plan**
 - Cada fase termina con algo jugable y medido, y no se cierra hasta cumplir su criterio. La siguiente puede empezar antes en los carriles que no dependen de lo que falta (`09-agentes.md`), sin tocar nada con lo que se mide el criterio de la fase abierta; su criterio se juzga igual, con el de la anterior ya cumplido.
 - Las decisiones de diseño se validan siempre jugando con otra persona.
-- La fase 3 comprueba la idea con el juego real antes de invertir en el generador.
+- La sesión a dos decide el cierre de la fase 3. La fase 4 empieza con E0 en el lote 12 y puede avanzar en lo que no dependa de esa sesión (`05`, 2026-12-16).
 - Al terminar las fases 1 y 2 se rehace la estimación con horas reales.
 
 ## Resumen
@@ -18,10 +18,10 @@ La 1.0 son las fases 1 a 6 (la fase 0 se omitió): el juego cooperativo completo
 | 1 · Base del motor | Bucle, render básico, entrada, Jolt configurado, tests | ~6 (real) |
 | 2 · Coche | Coche inspirado en un Grupo B 4×4, neumático Pacejka con cinco superficies, motor con turbo, transmisión, ayudas, telemetría, cuatro configuraciones de prueba | 76–128 |
 | 3 · Corte vertical | Tramo a mano, seguimiento, tablet, diales, panel, red local, registro de notas | 51–85 |
-| 4 · Generador | Analizador, generador, validador con piloto IA, puntuación, dos pasadas | 50–90 |
+| 4 · Generador | E0 en marcha y E1–E10 por épicas: generador, validador, superficies, copiloto, ramales, puntuación, dos pasadas y reglajes | ~308–566 |
 | 5 · Entre casas | Red real, cambio de host, resumen, menús | 20–40 |
-| 6 · Calidad visual y sonora | Interior, sombras, vegetación, partículas, sonido, objetos que se rompen; medida en GTX 1060 | 62–110 |
-| **Total 1.0** | | **~263–459** |
+| 6 · Calidad visual y sonora | Lo visual (110–190 h, con la muestra de arte, que se adelanta a la fase 4), sonido y objetos que se rompen; medida en GTX 1060 | 138–236 |
+| **Total 1.0** | Revisado el 2026-12-23 (épicas, dirección artística y reglajes) | **~600–1065** |
 
 Revisado al cerrar la fase 1 (2026-10-02): el código de infraestructura se comprime mucho con Claude Code; las horas de ajuste jugando, pruebas con otra persona, Blender, sonido y datos reales no. Se revisa de nuevo al cerrar la fase 2.
 
@@ -105,7 +105,25 @@ Formato de tramo por primitivas y un tramo de 3–5 km escrito a mano con cresta
 
 **Terminado cuando:** una persona canta mirando solo la tablet, primero por voz y después solo con los diales, y otra termina el tramo; cada nota aparece en su sitio; los tests de `s` en horquillas pasan; con la irregularidad activada, el tramo se siente una carretera real y no un trazado de primitivas (lo juzgan los dos comparando con la tecla); y los dos quieren repetir. Con el registro de notas se fijan el techo de densidad de curvas, la orientación del mapa en horquillas y las decisiones de tablet, cursor, diales y panel que estaban pendientes de la fase 0. Si no es divertido, se corrige el diseño antes de construir el generador.
 
-## Fase 4 · Generador (~50–90 h)
+## Fase 4 · Generador por épicas (~308–566 h)
+
+Revisión del 2026-12-22. Los intervalos de E1 a E10 suman 308–566 h (E10, añadida el 2026-12-23). E0 ya está en marcha. La muestra de arte (22–35 h) va a la vez que E1, pero sus horas cuentan en la fase 6. El consultor presenta el diseño de E1 a Lucas antes de escribir sus prompts. La autorización del trabajo sigue la cola de `09-agentes.md`.
+
+| Épica | Horas | Carriles | Depende de |
+| --- | --- | --- | --- |
+| E0 · Banco de carreteras y validador de capa 1 (lote 12) | En marcha | Herramientas y sim | — |
+| E1 · Núcleo del generador, terreno, trazado, desmontes, terreno lejano y formato 3 con gancho de ramales | 70–124 | Sim, plataforma y herramientas | E0 cerrada. Diseño en `docs/plan/e1-diseno.md`, aprobado el 2026-12-22 |
+| E2 · Validador de capas 2–4 y piloto IA | 30–50 | Sim y herramientas | E1 |
+| E3 · Superficies mixtas, variaciones laterales y contaminación simplificada | 30–55 | Sim y plataforma | Sin dependencia del generador. Puede empezar con tramos a mano |
+| E4 · Copiloto, panel, cuaderno, notas en la tablet y tablet 3D progresiva | 30–60 | Juego y plataforma | Sesión a dos de fin de la fase 3 |
+| E5 · Ramales limitados | 46–90 | Sim, juego y plataforma | E1 con el gancho |
+| E6 · Travesías rurales y puentes sencillos | 40–75 | Sim y plataforma | E1 |
+| E7 · Pentágonos y configuración básica | 20–40 | Juego y plataforma | E1 y E2 |
+| E8 · Prueba de carretera real con OSM y MDT05 | 10–20 | Herramientas | E0 |
+| E9 · Sesión: puntuación por curva, racha, monedas y medallas; dos pasadas con la segunda en sentido contrario; daños con integridad; sensación de velocidad | 23–36 | Juego, sim y plataforma | Sin dependencia del generador. Puede empezar con `sierra` |
+| E10 · Reglajes: reparto de frenada y carácter, tres posiciones cada uno, junto a la suspensión que ya existe | 9–16 | Sim, juego y plataforma | 2.10 cerrada y `banco-manejo` |
+
+E3, E4, E8 y E9 pueden avanzar en paralelo con E1 en otros carriles cuando se cumplan sus propias dependencias. E1 incluye el gancho de ramales de 2–4 h. La implementación completa de E5 llega cuando el generador haga buenos tramos.
 
 Banco de 20–40 tramos reales de montaña y analizador en Python con perfil de ritmo; generador con terreno primero, trazado por muestreo y ceguera por diseño; ocluyentes declarados; validador en 4 capas con piloto IA en los dos sentidos (zonas de riesgo, 2 hilos, caché); visor de semillas con comprobación por render; señales y parciales en los dos sentidos. Puntuación por curva, racha, monedas y medallas como rangos; sesión de dos pasadas con la segunda en sentido contrario; daños con integridad; sensación de velocidad. Regla del generador para colocar la arena (lechos de río, zonas arenosas, `01` §7.3).
 
@@ -119,11 +137,11 @@ Conexión por Tailscale con medida de la variación de latencia y búfer de inte
 
 **Terminado cuando:** se juega una sesión completa de dos pasadas entre dos casas sin tirones visibles, el cambio de host no se nota, cada nota aparece en su sitio y el resumen muestra dónde se perdió el tiempo.
 
-## Fase 6 · Calidad visual y sonora (~62–110 h)
+## Fase 6 · Calidad visual y sonora (~138–236 h)
 
 Interior del coche modelado en Blender; sombras en 3 cascadas; vegetación y masas de bosque; shaders de superficie; partículas de polvo y grava; sonido de motor por capas y mezcla por canales; objetos con física que se rompen (vallas, postes, conos), creados al construir el mundo y con su estado enviado por el host (`02` §7); ajustes gráficos; medida en GTX 1060 o RX 580. Ajuste de ritmo de fotogramas: frecuencia del monitor ÷ N (p. ej. 72 fps en 144 Hz) además del modo de 30, para equipos que no sostienen la frecuencia del monitor.
 
-**Terminado cuando:** 1080p a 60 fps estables en el equipo mínimo en el caso más caro, y el juego se ve y suena como queréis enseñarlo. **Aquí termina la 1.0.**
+**Terminado cuando:** 1080p a 60 fps estables en el equipo mínimo en el caso más caro, el juego se ve y suena como queréis enseñarlo, y el hito visual pasa la rejilla de `docs/agentes/direccion-artistica.md` §6 en las seis vistas. **Aquí termina la 1.0.**
 
 ## Después de la 1.0 (orden provisional; horas a estimar al cerrar la 1.0)
 

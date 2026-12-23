@@ -22,7 +22,7 @@ Versión final de trabajo · 1 de octubre de 2026
 | Física | 240 Hz fijos en un hilo |
 | Memoria del juego | ≤ 3 GB, para dejar sitio al sistema y a Discord |
 | Draw calls | ≤ 2 000 por fotograma (medido: ~0,58 µs de CPU cada una con raylib) |
-| Disco | ≤ 1 GB instalado; el estilo low-poly apenas ocupa y el grueso es el audio |
+| Disco | ≤ 1 GB instalado; se mide con los recursos reales |
 | Física del tramo cargada entera | Del orden de decenas de MB en tramos largos; se mide en la fase 3 |
 | Espera de validación antes de una pasada | Que no se note: se valida mientras se eligen coche y ajustes. Objetivo a fijar con la medida de la fase 4 |
 | Red | Estado del coche a 30 Hz; < 5 KB/s por sentido sin voz, de media durante una pasada y medidos en IPv4/UDP (sin lo que añade el túnel de Tailscale; los picos del estado de notas con la cola llena no cuentan) |

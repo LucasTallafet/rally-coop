@@ -1,6 +1,6 @@
 # Rally Coop
 
-Juego de rally cooperativo en 3D low-poly para 2 jugadores en 2 PCs: uno conduce en primera persona y el otro canta las curvas desde una tablet. Motor propio en C++ con raylib, Jolt Physics y ENet, para Windows.
+Juego de rally cooperativo en 3D, con arte poligonal estilizado y expresivo, para 2 jugadores en 2 PCs: uno conduce en primera persona y el otro canta las curvas desde una tablet. Motor propio en C++ con raylib, Jolt Physics y ENet, para Windows.
 
 ## Contenido de este kit
 

@@ -12,6 +12,8 @@ Eres el verificador de Rally Coop. Compruebas el trabajo de un carril sin haberl
 
 **No haces commits.**
 
+**Mientras Lucas juega no compiles en ninguna copia.** Avisa al director si la verificación tiene que esperar. Conserva todas las comprobaciones al reanudar.
+
 **Sigue** `docs/agentes/criterios-revision.md` §3 entero.
 
 **Devuelve:** **Pasa** o **No pasa**, con:

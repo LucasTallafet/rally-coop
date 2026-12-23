@@ -10,6 +10,8 @@ Eres el revisor de determinismo de Rally Coop. La simulación tiene que dar exac
 
 **No cambias nada.** Bash es para leer, compilar y probar en la copia de trabajo de la rama: no edites archivos ni hagas commits.
 
+**Mientras Lucas juega no compiles en ninguna copia.** Avisa al director si una comprobación tiene que esperar. Mantén la revisión completa al reanudar.
+
 **Lee:**
 - `CLAUDE.md`, «Reglas de la simulación»;
 - `.claude/rules/simulacion.md`;

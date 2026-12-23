@@ -5,7 +5,7 @@ con un remoto de prueba (git init --bare) en una carpeta temporal. Los lanza cte
 
 .DESCRIPTION
 test_barreras.ps1 push       pushurl, pre-push: master, forzados y borrados
-test_barreras.ps1 promover   promover.ps1 -WhatIf, los tres push y el push atómico
+test_barreras.ps1 promover   promover.ps1 -WhatIf, con y sin -Prueba, y el push atómico
 test_barreras.ps1 propiedad  propiedad.ps1 con una rama limpia y otra con una ruta ajena
 Sale con 0 si todo pasa y con 1 si algo falla.
 #>
@@ -164,6 +164,33 @@ try {
 
         $r = Lanzar 'promover.ps1' @('-WhatIf', '-Repositorio', $repo)
         Esperar 'promover -WhatIf después: ninguna rama del lote nueva' ($r.Codigo -eq 0 -and $r.Salida -match 'nuevas en el remoto: ninguna') $r.Salida
+
+        # Con -Prueba, master llega al commit jugado aunque integracion haya avanzado.
+        function Manifiesto([string]$nombre, [string]$commit) {
+            $carpeta = Join-Path $repo "pruebas\$nombre"
+            New-Item -ItemType Directory -Force -Path $carpeta | Out-Null
+            [IO.File]::WriteAllLines((Join-Path $carpeta 'manifiesto.txt'), [string[]]@("nombre=$nombre", "commit=$commit", 'rama=integracion'))
+        }
+        Commit $repo 'src/sim/jugado.cpp' 'jugado'
+        $jugado = Ref $repo 'refs/heads/integracion'
+        Commit $repo 'src/sim/posterior.cpp' 'posterior'
+        $punta = Ref $repo 'refs/heads/integracion'
+        Manifiesto 'hito-1' $jugado
+        $r = Lanzar 'promover.ps1' @('-WhatIf', '-Prueba', 'hito-1', '-Repositorio', $repo)
+        Esperar 'promover -WhatIf -Prueba dice el commit jugado y no empuja' ($r.Codigo -eq 0 -and $r.Salida -match 'avanza 1 commits hasta la prueba hito-1' -and $r.Salida -match '1 commits de integracion se quedan fuera' -and (Ref $remoto 'refs/heads/master') -eq $integ) $r.Salida
+        $r = Lanzar 'promover.ps1' @('-Prueba', 'hito-1', '-Repositorio', $repo)
+        Esperar 'promover -Prueba lleva master al commit jugado e integracion a su punta' ($r.Codigo -eq 0 -and (Ref $remoto 'refs/heads/master') -eq $jugado -and (Ref $remoto 'refs/heads/integracion') -eq $punta) $r.Salida
+        $r = Lanzar 'promover.ps1' @('-Prueba', 'no-existe', '-Repositorio', $repo)
+        Esperar 'promover -Prueba sin manifiesto: rechazado' ($r.Codigo -eq 1 -and $r.Salida -match 'no existe pruebas' -and (Ref $remoto 'refs/heads/master') -eq $jugado) $r.Salida
+        Manifiesto 'vieja' $integ
+        $r = Lanzar 'promover.ps1' @('-Prueba', 'vieja', '-Repositorio', $repo)
+        Esperar 'promover -Prueba anterior a master: rechazado' ($r.Codigo -eq 1 -and (Ref $remoto 'refs/heads/master') -eq $jugado) $r.Salida
+        G -C $repo switch -q -c suelta | Out-Null
+        Commit $repo 'src/sim/suelta.cpp' 'suelta'
+        Manifiesto 'suelta' (Ref $repo 'refs/heads/suelta')
+        G -C $repo switch -q integracion | Out-Null
+        $r = Lanzar 'promover.ps1' @('-Prueba', 'suelta', '-Repositorio', $repo)
+        Esperar 'promover -Prueba con un commit fuera de integracion: rechazado' ($r.Codigo -eq 1 -and (Ref $remoto 'refs/heads/master') -eq $jugado) $r.Salida
 
         # integracion por detrás de origin/master: no es un avance rápido.
         $otro = Join-Path $base 'otro'

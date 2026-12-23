@@ -38,7 +38,7 @@ Plataforma
 ├── Bucle             paso fijo 240 Hz, acumulador, interpolación
 ├── Render            cámara relativa, sombras en cascada, vegetación, shaders de superficie
 ├── Audio             canales, mezcla, voz
-└── Recursos          glTF low-poly, datos
+└── Recursos          glTF de arte poligonal, fichas de región, datos
 ```
 
 **Notas (lotes 7 y 8).** `game/notes`: modelo de nota, órdenes y cola del host (puro, sin red). Peligros (8: cresta, salto, cuidado, no cortes, baches, piedras, se estrecha, contraperalte) y modificadores (se cierra, se abre, larga) como bits de un u16; distancia ninguna o metros de 0 a 990 de 10 en 10, con 0 = «y». La cola es de 256 y de tamaño fijo: llena, una curva o un peligro echa la nota que llegó primero (por llegada, no por ancla); «vaciar» quita todas, también las pasadas por el coche. `net/notes_wire`: protocolo 6 (órdenes de 14 B; estado de notas 26 + 8·n B). `io/notes_log`: registro de notas por pasada (`format=4`; CSV UTF-8 con BOM; columnas `step,order,result,note_id,anchor_s,note,distance,distance_source,real_distance_m,car_s,erased,old_note_id,old_note,origin`; `origin` es `copiloto` o `bot`, y un solo archivo por pasada lleva las dos clases; formato 4: `old_note_id` y `old_note` (la nota que había, con su distancia) van entre `erased` y `origin`, que sigue siendo la última; las órdenes `corregir` y `borrar esta` y el resultado `ya pasada`, que también dan el modificador y la distancia sobre una nota que el coche ya ha pasado (ancla < `s`; la fila guarda la nota rechazada, sin `old_note`)). Las notas no entran en el .rrec, en `state_hash()` ni en la telemetría. Iconos de las marcas: `platform/note_icons` da, para cada `NoteMark`, los triángulos 2D antihorarios en la caja unidad; el panel del salpicadero y la rueda de peligros del copiloto los comparten. La forma de la distancia (byte de la orden y columna `distance_source` del registro) ya no tiene el origen de la rueda: un origen mayor que el contador se rechaza (`valid(NoteDistance)` da falso y la red descarta la orden); `notas-2-compat` quitó el bloque de compatibilidad del lote 8.
@@ -318,10 +318,12 @@ El perfil v1 de montaña está en `tools/stages/datos/montana.pace`. Su sección
 
 ### 6.3 Generador
 
-1. **Terreno primero:** relieve grueso y trazado sobre él con coste por pendiente y movimiento de tierras.
-2. **Trazado por muestreo** de las distribuciones del perfil; la densidad de curvas desplaza la distribución.
+1. **Terreno primero:** relieve con desagüe y erosión fluvial. La carretera sale de una búsqueda de menor coste que sube a un collado y baja por otra vertiente, con la longitud pedida y sin pisarse.
+2. **Ritmo:** lo da el relieve, con el suavizado y el coste de giro como mandos. Se contrasta con el banco usando su mismo analizador; no se muestrean sus distribuciones.
 3. **Ceguera por diseño:** crestas, vegetación y muros con la frecuencia que miden los tramos reales.
 4. Señales, parciales, peligros y perfiles de velocidad **en los dos sentidos**.
+
+El diseño y los criterios, en `docs/plan/e1-diseno.md`.
 
 Si una semilla no valida, se prueba la siguiente de forma determinista (semilla + 1). Generador con PCG y `rmath`, mismos flags que la física.
 
@@ -446,12 +448,13 @@ No necesita física idéntica entre PCs: tras el cambio, el PC nuevo es la autor
 
 - Render relativo a la cámara.
 - Sombras del sol en 3 cascadas con textura de profundidad propia (raylib no trae cascadas).
-- **Estilo low-poly con colores planos:** color por vértice y paletas, casi sin texturas. Excepción: el suelo lleva ruido procedural en el shader para que se note la velocidad y se distinga cada superficie (triplanar completo solo cerca de la cámara).
-- **Dónde va el margen de la GTX 1060:** iluminación y sombras, densidad de vegetación y distancia de dibujado, partículas de polvo y grava, niebla atmosférica y el interior del coche. No en texturas fotográficas.
+- **Arte poligonal (`docs/agentes/direccion-artistica.md`):** color por vértice desde la paleta de la región, con variación por cara, altura, pendiente y humedad. El suelo lleva ruido procedural en el shader para que se note la velocidad y se distinga cada superficie (triplanar completo solo cerca de la cámara); la roca, los muros y la vegetación pueden llevar variación procedural. Texturas dibujadas solo en piezas pequeñas (señales, marcas viales, instrumentos).
+- **La malla de dibujo no es la de física:** coinciden cerca del coche; a partir de unos 60–80 m, el dibujo se simplifica por su cuenta (en `sierra`, el 93 % de los triángulos del núcleo son de la cuneta, que solo necesita la rueda).
+- **Dónde va el margen de la GTX 1060:** iluminación y sombras, densidad de vegetación y distancia de dibujado, partículas de polvo y grava, bruma de profundidad y el interior del coche. No en texturas fotográficas.
 - **Origen de los modelos:** interior del coche en Blender; exterior a partir de assets CC0 (Kenney, Quaternius) adaptados; árboles, rocas, postes y vallas generados por código con variación por semilla; objetos sueltos con herramientas de IA de imagen a 3D, limpiados y reducidos en Blender.
 - Vegetación por instancias, con ocluyentes declarados y con VBO de transformaciones persistente (`DrawMeshInstanced` de raylib reserva memoria y crea un VBO en cada llamada: descartado).
-- Interior del coche modelado en Blender, low-poly pero detallado: es lo que más se ve en primera persona. Hasta entonces (fase 2, tarea 2.7), un interior provisional con primitivas en código (`platform/cockpit`): techo, salpicadero, montantes, puertas, volante que gira con la dirección aplicada (× `steering_ratio`) y pantalla con marcha, rpm y presión, con las medidas de `[cockpit]` del archivo del coche relativas al ojo nominal (el asiento y la cabeza solo mueven la cámara). Un lote de rlgl: añade 1 draw call. El ojo final (asiento, cuello y F9) se recorta al volumen seguro de la cabina (`platform/cabin_volume`): puerta, techo inclinado, final del techo y parabrisas de `[cockpit]`, 8 cm hacia dentro. Dentro no cambia y es continuo.
-- Niebla y lluvia por shader [post-1.0]; de noche solo los faros proyectan sombra [post-1.0].
+- Interior del coche modelado en Blender, con siluetas y detalles cuidados desde el asiento: es lo que más se ve en primera persona. Antes de modelarlo se cierra el encuadre (asiento e inclinación de la vista, con los 55° de siempre). Hasta entonces (fase 2, tarea 2.7), un interior provisional con primitivas en código (`platform/cockpit`): techo, salpicadero, montantes, puertas, volante que gira con la dirección aplicada (× `steering_ratio`) y pantalla con marcha, rpm y presión, con las medidas de `[cockpit]` del archivo del coche relativas al ojo nominal (el asiento y la cabeza solo mueven la cámara). Un lote de rlgl: añade 1 draw call. El ojo final (asiento, cuello y F9) se recorta al volumen seguro de la cabina (`platform/cabin_volume`): puerta, techo inclinado, final del techo y parabrisas de `[cockpit]`, 8 cm hacia dentro. Dentro no cambia y es continuo.
+- Niebla y lluvia como clima [post-1.0] (la bruma de profundidad es de la 1.0); de noche solo los faros proyectan sombra [post-1.0].
 - Desenfoque ligero en los bordes, sin cambiar el campo de visión.
 - Contador en pantalla desde el primer día: ms por fotograma, draw calls y memoria.
 

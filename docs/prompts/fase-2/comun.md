@@ -95,13 +95,14 @@ Lucas te pasa las respuestas del consultor como archivos de `mensajes/` en la ra
 
 Si la tarea va en un lote (`docs/09-agentes.md`), esto sustituye a lo que dicen los puntos anteriores:
 
-- **§1.3:** partes de `integracion`, no de `master`. Tu copia la crea Claude Code al lanzarte como carril; renombra la rama a `lote-<N>/<tarea>`.
-- **§2:** el plan lo revisa `revisor-diseno` y no se espera a Lucas, salvo que la revisión diga «Necesita consultor».
-- **§8:** al terminar no paras para Lucas. Lo que el prompt manda comprobar a ojo y sus preguntas van a tu informe, con el A/B si se juzga conduciendo, y el integrador las junta en la prueba del lote.
-- **§10.3:** la fila del registro, los hallazgos y las ediciones que propones de `docs/02`, `07` y `08` van a `docs/progreso/<tarea>.md`, no a `docs/progreso.md` ni a esos documentos. **§10.4:** un cambio de `docs/05` (o de `01`, `03`, `04`) no lo propones: es un «Necesita consultor».
+- **§1.2 y §1.3.** Consulta las dependencias de la cola y la revisión de la tarea. Partes de `integracion` con las dependencias necesarias ya fusionadas. Trabaja en tu copia aislada de `.claude/worktrees/` con la rama `lote-<N>/<tarea>`.
+- **§2.** `revisor-diseno` revisa el plan. Si dice «Necesita consultor», devuelve la pregunta al director antes de programar.
+- **§8.** Al terminar, incluye en tu informe los resultados automáticos y el A/B para las sensaciones o decisiones que se juzgan jugando. El integrador los reúne en la prueba congelada del hito.
+- **§9.** Mantén la lista de paradas del prompt. Al segundo tropiezo en el mismo sitio, entrega al director la pregunta y lo ya probado para que aparque la tarea. No lo intentes una tercera vez.
+- **§10.3 y §10.4.** La fila del registro, los hallazgos, las ediciones propuestas de `docs/02`, `07` y `08` y cada «decisión técnica» con su motivo van a `docs/progreso/<tarea>.md`. El consultor revisa las decisiones técnicas al cierre. No cambies documentos de diseño. Rige `09` §3.1.
 - **§10.5:** commit en tu rama, sin push. Ni fusión, ni `master`, ni borrar copias: eso lo hace el integrador, y el push solo lo hace Lucas al promover.
-- **§12:** tu informe va a `mensajes/<tarea>-informe.md` de tu copia, y le devuelves al director un resumen corto con su ruta.
-- **Estados al terminar:** «Lista», «Lista con avisos» o «Parada». «Lista con avisos» es para lo que el prompt no pone en su lista de paradas: un criterio de diagnóstico que falla por poco o una cifra que hay que mirar. Pasa a la verificación como «Lista», y los avisos van al principio del informe, cada uno con su cifra. Solo se para por lo que el prompt pone en su lista de paradas (desde el lote 5).
+- **§12.** Devuelve las preguntas al director, que las guarda en `mensajes/preguntas/` de la principal. El consultor responde en `mensajes/respuestas/`. El director lo comprueba al terminar cada paso y retoma lo que tenga respuesta. Escribe el informe en `mensajes/<tarea>-informe.md` de tu copia y devuelve al director un resumen corto con su ruta.
+- **Estados al terminar.** «Lista», «Lista con avisos» o «Parada». Un diagnóstico fuera de la lista de paradas queda al principio del informe con su cifra y pasa a verificación como «Lista». Mantén las paradas del prompt, el límite de dos tropiezos en el mismo sitio y las paradas de seguridad (`09` §3.2, §6 y §8).
 - **Commits de avance:** cada vez que `comprobar.ps1` pasa en Release con trabajo nuevo, commit en tu rama (`wip <tarea>: <qué>`). Si el límite de uso te corta, no se pierde lo hecho. Al terminar, el commit de siempre.
-- **§10.1 en un lote:** en las vueltas intermedias, solo Release; Debug una vez, antes de dar la tarea por lista (el ctest de Debug tarda ~25 min). El verificador repite los dos.
+- **§10.1 en un lote.** Mientras Lucas juega no compiles nada. En las vueltas intermedias comprueba Release y, antes de dar la tarea por lista, también Debug. El verificador repite ambos.
 - **APIs de las dependencias:** las llamadas de Jolt, raylib, SDL y ENet se comprueban en los encabezados de la versión que compilamos (`build/<preset>/_deps/<dependencia>-src/`), no de memoria ni en documentación de otra versión.
